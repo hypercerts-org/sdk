@@ -1,19 +1,38 @@
 import { type CidString, l, type RecordKeyString } from "@atproto/lex";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
-import { RecordResolutionError, WriteRejectedError } from "../errors.js";
-import { type BuildContext, describeWrittenRepo, startCall } from "../internal/build-context.js";
+import { type BuildContext, startCall } from "../internal/build-context.js";
 import { recordTarget } from "../internal/delete-record.js";
-import { describeError } from "../internal/describe.js";
-import { strictObject } from "../internal/input.js";
-import { type PreparedRecord, prepareUpdate } from "../internal/prepare-record.js";
 import {
-  assertRecordUriOfType,
-  parseRecordUri,
-  readRecord,
-  type StoredRecord,
-} from "../internal/resolve-record-ref.js";
-import { submitWrites } from "../internal/submit-writes.js";
+  compact,
+  nullableMedia,
+  nullableRichTextFields,
+  nullableText,
+  nullableUnknown,
+  nullableUnknownArray,
+  optionalText,
+  strictObject,
+} from "../internal/input.js";
+import {
+  patchedLongDescription,
+  planNullableLongDescription,
+} from "../internal/long-description.js";
+import { resolvePatchedMedia } from "../internal/media.js";
+import * as patch from "../internal/patch.js";
+import type { PreparedRecord } from "../internal/prepare-record.js";
+import {
+  type ParsedRecordTarget,
+  parseOwnTargetUri,
+  type RecordTarget,
+  readOwnRecord,
+  resolveShortDescription,
+  submitRecordUpdate,
+  validateStoredRecord,
+} from "../internal/record-update.js";
+import type { StoredRecord } from "../internal/resolve-record-ref.js";
+import { type ReferenceOf, recordRef, resultOf, type Slot } from "../internal/slots.js";
+import { locationKind } from "../location/create-location.js";
+import { type CreateVocabularyTagResult, vocabularyTagKind } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
 
 /**
@@ -31,98 +50,25 @@ export const MAX_COLLECTION_ITEMS = 1000;
  * is given, the SDK verifies the stored Collection still has that CID before uploading blobs or
  * writing, failing with {@link WriteRejectedError} (`code: "InvalidSwap"`) if it changed.
  */
-export interface CollectionTarget {
-  /**
-   * The URI of the `org.hypercerts.collection` record (`at://<did>/org.hypercerts.collection/<rkey>`),
-   * in the repository written to (the signed-in account's own repository, or `{ repo }` for an
-   * organization).
-   */
-  uri: string;
-  /**
-   * The CID the Collection must still have for the change to apply. When given, a mismatch fails
-   * with {@link WriteRejectedError} (`code: "InvalidSwap"`) and nothing is written. Absent: the
-   * SDK reads the current version and guards the write against concurrent changes since that read.
-   */
-  cid?: string | undefined;
-}
+export type CollectionTarget = RecordTarget;
 
-/**
- * Checks before any request that `uri` names a Collection in the repository `build` writes to, and
- * returns its record key.
- *
- * Throws `TypeError` for a malformed URI, another collection NSID, or another repository's DID.
- */
-export function parseOwnCollectionUri(
+/** Checks before any request that `uri` names a Collection in the repository `build` writes to. */
+export const parseOwnCollectionUri = (
   build: BuildContext,
   field: string,
   noun: string,
   uri: string,
-): RecordKeyString {
-  const parsed = parseRecordUri(uri, build.operation);
-  assertRecordUriOfType(
-    build.operation,
-    `${field}.uri`,
-    uri,
-    [collection.main.$type],
-    `it must be of type ${collection.main.$type}`,
-  );
-  if (parsed.did !== build.did) {
-    throw new TypeError(
-      `${build.operation}: ${field}.uri is in the repository of ${parsed.did}, but this operation writes to ${describeWrittenRepo(build)} and changes only that repository's own ${noun}s: ${uri}.`,
-    );
-  }
-  return parsed.rkey;
-}
+): RecordKeyString => parseOwnTargetUri(build, field, collection.main.$type, noun, uri);
 
-/**
- * Validates a stored `org.hypercerts.collection` record against its lexicon and runs an optional
- * operation-specific check (for example verifying `type === "project"`).
- *
- * Throws {@link RecordResolutionError} (`reason: "invalid"`) when the stored record is not a valid
- * Collection, so the SDK never overwrites a record it cannot read safely.
- */
-export function validateStoredCollection(
+/** Validates a stored `org.hypercerts.collection` record against its lexicon + optional check. */
+export const validateStoredCollection = (
   build: BuildContext,
   noun: string,
   stored: StoredRecord,
   check?: (current: collection.Main, uri: string) => void,
-): collection.Main {
-  const { uri } = stored.ref;
-  const current = collection.main.safeValidate(stored.value);
-  if (!current.success) {
-    throw new RecordResolutionError(
-      `${build.operation}: the ${noun} ${uri} is not a valid ${collection.main.$type} record (${describeError(current.reason)}), so the SDK does not change it. No record was written.`,
-      { target: uri, reason: "invalid" },
-      { cause: current.reason },
-    );
-  }
-  check?.(current.value, uri);
-  return current.value;
-}
+): collection.Main => validateStoredRecord(build, collection.main, noun, stored, check);
 
-/**
- * Fails before any upload or write when the caller passed an expected `cid` that does not match
- * the stored Collection's CID. Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`)
- * with an empty `attempted` list, matching the PDS refusal when `swapRecord` is stale.
- */
-export function assertExpectedCid(
-  build: BuildContext,
-  noun: string,
-  stored: StoredRecord,
-  expectedCid: CidString | undefined,
-): void {
-  if (expectedCid === undefined || stored.ref.cid === expectedCid) return;
-  throw new WriteRejectedError(
-    `${build.operation}: the ${noun} ${stored.ref.uri} no longer has the version (CID ${expectedCid}) that was given (current CID is ${stored.ref.cid}), so nothing was written. The SDK neither retries nor merges. Read the ${noun} afresh and call again.`,
-    [],
-    { status: 400, code: "InvalidSwap" },
-  );
-}
-
-/**
- * Fails before uploading or writing when appending `addingCount` items would exceed the lexicon's
- * 1,000-item limit.
- */
+/** Fails before uploading or writing when appending `addingCount` items would exceed 1,000. */
 export function assertCollectionCapacity(
   build: BuildContext,
   noun: string,
@@ -153,12 +99,6 @@ export function collectionMutationSchema<const TShape extends Record<string, l.V
   return strictObject({ collection: recordTarget, ...fields });
 }
 
-/** Validated Collection target after input schema parsing: `cid`, when present, is a CID. */
-export interface ParsedCollectionTarget {
-  readonly uri: string;
-  readonly cid?: CidString | undefined;
-}
-
 /** Context handed to a Collection mutation handler after auth, input and URI checks pass. */
 export interface CollectionCall<T> {
   readonly build: BuildContext;
@@ -172,12 +112,8 @@ export interface CollectionSpec<TParsed> {
   readonly schema: l.Schema<TParsed>;
 }
 
-/**
- * Starts a Collection mutation call: checks auth/repo setup, validates `input` against
- * `spec.schema`, and checks that `input.collection.uri` names an `org.hypercerts.collection`
- * record in the written repo.
- */
-export function startCollection<TParsed extends { collection: ParsedCollectionTarget }>(
+/** Starts a Collection item mutation call: checks auth, validates input, and verifies own URI. */
+export function startCollection<TParsed extends { collection: ParsedRecordTarget }>(
   context: SDKContext,
   spec: CollectionSpec<TParsed>,
   input: unknown,
@@ -193,56 +129,129 @@ export function startCollection<TParsed extends { collection: ParsedCollectionTa
   return { build, parsed, rkey };
 }
 
-/**
- * Reads the target Collection, validates it against `org.hypercerts.collection`, and enforces
- * `target.cid` when the caller supplied one.
- */
-export async function readOwnCollection(
-  build: BuildContext,
-  target: ParsedCollectionTarget,
-): Promise<{ stored: StoredRecord; current: collection.Main }> {
-  const stored = await readRecord(build.context, target.uri, build.operation);
-  const current = validateStoredCollection(build, "Collection", stored);
-  assertExpectedCid(build, "Collection", stored, target.cid);
-  return { stored, current };
-}
+/** Reads the target Collection, validates it, and enforces `target.cid` when given. */
+export const readOwnCollection = (build: BuildContext, target: ParsedRecordTarget) =>
+  readOwnRecord(build, collection.main, "Collection", target);
 
-/**
- * Prepares the updated Collection record under `rkey` and submits it together with any `creates`
- * (guarded by `swapRecord` for update-only calls, or `swapCommit` when creating records too).
- */
-export async function submitCollectionUpdate(
+/** Prepares the updated Collection record under `rkey` and submits it with any `creates`. */
+export const submitCollectionUpdate = (
   build: BuildContext,
   nextRecord: Omit<collection.Main, "$type">,
   rkey: RecordKeyString,
   swapRecord: CidString,
   creates: readonly PreparedRecord[] = [],
   swapCommit?: CidString | undefined,
-): Promise<PreparedRecord> {
-  const updated = await prepareCollectionUpdate(build, "Collection", nextRecord, rkey);
-  await submitWrites(build, creates, {
-    updates: [{ record: updated, swapRecord, noun: "Collection" }],
+): Promise<PreparedRecord> =>
+  submitRecordUpdate(
+    build,
+    collection.main,
+    "Collection",
+    nextRecord,
+    rkey,
+    swapRecord,
+    creates,
     swapCommit,
-  });
-  return updated;
+  );
+
+const MAX_COLLECTION_TAGS = 20;
+
+/** Shared metadata input schema fields for `updateCollection` and `updateProject`. */
+export const collectionMetadataSchemaFields = {
+  title: optionalText,
+  shortDescription: nullableText,
+  ...nullableRichTextFields,
+  avatar: nullableMedia,
+  banner: nullableMedia,
+  location: nullableUnknown,
+  tags: nullableUnknownArray(MAX_COLLECTION_TAGS),
+};
+
+export type ParsedCollectionMetadata = l.InferOutput<
+  l.ObjectSchema<typeof collectionMetadataSchemaFields>
+>;
+
+/** Plans the reference slots (`description`, `location`, `tags`) for a Collection/Project metadata patch. */
+export function planCollectionMetadataSlots(build: BuildContext, parsed: ParsedCollectionMetadata) {
+  return {
+    descriptionSlot: planNullableLongDescription(build, "input.description", parsed.description),
+    locationSlot: patch.planPatchedSlot(build, "input.location", parsed.location, locationKind),
+    tagSlots: patch.planPatchedSlots(build, "input.tags", parsed.tags, vocabularyTagKind),
+  };
 }
 
-/**
- * Validates and prepares an updated `org.hypercerts.collection` record under its existing `rkey`.
- * Wraps lexicon validation failures in `TypeError` stating that no record was written.
- */
-export async function prepareCollectionUpdate(
-  build: BuildContext,
+/** Applies Collection/Project metadata patch fields onto `current`, preserving untouched fields. */
+export function buildPatchedCollectionMetadata(
+  operation: string,
   noun: string,
-  record: Omit<collection.Main, "$type">,
-  rkey: RecordKeyString,
-): Promise<PreparedRecord> {
-  try {
-    return await prepareUpdate(build.did, collection.main, record, rkey);
-  } catch (error) {
-    throw new TypeError(
-      `${build.operation}: the updated ${noun} is not a valid ${collection.main.$type} record: ${describeError(error)}. No record was written.`,
-      { cause: error },
-    );
-  }
+  current: collection.Main,
+  parsed: ParsedCollectionMetadata,
+  slots: {
+    readonly descriptionSlot: Slot | undefined;
+    readonly locationSlot: Slot | undefined;
+    readonly tagSlots: readonly Slot[] | undefined;
+  },
+  media: { readonly avatar?: unknown; readonly banner?: unknown },
+  refOf: ReferenceOf | undefined,
+  skipSlots: boolean,
+): Omit<collection.Main, "$type"> {
+  const { $type: _type, ...existing } = current;
+  const { shortDescription, shortDescriptionFacets } = resolveShortDescription(
+    operation,
+    noun,
+    current,
+    parsed,
+  );
+  const langs = parsed.langs === undefined ? current.langs : (parsed.langs ?? undefined);
+
+  return compact({
+    ...existing,
+    title: parsed.title ?? current.title,
+    shortDescription,
+    shortDescriptionFacets,
+    description: patchedLongDescription(
+      parsed.description,
+      current.description,
+      slots.descriptionSlot,
+      refOf,
+      skipSlots,
+    ),
+    langs: langs === undefined ? undefined : [...langs],
+    avatar: resolvePatchedMedia(
+      parsed.avatar,
+      current.avatar,
+      media.avatar as collection.Main["avatar"] | undefined,
+      skipSlots,
+    ),
+    banner: resolvePatchedMedia(
+      parsed.banner,
+      current.banner,
+      media.banner as collection.Main["banner"] | undefined,
+      skipSlots,
+    ),
+    location: patch.resolvePatchedSlot(
+      parsed.location,
+      current.location,
+      slots.locationSlot,
+      refOf,
+      skipSlots,
+    ),
+    tags: patch.resolvePatchedSlots(parsed.tags, current.tags, slots.tagSlots, refOf, skipSlots),
+  }) as Omit<collection.Main, "$type">;
+}
+
+/** Summarises patched `description`, `location` and `tags` slots for `updateCollection` and `updateProject`. */
+export function summariseCollectionMetadata(
+  slots: {
+    readonly descriptionSlot: Slot | undefined;
+    readonly locationSlot: Slot | undefined;
+    readonly tagSlots: readonly Slot[] | undefined;
+  },
+  created: ReadonlyMap<Slot, PreparedRecord>,
+  refOf: ReferenceOf,
+) {
+  return compact({
+    description: slots.descriptionSlot && recordRef(slots.descriptionSlot, created, refOf),
+    location: slots.locationSlot && recordRef(slots.locationSlot, created, refOf),
+    tags: slots.tagSlots?.map((tag) => resultOf<CreateVocabularyTagResult>(tag, created, refOf)),
+  });
 }

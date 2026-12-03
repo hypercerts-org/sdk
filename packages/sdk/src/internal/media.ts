@@ -89,9 +89,9 @@ async function uploadNamingField(
  * `validate` runs the lexicon's own schema on a blob reference built from the file's type
  * and size, with a well-formed CID standing in for the one the upload will return; that reference
  * must never be put in a record. `purpose` finishes the sentence "<field> cannot be ..." in the
- * error. A Blob with no type is left to `uploadBlob`, which explains how to supply one.
+ * error. A Blob with no type fails immediately with a TypeError advising how to attach a type.
  *
- * Throws TypeError when `validate` fails.
+ * Throws TypeError when `file.type` is empty or `validate` fails.
  */
 export function assertFileAllowed(
   build: BuildContext,
@@ -100,7 +100,11 @@ export function assertFileAllowed(
   purpose: string,
   validate: (ref: PlaceholderBlobRef) => l.ValidationResult<unknown>,
 ): void {
-  if (file.type === "") return;
+  if (file.type === "") {
+    throw new TypeError(
+      `${build.operation}: ${field} has no MIME type and cannot be ${purpose}. Wrap it in a Blob or File with a type, for example \`new Blob([file], { type: "image/png" })\`. Nothing was uploaded.`,
+    );
+  }
   const ref: PlaceholderBlobRef = {
     $type: "blob",
     ref: parseCid("bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq", { flavor: "raw" }),

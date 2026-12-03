@@ -4,7 +4,7 @@ Read [../SKILL.md](../SKILL.md) first for setup and error handling, [activity.md
 
 Create a project with `createProject`. An Activity on its own may not show up or work in other apps in the ecosystem; apps expect a project (a collection with type `project` that holds its activities). That is why `createProject` exists.
 
-Three operations: `createProject` creates a **new** Project with its Activities; `addActivityToProject` adds an Activity (new or existing) to a Project that **already exists**; `deleteProject` deletes an existing Project (verifying `type: "project"`). For Features, child Collections or another `type`, use `createCollection` / `deleteCollection`.
+Four operations: `createProject` creates a **new** Project with its Activities; `updateProject` updates an existing Project's metadata and/or `activities` (verifying `type: "project"`); `addActivityToProject` appends an Activity (new or existing) to a Project that **already exists**; `deleteProject` deletes an existing Project (verifying `type: "project"`). For Features, child Collections or another `type`, use `@hypercerts-org/sdk/collection`.
 
 ## createProject
 
@@ -90,7 +90,30 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[]`            | Rich-text facets of `shortDescription`, passed as given. Copied into the default Activity.                                      |
 | `createdAt`              | `string`                               | ISO 8601; defaults to the time of the call, for every new record.                                                               |
 
-Not supported: `type` and `items` (a Project is always `type: "project"`; its items are its `activities`), Features and child Collections in a Project (use `createCollection`), `signatures`, adding Activities to a Project that exists (use `addActivityToProject`), changing an existing record.
+Not supported: `type` and `items` (a Project is always `type: "project"`; its items are its `activities`), Features and child Collections in a Project (use `createCollection`), `signatures`, adding Activities to a Project that exists (use `addActivityToProject`), changing an existing Project (use `updateProject`).
+
+## `updateProject`
+
+Updates metadata and/or `activities` on an existing Project (`org.hypercerts.collection` with `type: "project"`) in your repo (or an organization's with `{ repo: orgDid }`):
+
+```ts
+import { updateProject } from "@hypercerts-org/sdk/project";
+
+const updated = await updateProject(context, {
+  project: { uri: project.uri, cid: project.cid }, // `cid` optional: fails with InvalidSwap before uploads if stale
+  title: "Phobjikha valley restoration — 2026",
+  shortDescription: null, // clears summary and stale shortDescriptionFacets
+  activities: [
+    { activity: { uri: existingActivityUri } }, // omits weight -> keeps existing itemWeight if already listed
+    { activity: { title: "Wetland monitoring", shortDescription: "Water sampling" }, weight: "2" },
+  ],
+});
+```
+
+- Verifies the stored Collection has `type: "project"`; refuses favorites or other Collection types with `TypeError` advising `updateCollection`. Passing `type` or `items` also throws `TypeError`.
+- When `activities` is given, it replaces **only** `org.hypercerts.claim.activity` items while preserving any non-Activity items (Features, nested Collections) untouched after them. Combined count must stay ≤ 1,000. Passing `activities: []` drops all Activity items (and omits `items` if no non-Activity items remain).
+- Omitted fields keep their existing values (including `type`, `createdAt`, `signatures`, Leaflet `description` and untouched `items`); `null` clears optional metadata fields (`shortDescription`, `shortDescriptionFacets`, `description`, `langs`, `avatar`, `banner`, `location`, `tags`).
+- Sends `putRecord` + `swapRecord` when no new records are created, or one atomic `applyWrites` + `swapCommit` when creating new Activities, location or tags (sequential CGS requests with `PartialWriteError` on `{ repo }`).
 
 ## addActivityToProject
 
