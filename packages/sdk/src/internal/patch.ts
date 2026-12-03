@@ -1,0 +1,145 @@
+import type { CidString } from "@atproto/lex";
+import type { BuildContext } from "./build-context.js";
+import { assertPatchedMediaLimits, type MediaEntry, uploadPatchedMedia } from "./media.js";
+import type { PreparedRecord } from "./prepare-record.js";
+import type { RecordKind } from "./record-kind.js";
+import { prepareSlots, type ReferenceOf, type Slot, toSlot } from "./slots.js";
+
+/**
+ * Copies `current` (dropping `$type`), removes any field in `keys` cleared with `null`, and
+ * applies non-null replacement values (shallow-copying arrays).
+ */
+export function applyNullableFields<T extends Record<string, unknown>>(
+  current: Record<string, unknown> | undefined,
+  parsed: T,
+  keys: readonly (keyof T & string)[],
+): Record<string, unknown> {
+  const { $type: _type, ...out } = current ?? {};
+  for (const key of keys) {
+    const incoming = parsed[key];
+    if (incoming === null) {
+      delete out[key];
+    } else if (incoming !== undefined) {
+      out[key] = Array.isArray(incoming) ? [...incoming] : incoming;
+    }
+  }
+  return out;
+}
+
+/** Plans one nullable reference field (`undefined`/`null` → `undefined`). */
+export function planPatchedSlot<T extends { createdAt?: string | undefined }>(
+  build: BuildContext,
+  field: string,
+  value: unknown,
+  kind: RecordKind<T>,
+): Slot | undefined {
+  return value === undefined || value === null
+    ? undefined
+    : toSlot(build, field, value, kind, false);
+}
+
+/** Plans a nullable array reference field (`undefined`/`null` → `undefined`). */
+export function planPatchedSlots<T extends { createdAt?: string | undefined }>(
+  build: BuildContext,
+  field: string,
+  values: readonly unknown[] | null | undefined,
+  kind: RecordKind<T>,
+): readonly Slot[] | undefined {
+  return values === undefined || values === null
+    ? undefined
+    : values.map((item, i) => toSlot(build, `${field}[${i}]`, item, kind, false));
+}
+
+/** Resolves a nullable single-slot reference field for either pre-upload preview or final build. */
+export function resolvePatchedSlot<T>(
+  input: unknown,
+  current: T | undefined,
+  slot: Slot | undefined,
+  refOf: ReferenceOf | undefined,
+  skipSlots: boolean,
+): T | undefined {
+  if (input === null) return undefined;
+  if (skipSlots || input === undefined) return current;
+  return (slot && refOf?.(slot)) as T | undefined;
+}
+
+/** Resolves a nullable slot-array reference field for either pre-upload preview or final build. */
+export function resolvePatchedSlots<T>(
+  input: unknown,
+  current: readonly T[] | undefined,
+  slots: readonly Slot[] | undefined,
+  refOf: ReferenceOf | undefined,
+  skipSlots: boolean,
+): readonly T[] | undefined {
+  if (input === null) return undefined;
+  if (skipSlots || input === undefined) return current;
+  return slots?.map((slot) => refOf?.(slot)) as readonly T[] | undefined;
+}
+
+/** Flattens optional single slots and slot arrays into one array for `prepareSlots`. */
+export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undefined)[]): Slot[] {
+  const out: Slot[] = [];
+  for (const group of groups) {
+    if (group === undefined) continue;
+    if (Array.isArray(group)) out.push(...group);
+    else out.push(group as Slot);
+  }
+  return out;
+}
+
+/**
+ * Runs the shared read → preview validation → slot preparation → blob upload → `readHead` →
+ * second-read lifecycle for CAS-guarded partial update operations.
+ *
+ * Ordering guarantees:
+ * 1. Validates media blob size/MIME limits offline before any network call.
+ * 2. Reads the target record first (checking existence and any pinned `cid`/`expectedCid`).
+ * 3. Validates direct scalar/inline fields against the lexicon before any supporting reads/uploads.
+ * 4. Prepares supporting slots (`{ uri }` reads, key checks, new supporting records) BEFORE
+ *    uploading the updated record's own blobs, preventing orphan blob uploads on pre-write errors.
+ * 5. Reads the repo head only when new supporting records are created (`created.size > 0`), and
+ *    re-reads the target record whenever any network work occurred so concurrent changes are either
+ *    merged safely (unpinned) or rejected with `InvalidSwap` (pinned).
+ */
+export async function preparePatchWrites<
+  TState,
+  TMedia extends Readonly<Record<string, MediaEntry>>,
+>(options: {
+  readonly build: BuildContext;
+  readonly slots: readonly Slot[];
+  readonly media: TMedia;
+  /** Reads the target record; `afterUploads` is true when this patch's blobs are already uploaded. */
+  readonly read: (stage: { readonly afterUploads: boolean }) => Promise<TState>;
+  readonly validatePreview: (state: TState) => void;
+}): Promise<{
+  readonly state: TState;
+  readonly media: { [K in keyof TMedia]: unknown };
+  readonly created: ReadonlyMap<Slot, PreparedRecord>;
+  readonly refOf: ReferenceOf;
+  readonly head: CidString | undefined;
+}> {
+  const { build, slots, media: mediaEntries, read, validatePreview } = options;
+  const uploadsBlobs = assertPatchedMediaLimits(build, mediaEntries);
+  let state = await read({ afterUploads: false });
+
+  const hasNetworkWork = slots.length > 0 || uploadsBlobs;
+  if (hasNetworkWork) validatePreview(state);
+
+  const prepared =
+    slots.length > 0
+      ? await prepareSlots(build, slots, { checkKeys: true, otherWrites: 1 })
+      : undefined;
+  const media = await uploadPatchedMedia(build, mediaEntries);
+
+  const created = prepared?.created ?? new Map<Slot, PreparedRecord>();
+  const refOf: ReferenceOf = prepared?.refOf ?? missingRef;
+  const head = created.size === 0 ? undefined : await build.target.readHead();
+
+  if (hasNetworkWork) state = await read({ afterUploads: uploadsBlobs });
+
+  return { state, media, created, refOf, head };
+}
+
+function missingRef(): never {
+  throw new Error("preparePatchWrites: attempted to resolve a reference without prepared slots.");
+}

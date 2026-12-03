@@ -1,14 +1,13 @@
-import { type CidString, l, type NsidString, type RecordKeyString } from "@atproto/lex";
+import { type CidString, l } from "@atproto/lex";
 import * as organization from "@hypercerts-org/lexicon/app/certified/actor/organization";
 import * as profile from "@hypercerts-org/lexicon/app/certified/actor/profile";
 import { type ProfileInput, profileKind } from "../actor/create-profile.js";
 import type { SDKContext } from "../context.js";
 import { RecordAlreadyExistsError, WriteRejectedError } from "../errors.js";
 import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
-import { describeError, isRecordNotFound } from "../internal/describe.js";
 import { strictObject } from "../internal/input.js";
-import { resolutionFailure } from "../internal/resolution.js";
-import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
+import type { StoredRecord, StrongRef } from "../internal/resolve-record-ref.js";
+import { readOptionalSingleton, singletonUri } from "../internal/singleton.js";
 import {
   type NewSlot,
   planNew,
@@ -27,9 +26,6 @@ const OPERATION = "createOrganization";
 // generated keys: see `retrySafeReason`.
 const RETRY_SAFE_REASON =
   "the call reads the organization first, so a repeat call either creates everything or fails because the organization already exists";
-
-// Both lexicons fix their record key to `self`.
-const SELF = "self" as RecordKeyString;
 
 /** The input of {@link createOrganization}. */
 export interface CreateOrganizationInput {
@@ -98,7 +94,7 @@ const inputSchema = strictObject({
  * An account has at most one organization record and one profile, both at the key `self`. The SDK
  * reads both from the account's PDS before it uploads or writes anything:
  * - The account already has an organization: {@link OrganizationAlreadyExistsError}. Nothing is
- *   overwritten, merged or updated, and the SDK has no operation that updates an organization.
+ *   overwritten, merged or updated (use {@link updateOrganization} to change an existing one).
  * - The account has a profile: it is reused exactly as it is. `profileIfMissing` is not applied to
  *   it, and its `avatar` and `banner` are not uploaded.
  * - The account has no profile and `profileIfMissing` is set: the profile is created from it, in
@@ -224,7 +220,7 @@ const inputSchema = strictObject({
  *   await createOrganization(context, { organization: { legalName: "Acme" } });
  * } catch (error) {
  *   if (!(error instanceof OrganizationAlreadyExistsError)) throw error;
- *   // Nothing was uploaded or written, and the SDK cannot update the existing organization.
+ *   // Nothing was uploaded or written. Use updateOrganization to change an existing organization.
  *   console.log(error.uri);
  * }
  * ```
@@ -352,8 +348,8 @@ interface StartingPoint {
 async function readStartingPoint(build: BuildContext): Promise<StartingPoint> {
   const head = await build.target.readHead();
   const [profileRecord, organizationRecord] = await Promise.all([
-    readSingleton(build, profile.main.$type),
-    readSingleton(build, organization.main.$type),
+    readOptionalSingleton(build, profile.main.$type),
+    readOptionalSingleton(build, organization.main.$type),
   ]);
   return { head, profile: profileRecord, organization: organizationRecord };
 }
@@ -371,38 +367,13 @@ function planProfile(
   return { kind: "created", slot: fallback };
 }
 
-const singletonUri = (build: BuildContext, collection: NsidString) =>
-  `at://${build.did}/${collection}/${SELF}`;
-
-// The record at `self`, or `undefined` when the PDS says there is none. Any other failure throws: a
-// record that could not be read is not a record that is absent.
-async function readSingleton(
-  build: BuildContext,
-  collection: NsidString,
-): Promise<StoredRecord | undefined> {
-  const uri = singletonUri(build, collection);
-  try {
-    return await readRecord(build.context, uri, OPERATION);
-  } catch (error) {
-    // `readRecord` keeps the client's error as the cause of its own.
-    const cause = error instanceof Error ? error.cause : undefined;
-    if (isRecordNotFound(cause)) return undefined;
-    const detail = describeError(cause ?? error).replace(`${OPERATION}: `, "");
-    throw resolutionFailure(
-      `${OPERATION}: cannot check whether ${uri} exists (${detail}), so nothing was uploaded or written.`,
-      error,
-      uri,
-    );
-  }
-}
-
 // A swap rejection can mean another writer created the organization after it was read. Nothing was
 // written, so look once more: if it exists now, report that instead of the generic rejection. Any
 // other outcome, including a failed look, keeps the original error.
 async function explainLostRace(build: BuildContext, error: unknown): Promise<unknown> {
   if (!(error instanceof WriteRejectedError) || error.code !== "InvalidSwap") return error;
   try {
-    const found = await readSingleton(build, organization.main.$type);
+    const found = await readOptionalSingleton(build, organization.main.$type);
     return found === undefined ? error : organizationExists(found.ref.uri);
   } catch {
     return error;
@@ -411,7 +382,7 @@ async function explainLostRace(build: BuildContext, error: unknown): Promise<unk
 
 function organizationExists(uri: string): OrganizationAlreadyExistsError {
   return new OrganizationAlreadyExistsError(
-    `${OPERATION}: the account already has an organization (${uri}), so nothing was uploaded or written and the existing one is unchanged. ${OPERATION} only creates an organization; it never overwrites one, and the SDK cannot update an organization yet.`,
+    `${OPERATION}: the account already has an organization (${uri}), so nothing was uploaded or written and the existing one is unchanged. ${OPERATION} only creates an organization; it never overwrites one. Use updateOrganization to change an existing organization.`,
     uri,
     [],
   );

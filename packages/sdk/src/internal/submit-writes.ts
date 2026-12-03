@@ -88,14 +88,27 @@ export function submitWrites(
 /**
  * Creates one record at a record key that its lexicon fixes or its data decides, only if there is
  * no record at that key yet (see `fixedRecordKey`, and a kind's `recordKey`). Unlike
- * `submitWrites`, calling again after an unknown outcome is safe. For the boundaries, see
+ * `submitWrites`, calling again after an unknown outcome is safe by default: a repeat either
+ * creates the record or is refused because it exists. Pass `retrySafe: false` when the caller's
+ * operation is not safe to repeat even so: the singleton upserts (`updateProfile`,
+ * `updateOrganization`) would read a record the first attempt created and apply their patch to it
+ * again, so their unknown-outcome advice must not say a retry is safe. For the boundaries, see
  * `pdsTarget`.
  *
  * Throws RecordAlreadyExistsError when the key is taken, and otherwise WriteRejectedError,
  * WriteOutcomeUnknownError or WriteResultMismatchError.
  */
-export function submitCreateOnly(build: BuildContext, record: PreparedRecord): Promise<void> {
-  return build.target.submit({ creates: [record], updates: [], createOnly: true });
+export function submitCreateOnly(
+  build: BuildContext,
+  record: PreparedRecord,
+  options?: { readonly retrySafe?: boolean },
+): Promise<void> {
+  return build.target.submit({
+    creates: [record],
+    updates: [],
+    createOnly: true,
+    retrySafe: options?.retrySafe,
+  });
 }
 
 /**

@@ -3,6 +3,7 @@ import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import { ServiceAuthError } from "../errors.js";
 import type { BuildContext } from "./build-context.js";
 import { describeError } from "./describe.js";
+import { isBlob } from "./input.js";
 
 /**
  * Which blob wrapper a lexicon field uses: `smallImage` (images only, 5 MB), `largeImage` (images
@@ -138,3 +139,55 @@ export function assertWithinLimits(
 export const mediaTransform =
   (kind: BlobKind) => (build: BuildContext, field: string, value: Blob | string) =>
     mediaValue(build, field, value, kind);
+
+/**
+ * Resolves a nullable patched media field (`Blob | string | null | undefined`):
+ * `undefined` keeps `current`, `null` clears it, and during a pre-upload validation preview
+ * (`skipBlobs: true`) a `Blob` keeps `current` while a URL string is converted to `defs.uri`.
+ */
+export function resolvePatchedMedia<T>(
+  input: Blob | string | null | undefined,
+  current: T | undefined,
+  resolved: T | undefined,
+  skipBlobs: boolean,
+): T | undefined {
+  if (input === undefined) return current;
+  if (input === null) return undefined;
+  if (skipBlobs) {
+    return isBlob(input) ? current : (defs.uri.build({ uri: input as UriString }) as unknown as T);
+  }
+  return resolved;
+}
+
+export type MediaEntry = readonly [Blob | string | null | undefined, BlobKind];
+
+/** Checks blob limits for each patched media field offline, returning whether any is a `Blob`. */
+export function assertPatchedMediaLimits(
+  build: BuildContext,
+  entries: Readonly<Record<string, MediaEntry>>,
+): boolean {
+  let uploadsBlobs = false;
+  for (const [name, [value, kind]] of Object.entries(entries)) {
+    if (isBlob(value)) {
+      assertWithinLimits(build, `input.${name}`, value, kind);
+      uploadsBlobs = true;
+    }
+  }
+  return uploadsBlobs;
+}
+
+/** Uploads/wraps every non-null patched media field in parallel. */
+export async function uploadPatchedMedia<TEntries extends Readonly<Record<string, MediaEntry>>>(
+  build: BuildContext,
+  entries: TEntries,
+): Promise<{ [K in keyof TEntries]: unknown }> {
+  const pairs = await Promise.all(
+    Object.entries(entries).map(async ([name, [value, kind]]) => [
+      name,
+      value === undefined || value === null
+        ? undefined
+        : await mediaValue(build, `input.${name}`, value, kind),
+    ]),
+  );
+  return Object.fromEntries(pairs) as { [K in keyof TEntries]: unknown };
+}

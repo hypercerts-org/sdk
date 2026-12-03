@@ -1,0 +1,8 @@
+---
+"@hypercerts-org/sdk": minor
+---
+
+Add CAS-guarded singleton upsert operations for profiles and organizations:
+
+- Add `updateProfile` (`UpdateProfileInput`) to `@hypercerts-org/sdk/actor` to update or create `app.certified.actor.profile/self` with partial patches (`null` clears optional fields, `undefined` preserves untouched fields and `createdAt`), blob upload support for `avatar`/`banner`, and optional `expectedCid` (`string | null`) optimistic concurrency.
+- Add `updateOrganization` (`UpdateOrganizationInput`, `UpdateOrganizationResult`) to `@hypercerts-org/sdk/organization` to update or create `app.certified.actor.organization/self` with partial patches, preserving non-plain `longDescription` values when omitted, supporting `logo`, `location`, `additionalLocations`, `urls`, `foundedDate`, `organizationType`, `visibility`, `langs`, and optional `expectedCid`.

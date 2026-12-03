@@ -73,8 +73,8 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  *
  * @remarks
  * A profile is the single record at the key `self` in the authenticated account's repo. This
- * function only creates: it never overwrites or merges into an existing profile, and the SDK has
- * no operation that updates one. It writes with `com.atproto.repo.putRecord` and `swapRecord:
+ * function only creates: it never overwrites or merges into an existing profile (use
+ * {@link updateProfile} to change one). It writes with `com.atproto.repo.putRecord` and `swapRecord:
  * null`, the protocol's "only if no record is there yet", which the PDS checks as part of the
  * write. So two simultaneous calls cannot overwrite each other: one creates the profile and the
  * other throws {@link ProfileAlreadyExistsError}. This was verified against the reference PDS
@@ -141,7 +141,7 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  *   await createProfile(context, { displayName: "Alice B." }); // the first call created it
  * } catch (error) {
  *   if (!(error instanceof ProfileAlreadyExistsError)) throw error;
- *   // The profile still says "Alice". The SDK cannot update it yet.
+ *   // The profile still says "Alice". Use updateProfile to change an existing profile.
  * }
  * ```
  */
@@ -159,7 +159,7 @@ export async function createProfile(
 
 function alreadyExists(exists: RecordAlreadyExistsError): ProfileAlreadyExistsError {
   return new ProfileAlreadyExistsError(
-    `createProfile: the account already has a profile, so nothing was written and the existing one is unchanged (${exists.uri}). createProfile only creates a profile; it never overwrites one, and the SDK cannot update a profile yet.`,
+    `createProfile: the account already has a profile, so nothing was written and the existing one is unchanged (${exists.uri}). createProfile only creates a profile; it never overwrites one. Use updateProfile to change an existing profile.`,
     exists.uri,
     exists.attempted,
     { status: exists.status, code: exists.code },
