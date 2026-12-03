@@ -13,6 +13,7 @@ export {
   WriteResultMismatchError,
 } from "../errors.js";
 export type { CreateFeatureResult, FeatureInput } from "../feature/create-feature.js";
+export type { DeleteRecord } from "../internal/delete-record.js";
 export type { LeafletDocument } from "../internal/long-description.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
 export type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
@@ -32,3 +33,5 @@ export type {
   CreateCollectionResult,
 } from "./build-collection.js";
 export { createCollection } from "./create-collection.js";
+export type { DeleteCollectionInput } from "./delete-collection.js";
+export { deleteCollection } from "./delete-collection.js";

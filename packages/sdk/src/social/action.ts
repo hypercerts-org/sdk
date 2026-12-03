@@ -1,8 +1,8 @@
-import { type CidString, isCidString, isDidString, l } from "@atproto/lex";
+import { isDidString, l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
+import { type DeleteRecord, type RecordDeleter, recordUri } from "../internal/delete-record.js";
 import { strictObject } from "../internal/input.js";
-import { resolveRecordRef, tryParseRecordUri } from "../internal/resolve-record-ref.js";
-import type { WriteOptions } from "../write-options.js";
+import { resolveRecordRef } from "../internal/resolve-record-ref.js";
 
 /** A record the action refers to, as `{ uri }`. */
 export interface RecordSubject {
@@ -54,20 +54,7 @@ export interface RecordActionInput extends ActionOptions {
  * The record an undo operation deletes: the `{ uri, cid }` the create function returned, which can
  * be passed as it is.
  */
-export interface UndoRecord {
-  /**
-   * The URI of the record to delete, in the signed-in account's repository. It is the URI of the
-   * like, repost or follow record, not the URI of the record or account it points at.
-   */
-  uri: string;
-  /**
-   * The CID of the record to delete, as returned with its URI (by the create function, or by the
-   * Hypercerts API or an indexer). When given, the PDS deletes the record only if it still has this
-   * CID, so a record that was replaced in the meantime is not deleted. Absent: the record is deleted
-   * whatever its version. A string that is not a CID is rejected.
-   */
-  cid?: string | undefined;
-}
+export type UndoRecord = DeleteRecord;
 
 /** The input of {@link unfollowAccount}: the `app.certified.graph.follow` record to delete. */
 export interface UnfollowAccountInput {
@@ -100,16 +87,7 @@ export type UndoField = "follow" | "like" | "repost";
 export type UndoInput<TField extends UndoField> = { [K in TField]: UndoRecord };
 
 /** A function that deletes one of the account's own social records, as {@link unlike} does. */
-export type UndoFunction<TInput> = (
-  context: SDKContext,
-  input: TInput,
-  options?: WriteOptions,
-) => Promise<void>;
-
-/** What an undo input is after validation: the same, with the `cid` known to be a CID. */
-type ValidatedUndoInput<TField extends UndoField> = {
-  [K in TField]: { uri: string; cid?: CidString | undefined };
-};
+export type UndoFunction<TInput> = RecordDeleter<TInput>;
 
 /**
  * What differs between the four social actions. The shared create and undo logic is driven by one
@@ -136,11 +114,6 @@ const accountDid = l.custom<string>(
   "must be an account DID such as did:plc:abc123, not a handle, a record URI or an object",
 );
 
-const recordUri = l.custom<string>(
-  isRecordUri,
-  "must be a full record URI, at://<did>/<collection>/<rkey>, with a DID (not a handle) as the authority; a bare DID or a URI without a collection and record key is not accepted",
-);
-
 const recordSubjectInput = strictObject({ uri: recordUri });
 
 const options = {
@@ -156,27 +129,6 @@ export const accountCreateInput = strictObject({
 
 /** Validates the input of an action whose subject is a record: `{ subject: { uri } }`. */
 export const recordCreateInput = strictObject({ subject: recordSubjectInput, ...options });
-
-const cid = l.optional(
-  l.custom<CidString>(
-    isCidString,
-    "must be a CID string such as bafyreie7fzwthi3rp3ucmnj2ibf2iymndlxlnb4226jwxtuo2x2gqfesju, as returned with the record's URI",
-  ),
-);
-
-// The undo inputs only check that the URI is a record URI. That it is in the right collection and
-// repository is checked by `undoAction`, which knows the signed-in account.
-
-/** Validates the input of an undo function: `{ [field]: { uri, cid? } }`. */
-export function undoInputSchema<TField extends UndoField>(
-  field: TField,
-): l.Schema<ValidatedUndoInput<TField>> {
-  return strictObject({ [field]: strictObject({ uri: recordUri, cid }) }) as never;
-}
-
-function isRecordUri(value: unknown): value is string {
-  return typeof value === "string" && tryParseRecordUri(value) !== undefined;
-}
 
 /**
  * The action of a record whose `subject` is a strong reference to the subject: a like or a repost.
