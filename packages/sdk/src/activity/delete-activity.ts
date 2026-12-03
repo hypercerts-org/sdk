@@ -1,0 +1,59 @@
+import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
+import { type DeleteRecord, deleterOf } from "../internal/delete-record.js";
+
+/** The input of {@link deleteActivity}: the `org.hypercerts.claim.activity` record to delete. */
+export interface DeleteActivityInput {
+  /**
+   * The activity record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
+   * {@link CreateActivityResult} object from {@link createActivity}, which carries extra fields
+   * and is rejected with `TypeError`).
+   */
+  activity: DeleteRecord;
+}
+
+/**
+ * Deletes an Activity (`org.hypercerts.claim.activity`) from the repository written to.
+ *
+ * @remarks
+ * Deletes only the Activity record itself. Supporting records it pointed at (rights, locations,
+ * contributions, contributor information, tags) and any Projects, Collections or context records
+ * referencing it are left untouched.
+ *
+ * With `activity.cid`, the PDS deletes the record only if it still has that CID (`swapRecord`),
+ * rejecting a concurrent edit with {@link WriteRejectedError} (`code: "InvalidSwap"`). Without
+ * `cid`, the record is deleted regardless of its current version.
+ *
+ * Deleting a record that is already gone succeeds (including through CGS, where a member's 403 on
+ * a missing record is verified against the organization's PDS), so calling again after
+ * {@link WriteOutcomeUnknownError} is safe. With OAuth, the session needs `delete` permission on
+ * `org.hypercerts.claim.activity`; in an organization (`{ repo }`), deleting a record created by
+ * another member requires the `admin` role.
+ *
+ * @param context - The shared context from {@link createSDKContext}.
+ * @param input - The activity record to delete. See {@link DeleteActivityInput}.
+ * @param options - Optional. `{ repo }`: the DID of an organization to write to through the
+ * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
+ * @returns Resolves when the record is gone.
+ * @throws {@link TypeError} If `activity.uri` is not an `org.hypercerts.claim.activity` URI in the
+ * repository written to, `activity.cid` is not a valid CID, or `input` or `input.activity` has
+ * unknown fields (such as passing a full {@link CreateActivityResult}). Nothing was sent.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
+ * `"InvalidSwap"` when `cid` no longer matches. Nothing was deleted.
+ * @throws {@link WriteOutcomeUnknownError} If no usable answer came back. Safe to call again.
+ * @throws {@link Error} If the client is not authenticated.
+ *
+ * @example
+ * ```ts
+ * import { deleteActivity } from "@hypercerts-org/sdk/activity";
+ *
+ * // `context` comes from createSDKContext; `created` came from createActivity.
+ * await deleteActivity(context, { activity: { uri: created.uri, cid: created.cid } });
+ * ```
+ */
+export const deleteActivity = deleterOf<DeleteActivityInput>(
+  "deleteActivity",
+  activity.main.$type,
+  "activity",
+);

@@ -5,6 +5,7 @@ Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling
 | Function                | Creates                                  | Returns (a field only when the input had it)                      |
 | ----------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
 | `createAttachment`      | `org.hypercerts.context.attachment`      | `{ uri, cid, subjects?, location?, tags? }`                     |
+| `deleteAttachment`      | deletes `org.hypercerts.context.attachment` | `void`                                                        |
 | `createMeasurement`     | `org.hypercerts.context.measurement`     | `{ uri, cid, created, subjects?, locations? }`                   |
 | `createEvaluation`      | `org.hypercerts.context.evaluation`      | `{ uri, cid, subject?, measurements?, location? }`              |
 | `createAcknowledgement` | `org.hypercerts.context.acknowledgement` | `{ uri, cid, subject, context? }`                               |
@@ -142,6 +143,19 @@ Not supported: `signatures`, `shortDescriptionFacets`, and `commentFacets`.
 Input errors, unresolved or wrongly typed `{ uri }` records and files the lexicon would reject fail before any record is written. Existing `{ uri }` records are read first (so a `getRecord` request can precede the error), and files are uploaded only after those reads succeed. See [Handle failures](../SKILL.md#6-handle-failures) for the write errors. After `WriteOutcomeUnknownError` the primary record is last in `attempted`, and calling again would create new records under new keys: check the URIs first.
 
 Files (`content`, a new tag's `referenceDocument`, a new location's `{ blob }`) are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+
+## `deleteAttachment`
+
+Deletes an `org.hypercerts.context.attachment` record (update, comment, or supporting document) from the repository written to (your own, or `{ repo }` through CGS):
+
+```ts
+import { deleteAttachment } from "@hypercerts-org/sdk/context";
+
+await deleteAttachment(context, { attachment: { uri, cid } }); // `cid` optional: guards with swapRecord
+```
+
+- Deletes only the Attachment record; subjects, locations, and replies/reactions are untouched.
+- Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
 ## Pitfalls
 

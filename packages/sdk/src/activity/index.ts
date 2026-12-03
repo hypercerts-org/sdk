@@ -10,6 +10,7 @@ export {
   WriteRejectedError,
   WriteResultMismatchError,
 } from "../errors.js";
+export type { DeleteRecord } from "../internal/delete-record.js";
 export type { LeafletDocument } from "../internal/long-description.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
 export type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
@@ -31,3 +32,5 @@ export type { ContributorInformationInput } from "./create-contributor-informati
 export { createContributorInformation } from "./create-contributor-information.js";
 export type { RightsInput } from "./create-rights.js";
 export { createRights } from "./create-rights.js";
+export type { DeleteActivityInput } from "./delete-activity.js";
+export { deleteActivity } from "./delete-activity.js";

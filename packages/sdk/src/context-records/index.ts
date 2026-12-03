@@ -11,6 +11,7 @@ export {
   WriteRejectedError,
   WriteResultMismatchError,
 } from "../errors.js";
+export type { DeleteRecord } from "../internal/delete-record.js";
 export type { LeafletDocument } from "../internal/long-description.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
 export type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
@@ -37,4 +38,5 @@ export {
   createMeasurement,
   type MeasurementInput,
 } from "./create-measurement.js";
+export { type DeleteAttachmentInput, deleteAttachment } from "./delete-attachment.js";
 export type { EvaluationScore } from "./score.js";
