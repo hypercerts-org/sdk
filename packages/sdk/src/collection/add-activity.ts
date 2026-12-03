@@ -1,35 +1,24 @@
 import { l, type RecordKeyString } from "@atproto/lex";
-import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
+import type * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import {
   type ActivityEntryResult,
   entryWeight,
   planActivityEntry,
 } from "../activity/activity-entry.js";
 import type { SDKContext } from "../context.js";
-import { RecordResolutionError } from "../errors.js";
-import {
-  type BuildContext,
-  createBuildContext,
-  describeWrittenRepo,
-  parseInput,
-} from "../internal/build-context.js";
-import { describeError } from "../internal/describe.js";
+import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
 import { compact, strictObject } from "../internal/input.js";
-import { type PreparedRecord, prepareUpdate } from "../internal/prepare-record.js";
-import {
-  assertRecordUriOfType,
-  parseRecordUri,
-  readRecord,
-  type StoredRecord,
-  type StrongRef,
-} from "../internal/resolve-record-ref.js";
+import type { PreparedRecord } from "../internal/prepare-record.js";
+import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
 import { prepareSlots } from "../internal/slots.js";
 import { submitWrites } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
-
-// The `maxLength` of the lexicon's `items`. Only used to explain a full Collection in plain words:
-// validating the updated record against the lexicon still decides what is valid.
-const MAX_ITEMS = 1000;
+import {
+  assertCollectionCapacity,
+  parseOwnCollectionUri,
+  prepareCollectionUpdate,
+  validateStoredCollection,
+} from "./collection-record.js";
 
 const collectionRef = strictObject({ uri: l.string() });
 
@@ -79,7 +68,7 @@ export async function addActivity(
 ): Promise<StrongRef & { activity: ActivityEntryResult }> {
   const build = createBuildContext(context, operation, options);
   const { uri, activity: activityValue, weight } = parseAddInput(build, target.field, input);
-  const rkey = parseCollectionUri(build, target, uri);
+  const rkey = parseOwnCollectionUri(build, target.field, target.noun, uri);
   const planned = planActivityEntry(build, "input.activity", activityValue);
   checkCollection(build, target, await readRecord(context, uri, build.operation));
 
@@ -118,33 +107,11 @@ function parseAddInput(build: BuildContext, field: string, input: unknown) {
   return { uri, activity: parsed.activity, weight: parsed.weight as string | undefined };
 }
 
-// Checked before any request: the URI must name a Collection in the signed-in account's repo.
-function parseCollectionUri(
-  build: BuildContext,
-  { field, noun }: AddActivityTarget,
-  uri: string,
-): RecordKeyString {
-  const parsed = parseRecordUri(uri, build.operation);
-  assertRecordUriOfType(
-    build.operation,
-    `${field}.uri`,
-    uri,
-    [collection.main.$type],
-    `it must be of type ${collection.main.$type}`,
-  );
-  if (parsed.did !== build.did) {
-    throw new TypeError(
-      `${build.operation}: ${field}.uri is in the repository of ${parsed.did}, but this operation writes to ${describeWrittenRepo(build)} and changes only that repository's own ${noun}s: ${uri}.`,
-    );
-  }
-  return parsed.rkey;
-}
-
 type Item = NonNullable<collection.Main["items"]>[number];
 
 // The Collection as it will be written: the stored record with `item` added at the end of `items`
 // and everything else untouched.
-async function appendItem(
+function appendItem(
   build: BuildContext,
   target: AddActivityTarget,
   stored: StoredRecord,
@@ -153,20 +120,7 @@ async function appendItem(
 ): Promise<PreparedRecord> {
   const current = checkCollection(build, target, stored);
   const items = current.items ?? [];
-  try {
-    // The whole record again, under the key it already has: this prepares an update, not a create.
-    return await prepareUpdate(
-      build.did,
-      collection.main,
-      { ...current, items: [...items, item] },
-      rkey,
-    );
-  } catch (error) {
-    throw new TypeError(
-      `${build.operation}: the updated ${target.noun} is not a valid ${collection.main.$type} record: ${describeError(error)}. No record was written.`,
-      { cause: error },
-    );
-  }
+  return prepareCollectionUpdate(build, target.noun, { ...current, items: [...items, item] }, rkey);
 }
 
 // The stored Collection, when it is valid, the operation accepts it, and it has room for one more
@@ -176,22 +130,7 @@ function checkCollection(
   target: AddActivityTarget,
   stored: StoredRecord,
 ): collection.Main {
-  const { uri } = stored.ref;
-  const { noun } = target;
-  const current = collection.main.safeValidate(stored.value);
-  if (!current.success) {
-    throw new RecordResolutionError(
-      `${build.operation}: the ${noun} ${uri} is not a valid ${collection.main.$type} record (${describeError(current.reason)}), so the SDK does not change it. No record was written.`,
-      { target: uri, reason: "invalid" },
-      { cause: current.reason },
-    );
-  }
-  target.check?.(current.value, uri);
-  const items = current.value.items ?? [];
-  if (items.length >= MAX_ITEMS) {
-    throw new Error(
-      `${build.operation}: the ${noun} ${uri} already lists ${items.length} items, the most a ${noun} can hold (${MAX_ITEMS}). No record was written.`,
-    );
-  }
-  return current.value;
+  const current = validateStoredCollection(build, target.noun, stored, target.check);
+  assertCollectionCapacity(build, target.noun, stored.ref.uri, current.items?.length ?? 0, 1);
+  return current;
 }

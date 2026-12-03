@@ -48,11 +48,14 @@ const cid = l.optional(
   ),
 );
 
+/** Strict validator for a record target `{ uri, cid? }` used by delete and update operations. */
+export const recordTarget = strictObject({ uri: recordUri, cid });
+
 /** Builds the strict input validator `{ [field]: { uri, cid? } }` for a delete operation. */
 export function deleteInputSchema<TField extends string>(
   field: TField,
 ): l.Schema<ValidatedDeleteInput<TField>> {
-  return strictObject({ [field]: strictObject({ uri: recordUri, cid }) }) as never;
+  return strictObject({ [field]: recordTarget }) as never;
 }
 
 /** Configuration for `deleteOwnRecord`. */

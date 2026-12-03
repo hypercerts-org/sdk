@@ -19,7 +19,7 @@ const OPERATION = "createCollection";
  * @remarks
  * Each item is exactly one of `{ activity }`, `{ feature }` and `{ collection }` (the data of a
  * new record, created with the same rules as {@link createActivity}, {@link createFeature} and
- * this function) or `{ uri }` (an existing Activity, Feature or Collection, reused as it is). The
+ * this function) or `{ uri }` (an existing record of any lexicon, reused as it is). The
  * choice is explicit; the SDK never guesses it from the fields. Each item can have a `weight`.
  * The same holds for `location` and `tags`: the data of a new record, or `{ uri }` of an existing
  * one. The SDK builds every strong reference itself, pointing at the exact CID of each new record.
@@ -49,9 +49,9 @@ const OPERATION = "createCollection";
  * at build time, after other files may have uploaded. Uploaded blobs are not rolled back; see
  * {@link uploadBlob}.
  *
- * Not supported: the lexicon's `signatures`, a blob that was uploaded already, adding items to a
- * Collection that exists (see {@link addActivityToCollection} for an Activity), and changing
- * an existing record.
+ * Not supported: the lexicon's `signatures` and a blob that was uploaded already. To change an
+ * existing Collection's metadata or items, use {@link updateCollection},
+ * {@link addCollectionItems}, {@link removeCollectionItems} or {@link addActivityToCollection}.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated; the records are created in that account's repo.
@@ -60,10 +60,10 @@ const OPERATION = "createCollection";
  * @returns The new Collection's URI and CID, and what was created or reused for its location, tags
  * and items, in input order. See {@link CreateCollectionResult}.
  * @throws {@link TypeError} If `input` has an unknown field, an item that is not exactly one of
- * the four choices, a `{ uri }` that is not an Activity, Feature or Collection (or a location or
- * tag of the wrong type), a `description` that is none of the three forms, an invalid weight, a
- * nested record that is invalid, more new records than one write holds, or any value the lexicons
- * do not allow. The message names the field. Nothing was written.
+ * the four choices, a malformed or handle-based `{ uri }` (or a `location` or `tag` URI of the
+ * wrong type), a `description` that is none of the three forms, an invalid weight, a nested record
+ * that is invalid, more new records than one write holds, or any value the lexicons do not allow.
+ * The message names the field. Nothing was written.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new tag's key is free. `reason` says whether retrying can help
  * (`"unavailable"`) or not. Nothing was written.
