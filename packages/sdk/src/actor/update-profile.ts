@@ -1,0 +1,153 @@
+import { l } from "@atproto/lex";
+import * as profile from "@hypercerts-org/lexicon/app/certified/actor/profile";
+import type { SDKContext } from "../context.js";
+import { compact, nullableMedia, nullableText, strictObject } from "../internal/input.js";
+import { resolvePatchedMedia } from "../internal/media.js";
+import { applyNullableFields } from "../internal/patch.js";
+import type { StrongRef } from "../internal/resolve-record-ref.js";
+import { expectedCidSchema, runSingletonPatch } from "../internal/singleton.js";
+import type { WriteOptions } from "../write-options.js";
+
+/**
+ * Fields to set or clear on the account's `app.certified.actor.profile` record at key `self`.
+ *
+ * @remarks
+ * Omitted (`undefined`) fields keep their existing values; `null` removes an optional field. If
+ * the repository does not have a profile record yet, {@link updateProfile} creates it at `self`
+ * with the provided fields and a fresh `createdAt`. When updating an existing profile, `createdAt`
+ * and any extra fields on the stored record are preserved untouched.
+ */
+export interface UpdateProfileInput {
+  /**
+   * Optional compare-and-swap guard:
+   * - A CID string: the update applies only if `app.certified.actor.profile/self` exists and still
+   *   has this CID.
+   * - `null`: the update applies only if no profile record exists yet.
+   * - Omitted (`undefined`): reads the current state and guards the write against concurrent
+   *   changes since that read.
+   */
+  expectedCid?: string | null | undefined;
+  /** The name to show for the account (at most 64 graphemes), or `null` to clear it. */
+  displayName?: string | null | undefined;
+  /** Free-form text about the account (at most 256 graphemes), or `null` to clear it. */
+  description?: string | null | undefined;
+  /** Free-form pronouns (at most 20 graphemes), or `null` to clear them. */
+  pronouns?: string | null | undefined;
+  /** Languages as BCP-47 tags (up to three), or `null` to clear them. */
+  langs?: readonly string[] | null | undefined;
+  /** The account's website as a URL, or `null` to clear it. */
+  website?: string | null | undefined;
+  /**
+   * The avatar: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
+   * a URL string stored as it is, or `null` to clear it.
+   */
+  avatar?: Blob | string | null | undefined;
+  /**
+   * The banner: an image `Blob` or `File` (JPEG, PNG or WebP, up to 10 MB) that the SDK uploads,
+   * a URL string stored as it is, or `null` to clear it.
+   */
+  banner?: Blob | string | null | undefined;
+}
+
+const updateProfileInput = strictObject({
+  expectedCid: expectedCidSchema,
+  displayName: nullableText,
+  description: nullableText,
+  pronouns: nullableText,
+  langs: l.optional(l.nullable(l.array(l.string()))),
+  website: nullableText,
+  avatar: nullableMedia,
+  banner: nullableMedia,
+});
+
+const SCALAR_FIELDS = ["displayName", "description", "pronouns", "langs", "website"] as const;
+const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
+
+/**
+ * Updates (or creates if absent) the `app.certified.actor.profile` record at key `self` in the
+ * signed-in account's repository (or an organization's with `{ repo: orgDid }`).
+ *
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param input - At least one profile field to set or clear (`null` clears an optional field;
+ *   omitted fields stay as they are), plus optional `expectedCid` for optimistic concurrency.
+ * @param options - Optional write options. Pass `{ repo: orgDid }` to update an organization's
+ *   profile through the Certified Group Service.
+ * @returns The profile record's URI (`at://<did>/app.certified.actor.profile/self`) and new CID.
+ *
+ * @throws {@link TypeError} Invalid input, unknown field, no fields to update, invalid blob
+ *   size/type, invalid `expectedCid`, or a resulting record that fails lexicon validation. Scalar
+ *   field and blob-limit checks run before any upload; nothing is written.
+ * @throws {@link RecordResolutionError} The existing profile or repository PDS cannot be read
+ *   (`reason: "not_found"`, `"invalid"`, or `"unavailable"` — for example a missing `{ repo }`
+ *   DID), or the stored profile is not a valid `app.certified.actor.profile` record
+ *   (`reason: "invalid"`). Nothing is uploaded or written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
+ *   could not issue a service-auth token.
+ * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
+ *   `code: "InvalidSwap"` when `expectedCid` does not match or the profile changed (or was created)
+ *   concurrently. Nothing was written; read the profile afresh and call again.
+ * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
+ *   retrying.
+ * @throws {@link WriteResultMismatchError} The PDS reported a different URI or CID than computed.
+ * @throws {@link Error} The client is not authenticated, or a blob upload failed.
+ *
+ * @remarks
+ * URL strings in `avatar`, `banner` and `website` are stored as given and never fetched. `Blob` or
+ * `File` values in `avatar` (up to 5 MB) and `banner` (up to 10 MB) are uploaded only after the
+ * current profile is read, `expectedCid` is checked, and scalar fields pass lexicon validation.
+ *
+ * Uses `putRecord` guarded by `swapRecord` (the existing CID when updating, or `null` when creating
+ * on the account's own PDS), so unrelated writes to the repository do not conflict. With OAuth, the
+ * session needs both `create` and `update` permissions on `app.certified.actor.profile`.
+ *
+ * @example
+ * ```ts
+ * import { updateProfile } from "@hypercerts-org/sdk/actor";
+ *
+ * // `context` comes from createSDKContext; `currentCid` is the CID read earlier (or `null` if absent).
+ * const updated = await updateProfile(context, {
+ *   expectedCid: currentCid,
+ *   displayName: "Alice",
+ *   pronouns: null, // clears pronouns while keeping description, avatar, banner, etc.
+ * });
+ * ```
+ */
+export async function updateProfile(
+  context: SDKContext,
+  input: UpdateProfileInput,
+  options?: WriteOptions,
+): Promise<StrongRef> {
+  return runSingletonPatch(context, PROFILE_SPEC, input, options, (build, parsed) => ({
+    slots: [],
+    media: {
+      avatar: [parsed.avatar, "image"] as const,
+      banner: [parsed.banner, "largeImage"] as const,
+    },
+    buildRecord: (current, media, _refOf, skipBlobs) =>
+      compact({
+        ...applyNullableFields(current, parsed, SCALAR_FIELDS),
+        avatar: resolvePatchedMedia(
+          parsed.avatar,
+          current?.avatar,
+          media.avatar as profile.Main["avatar"] | undefined,
+          skipBlobs,
+        ),
+        banner: resolvePatchedMedia(
+          parsed.banner,
+          current?.banner,
+          media.banner as profile.Main["banner"] | undefined,
+          skipBlobs,
+        ),
+        createdAt: current?.createdAt ?? build.createdAt,
+      }) as Omit<profile.Main, "$type">,
+    toResult: (written) => written,
+  }));
+}
+
+const PROFILE_SPEC = {
+  operation: "updateProfile",
+  schema: profile.main,
+  noun: "profile",
+  inputSchema: updateProfileInput,
+  patchFields: PATCH_FIELDS,
+} as const;

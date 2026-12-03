@@ -1,4 +1,4 @@
-import { type CidString, isCidString, l } from "@atproto/lex";
+import { type CidString, l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
 import type { WriteOptions } from "../write-options.js";
 import {
@@ -7,7 +7,7 @@ import {
   parseOwnRecordUri,
   startCall,
 } from "./build-context.js";
-import { strictObject } from "./input.js";
+import { cidString, strictObject } from "./input.js";
 import { tryParseRecordUri } from "./resolve-record-ref.js";
 import { submitDelete } from "./submit-writes.js";
 
@@ -41,12 +41,7 @@ export const recordUri = l.custom<string>(
   "must be a full record URI, at://<did>/<collection>/<rkey>, with a DID (not a handle) as the authority; a bare DID or a URI without a collection and record key is not accepted",
 );
 
-const cid = l.optional(
-  l.custom<CidString>(
-    isCidString,
-    "must be a CID string such as bafyreie7fzwthi3rp3ucmnj2ibf2iymndlxlnb4226jwxtuo2x2gqfesju, as returned with the record's URI",
-  ),
-);
+const cid = l.optional(cidString);
 
 /** Strict validator for a record target `{ uri, cid? }` used by delete and update operations. */
 export const recordTarget = strictObject({ uri: recordUri, cid });

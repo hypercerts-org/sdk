@@ -327,7 +327,13 @@ async function submitCreateOnly(
   try {
     await submitRequest(
       operation,
-      { created: [record.ref], updated: [], swapCommit: undefined, staleRecord: undefined },
+      {
+        created: [record.ref],
+        updated: [],
+        swapCommit: undefined,
+        staleRecord: undefined,
+        fixedKey: true,
+      },
       async () => {
         const response = await context.client.putRecord(
           record.value as TypedLexMap<NsidString>,
@@ -340,7 +346,7 @@ async function submitCreateOnly(
         );
         return [response.body];
       },
-      true,
+      plan.retrySafe ?? true,
     );
   } catch (error) {
     throw error instanceof WriteRejectedError && error.code === "InvalidSwap"
@@ -373,6 +379,8 @@ export interface WriteRequest {
   readonly swapCommit: CidString | undefined;
   /** Set when the request is conditional on one record's CID (`putRecord` with `swapRecord`). */
   readonly staleRecord?: { readonly uri: string; readonly noun: string } | undefined;
+  /** Set for a create-only write with a fixed key (`self`), so unsafe-retry advice does not mention duplicate keys. */
+  readonly fixedKey?: boolean | undefined;
   /** Who answers the request, as it reads in a message. Defaults to {@link PDS_SERVICE}. */
   readonly service?: string | undefined;
 }
@@ -542,6 +550,9 @@ function retryAdvice(
   }
   if (request.created.length === 0) {
     return `Read ${request.updated.length === 1 ? "the updated record" : "the updated records"} (for example with com.atproto.repo.getRecord) to see whether the change was applied before trying again. The SDK does not retry, because calling ${operation} again would apply the change a second time if the first attempt succeeded.`;
+  }
+  if (request.fixedKey && request.updated.length === 0) {
+    return `Check whether it exists (for example with com.atproto.repo.getRecord) before trying again. The SDK does not retry, because calling ${operation} again could overwrite the record if the first attempt succeeded.`;
   }
   const check =
     request.updated.length === 0

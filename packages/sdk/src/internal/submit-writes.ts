@@ -94,8 +94,17 @@ export function submitWrites(
  * Throws RecordAlreadyExistsError when the key is taken, and otherwise WriteRejectedError,
  * WriteOutcomeUnknownError or WriteResultMismatchError.
  */
-export function submitCreateOnly(build: BuildContext, record: PreparedRecord): Promise<void> {
-  return build.target.submit({ creates: [record], updates: [], createOnly: true });
+export function submitCreateOnly(
+  build: BuildContext,
+  record: PreparedRecord,
+  options?: { readonly retrySafe?: boolean },
+): Promise<void> {
+  return build.target.submit({
+    creates: [record],
+    updates: [],
+    createOnly: true,
+    retrySafe: options?.retrySafe,
+  });
 }
 
 /**

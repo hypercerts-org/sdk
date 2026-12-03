@@ -4,6 +4,7 @@ import {
   createOrganization,
   OrganizationAlreadyExistsError,
   RecordAlreadyExistsError,
+  updateOrganization,
   WriteRejectedError,
 } from "../src/organization/index.js";
 import { coordinates, PNG, png, unique } from "./fixtures.js";
@@ -127,5 +128,50 @@ describe("createOrganization", () => {
     await expectMissing(user.client, selfUri(collections.organization));
     await expectMissing(user.client, selfUri(collections.profile));
     expect(await countRecords(user.client, collections.location)).toBe(locations);
+  });
+});
+
+describe("updateOrganization", () => {
+  it("upserts when absent, patches/clears fields preserving createdAt, creates locations atomically, and enforces expectedCid", async () => {
+    // Creates organization when absent (expectedCid: null)
+    const created = await updateOrganization(user.context, {
+      expectedCid: null,
+      legalName: unique("Upsert Org"),
+      publicEmail: "hello@example.org",
+      visibility: "public",
+      longDescription: "Initial long description",
+    });
+    const storedAfterCreate = await expectStored(user.client, created);
+    expect(storedAfterCreate).toMatchObject({
+      publicEmail: "hello@example.org",
+      visibility: "public",
+    });
+
+    // Updates with new location + logo blob while clearing publicEmail and preserving longDescription/createdAt
+    const updated = await updateOrganization(user.context, {
+      expectedCid: created.cid,
+      legalName: unique("Upsert Org Renamed"),
+      publicEmail: null,
+      logo: png(),
+      location: coordinates,
+    });
+    const storedAfterUpdate = await expectStored(user.client, updated);
+    expect(storedAfterUpdate).toMatchObject({
+      visibility: "public",
+      longDescription: storedAfterCreate.longDescription,
+      createdAt: storedAfterCreate.createdAt,
+      location: { uri: updated.location?.uri, cid: updated.location?.cid },
+    });
+    expect("publicEmail" in storedAfterUpdate).toBe(false);
+    expect(updated.location?.created).toBe(true);
+    await expectBlobServed(user.client, user.did, blobIn(storedAfterUpdate.logo, "image"), PNG);
+
+    // Stale expectedCid fails with InvalidSwap
+    const staleError = await updateOrganization(user.context, {
+      expectedCid: created.cid,
+      legalName: "Should fail",
+    }).catch((err: unknown) => err);
+    expect(staleError).toBeInstanceOf(WriteRejectedError);
+    expect((staleError as WriteRejectedError).code).toBe("InvalidSwap");
   });
 });
