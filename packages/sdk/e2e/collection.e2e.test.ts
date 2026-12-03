@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createActivity, createRights } from "../src/activity/index.js";
-import { addActivityToCollection, createCollection } from "../src/collection/index.js";
+import { createBadgeDefinition } from "../src/badge/index.js";
+import {
+  addActivityToCollection,
+  addCollectionItems,
+  createCollection,
+  removeCollectionItems,
+  updateCollection,
+  WriteRejectedError,
+} from "../src/collection/index.js";
 import { createFeature } from "../src/feature/index.js";
 import { readE2eEnv } from "./env.js";
 import { coordinates, rights, unique } from "./fixtures.js";
@@ -401,5 +409,78 @@ describe("addActivityToCollection with another account's Activity", () => {
     // The Collection was updated and nothing was created, in either account.
     expect(await snapshotCounts(user.client)).toEqual(userBefore);
     expect(await snapshotCounts(other.client)).toEqual(otherBefore);
+  });
+});
+
+describe("updateCollection, addCollectionItems and removeCollectionItems", () => {
+  it("supports arbitrary record URIs, metadata patches/clears, stale CID rejection, batch dedup, and removal", async () => {
+    const badgeDef = await createBadgeDefinition(user.context, {
+      badgeType: unique("endorsement", "-"),
+      title: unique("E2E Badge"),
+      description: "Test badge definition used as a non-activity collection item",
+    });
+    const activity = await createActivity(user.context, base());
+
+    // createCollection accepts arbitrary record URIs (e.g. badge definitions) alongside Activities.
+    const created = await createCollection(user.context, {
+      type: "favorites",
+      title: unique("E2E List"),
+      shortDescription: "Original summary",
+      items: [{ uri: badgeDef.uri, weight: "2" }],
+    });
+    expect(created.items).toEqual([{ ...refOnly(badgeDef), type: "record", created: false }]);
+
+    // updateCollection patches title and clears shortDescription while preserving type and items.
+    const updated = await updateCollection(user.context, {
+      collection: refOnly(created),
+      title: unique("E2E List Updated"),
+      shortDescription: null,
+      description: "Updated long description",
+    });
+    const afterUpdate = await expectStored(user.client, updated);
+    expect(afterUpdate.type).toBe("favorites");
+    expect("shortDescription" in afterUpdate).toBe(false);
+    expect(afterUpdate.description).toEqual({
+      $type: "org.hypercerts.defs#descriptionString",
+      value: "Updated long description",
+    });
+    expect(itemsOf(afterUpdate)).toEqual([{ itemIdentifier: refOnly(badgeDef), itemWeight: "2" }]);
+
+    // Stale CID fails with InvalidSwap before writing.
+    const staleError = await updateCollection(user.context, {
+      collection: refOnly(created),
+      title: "Should fail",
+    }).catch((err: unknown) => err);
+    expect(staleError).toBeInstanceOf(WriteRejectedError);
+    expect((staleError as WriteRejectedError).code).toBe("InvalidSwap");
+
+    // addCollectionItems deduplicates existing URIs and appends genuinely new ones.
+    const added = await addCollectionItems(user.context, {
+      collection: refOnly(updated),
+      items: [{ uri: badgeDef.uri }, { uri: activity.uri, weight: "3" }, { uri: activity.uri }],
+    });
+    expect(added.added).toBe(1);
+    expect(added.skipped).toBe(2);
+    expect(added.items).toEqual([{ ...refOnly(activity), type: "activity", created: false }]);
+
+    // removeCollectionItems removes one item while preserving remaining item weights.
+    const afterRemoveOne = await removeCollectionItems(user.context, {
+      collection: refOnly(added),
+      items: [{ uri: badgeDef.uri }],
+    });
+    expect(afterRemoveOne.removed).toBe(1);
+    const remainingStored = await expectStored(user.client, afterRemoveOne);
+    expect(itemsOf(remainingStored)).toEqual([
+      { itemIdentifier: refOnly(activity), itemWeight: "3" },
+    ]);
+
+    // Removing the last item omits `items` from the stored record.
+    const afterRemoveAll = await removeCollectionItems(user.context, {
+      collection: refOnly(afterRemoveOne),
+      items: [{ uri: activity.uri }],
+    });
+    expect(afterRemoveAll.removed).toBe(1);
+    const emptyStored = await expectStored(user.client, afterRemoveAll);
+    expect("items" in emptyStored).toBe(false);
   });
 });

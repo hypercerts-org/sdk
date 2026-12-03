@@ -26,12 +26,25 @@ export type {
 } from "./add-activity-to-collection.js";
 export { addActivityToCollection } from "./add-activity-to-collection.js";
 export type {
+  AddCollectionItemsInput,
+  AddCollectionItemsResult,
+} from "./add-collection-items.js";
+export { addCollectionItems } from "./add-collection-items.js";
+export type {
   CollectionInput,
   CollectionItemInput,
   CollectionItemType,
   CreateCollectionItemResult,
   CreateCollectionResult,
 } from "./build-collection.js";
+export type { CollectionTarget } from "./collection-record.js";
 export { createCollection } from "./create-collection.js";
 export type { DeleteCollectionInput } from "./delete-collection.js";
 export { deleteCollection } from "./delete-collection.js";
+export type {
+  RemoveCollectionItemsInput,
+  RemoveCollectionItemsResult,
+} from "./remove-collection-items.js";
+export { removeCollectionItems } from "./remove-collection-items.js";
+export type { UpdateCollectionInput, UpdateCollectionResult } from "./update-collection.js";
+export { updateCollection } from "./update-collection.js";

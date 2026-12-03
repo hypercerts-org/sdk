@@ -1,0 +1,230 @@
+import { Client, type LexMap, lexParse } from "@atproto/lex";
+import { cidForLex } from "@atproto/lex-cbor";
+import { describe, expect, it } from "vitest";
+import { createSDKContext } from "../context.js";
+import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
+import { CID, DID } from "../test-utils/fake-pds.js";
+import { fakeRepo, methods } from "../test-utils/fake-repo.js";
+import { RecordResolutionError, removeCollectionItems, WriteRejectedError } from "./index.js";
+
+const COLLECTION = "org.hypercerts.collection";
+const ACTIVITY = "org.hypercerts.claim.activity";
+const PROFILE = "app.certified.actor.profile";
+
+const OTHER_CID = "bafkreigzfgfbbunqonmdpxcl3bo2yza3b46o6j5epzovhjkpf47vwl6p7i";
+const collectionUri = `at://${DID}/${COLLECTION}/3k2a4b5c6d7e8`;
+const itemA = `at://${DID}/${PROFILE}/self`;
+const itemB = `at://${DID}/${ACTIVITY}/3k2a4b5c6d7ea`;
+const itemC = `at://${DID}/${ACTIVITY}/3k2a4b5c6d7eb`;
+
+const cidOf = async (record: LexMap) =>
+  (await cidForLex(lexParse(JSON.stringify(record)))).toString();
+
+const populatedStored: LexMap = {
+  $type: COLLECTION,
+  type: "favorites",
+  title: "Saved items",
+  items: [
+    { itemIdentifier: { uri: itemA, cid: CID }, itemWeight: "1" },
+    { itemIdentifier: { uri: itemB, cid: CID }, itemWeight: "2", note: "kept" },
+    { itemIdentifier: { uri: itemA, cid: CID }, itemWeight: "3" },
+    { itemIdentifier: { uri: itemC, cid: CID } },
+  ],
+  signatures: [
+    {
+      $type: "app.certified.signature.defs#createdVia",
+      signature: { $bytes: "AQID" },
+      key: "did:web:app.example#key",
+    },
+  ],
+  createdAt: "2024-01-01T00:00:00.000Z",
+};
+
+describe("removeCollectionItems", () => {
+  it("removes all matching entries, preserves remaining items/weights/metadata, and uses putRecord + swapRecord", async () => {
+    const { context, requests, puts } = fakeRepo({
+      records: { [collectionUri]: populatedStored },
+    });
+    const storedCid = await cidOf(populatedStored);
+
+    const result = await removeCollectionItems(context, {
+      collection: { uri: collectionUri, cid: storedCid },
+      items: [{ uri: itemA }, { uri: `at://${DID}/${ACTIVITY}/3notpresent00` }],
+    });
+
+    expect(methods(requests)).toEqual(["com.atproto.repo.getRecord", "com.atproto.repo.putRecord"]);
+    expect(puts).toHaveLength(1);
+    const [put] = puts;
+    expect(put?.swapRecord).toBe(storedCid);
+    expect(result).toEqual({ uri: collectionUri, cid: put?.cid, removed: 2 });
+    expect(put?.value).toEqual(
+      lexParse(
+        JSON.stringify({
+          ...populatedStored,
+          items: [
+            { itemIdentifier: { uri: itemB, cid: CID }, itemWeight: "2", note: "kept" },
+            { itemIdentifier: { uri: itemC, cid: CID } },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("omits items from the stored record when the last item is removed", async () => {
+    const { context, puts } = fakeRepo({
+      records: { [collectionUri]: populatedStored },
+    });
+
+    const result = await removeCollectionItems(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: itemA }, { uri: itemB }, { uri: itemC }],
+    });
+
+    expect(result.removed).toBe(4);
+    const value = puts[0]?.value ?? {};
+    expect("items" in value).toBe(false);
+    expect(value.type).toBe("favorites");
+    expect(value.title).toBe("Saved items");
+  });
+
+  it("returns removed: 0 without sending a write when none of the URIs are present", async () => {
+    const { context, requests, puts } = fakeRepo({
+      records: { [collectionUri]: populatedStored },
+    });
+    const storedCid = await cidOf(populatedStored);
+
+    const result = await removeCollectionItems(context, {
+      collection: { uri: collectionUri, cid: storedCid },
+      items: [{ uri: `at://${DID}/${ACTIVITY}/3absent000000` }],
+    });
+
+    expect(result).toEqual({ uri: collectionUri, cid: storedCid, removed: 0 });
+    expect(puts).toHaveLength(0);
+    expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
+  });
+
+  it("fails with InvalidSwap when collection.cid is stale, even if none of the URIs match", async () => {
+    const { context, requests } = fakeRepo({
+      records: { [collectionUri]: populatedStored },
+    });
+
+    const error = await removeCollectionItems(context, {
+      collection: { uri: collectionUri, cid: OTHER_CID },
+      items: [{ uri: `at://${DID}/${ACTIVITY}/3absent000000` }],
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect((error as WriteRejectedError).code).toBe("InvalidSwap");
+    expect((error as WriteRejectedError).attempted).toEqual([]);
+    expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
+  });
+
+  it("rejects empty items, malformed URIs, unknown fields, wrong collection/repo, invalid stored record, and unauthenticated client", async () => {
+    const { context, requests } = fakeRepo({
+      records: {
+        [collectionUri]: { $type: COLLECTION, createdAt: "2024-01-01T00:00:00.000Z" },
+      },
+    });
+
+    await expect(
+      removeCollectionItems(context, { collection: { uri: collectionUri }, items: [] }),
+    ).rejects.toThrow(TypeError);
+
+    await expect(
+      removeCollectionItems(context, {
+        collection: { uri: collectionUri },
+        items: [{ uri: "at://alice.bsky.social/app.certified.actor.profile/self" }],
+      }),
+    ).rejects.toThrow(TypeError);
+
+    await expect(
+      removeCollectionItems(context, {
+        collection: { uri: collectionUri },
+        items: [{ uri: itemA, cid: CID } as never],
+      }),
+    ).rejects.toThrow(TypeError);
+
+    await expect(
+      removeCollectionItems(context, {
+        collection: { uri: `at://${DID}/${ACTIVITY}/3k2a4b5c6d7e8` },
+        items: [{ uri: itemA }],
+      }),
+    ).rejects.toThrow(TypeError);
+
+    await expect(
+      removeCollectionItems(context, {
+        collection: { uri: `at://did:plc:other/${COLLECTION}/3k2a4b5c6d7e8` },
+        items: [{ uri: itemA }],
+      }),
+    ).rejects.toThrow(TypeError);
+
+    expect(requests).toHaveLength(0);
+
+    const malformed = await removeCollectionItems(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: itemA }],
+    }).catch((err: unknown) => err);
+    expect(malformed).toBeInstanceOf(RecordResolutionError);
+    expect((malformed as RecordResolutionError).reason).toBe("invalid");
+
+    const missing = await removeCollectionItems(context, {
+      collection: { uri: `at://${DID}/${COLLECTION}/3missing00000` },
+      items: [{ uri: itemA }],
+    }).catch((err: unknown) => err);
+    expect(missing).toBeInstanceOf(RecordResolutionError);
+    expect((missing as RecordResolutionError).reason).toBe("not_found");
+
+    await expect(
+      removeCollectionItems(createSDKContext({ client: new Client("https://pds.test") }), {
+        collection: { uri: collectionUri },
+        items: [{ uri: itemA }],
+      }),
+    ).rejects.toThrow(/not authenticated/);
+  });
+
+  it("removes items from an organization Collection through CGS with swapRecord", async () => {
+    const orgCollectionUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
+    const storedCid = await cidOf(populatedStored);
+    const { context, requests } = fakeCgs({
+      records: { [orgCollectionUri]: populatedStored },
+    });
+
+    const result = await removeCollectionItems(
+      context,
+      { collection: { uri: orgCollectionUri, cid: storedCid }, items: [{ uri: itemC }] },
+      { repo: ORG },
+    );
+
+    expect(result.removed).toBe(1);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe("app.certified.group.repo.putRecord");
+    expect((requests[0]?.body as { swapRecord?: string } | undefined)?.swapRecord).toBe(storedCid);
+  });
+
+  it("handles an empty Collection (no items field) and duplicate URIs in input.items", async () => {
+    const emptyStored: LexMap = {
+      $type: COLLECTION,
+      type: "favorites",
+      title: "Empty list",
+      createdAt: "2024-01-01T00:00:00.000Z",
+    };
+    const empty = fakeRepo({ records: { [collectionUri]: emptyStored } });
+    const emptyCid = await cidOf(emptyStored);
+
+    const noop = await removeCollectionItems(empty.context, {
+      collection: { uri: collectionUri, cid: emptyCid },
+      items: [{ uri: itemA }],
+    });
+    expect(noop).toEqual({ uri: collectionUri, cid: emptyCid, removed: 0 });
+    expect(empty.puts).toHaveLength(0);
+
+    // Duplicate URIs in request still remove matching entries cleanly and report exact count.
+    const dup = fakeRepo({ records: { [collectionUri]: populatedStored } });
+    const res = await removeCollectionItems(dup.context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: itemB }, { uri: itemB }],
+    });
+    expect(res.removed).toBe(1);
+    expect(dup.puts[0]?.value.items).toHaveLength(3);
+  });
+});

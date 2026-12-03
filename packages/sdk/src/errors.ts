@@ -103,6 +103,7 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * so a second call duplicates every record if the first attempt had succeeded. This covers
  * `createActivity`, `createRights`, `createContribution`, `createContributorInformation`,
  * `createLocation`, `createWorkScopeTag`, `createFeature`, `createCollection`, `createProject`,
+ * `updateCollection`, `addCollectionItems`, `removeCollectionItems`,
  * `addActivityToCollection`, `addActivityToProject`, `createAttachment`, `createMeasurement`,
  * `createEvaluation`, `createAcknowledgement`, `createBadgeDefinition`, `awardBadge`,
  * `respondToBadgeAward`, `followAccount`, `followEntity`, `like` and `repost`. Check `attempted`
