@@ -125,7 +125,7 @@ Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `Write
 
 ## `deleteCollection`
 
-Deletes any Collection (`org.hypercerts.collection` — list, portfolio, program, or project) from the repository written to (your own, or `{ repo }` through CGS):
+Deletes any Collection (`org.hypercerts.collection` — favorites, portfolio, program, or project) from the repository written to (your own, or `{ repo }` through CGS):
 
 ```ts
 import { deleteCollection } from "@hypercerts-org/sdk/collection";

@@ -12,8 +12,8 @@ export interface DeleteCollectionInput {
 }
 
 /**
- * Deletes a Collection (`org.hypercerts.collection` — including lists, portfolios, programs or
- * projects) from the repository written to.
+ * Deletes a Collection (`org.hypercerts.collection` — including favorites, portfolios, programs
+ * or projects) from the repository written to.
  *
  * @remarks
  * Deletes only the Collection record itself. Items it pointed at (activities, features, nested

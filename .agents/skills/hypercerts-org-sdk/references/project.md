@@ -139,6 +139,6 @@ import { deleteProject } from "@hypercerts-org/sdk/project";
 await deleteProject(context, { project: { uri, cid } }); // `cid` optional: guards with swapRecord
 ```
 
-- Reads the Collection first and verifies `type === "project"`; refuses lists or other collection types with `TypeError` (use `deleteCollection` from `@hypercerts-org/sdk/collection` for those).
+- Reads the Collection first and verifies `type === "project"`; refuses favorites or other collection types with `TypeError` (use `deleteCollection` from `@hypercerts-org/sdk/collection` for those).
 - Deletes only the Project record; Activities and supporting records are untouched.
 - Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
