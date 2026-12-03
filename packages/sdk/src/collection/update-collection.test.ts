@@ -118,6 +118,20 @@ describe("updateCollection", () => {
     expect(value.items).toEqual(baseStored.items);
   });
 
+  it("refuses shortDescriptionFacets when the Collection would have no shortDescription", async () => {
+    const { context, puts } = fakeRepo({ records: { [collectionUri]: baseStored } });
+
+    const error = await updateCollection(context, {
+      collection: { uri: collectionUri },
+      shortDescription: null,
+      shortDescriptionFacets: baseStored.shortDescriptionFacets as never,
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as TypeError).message).toMatch(/no shortDescription for the facets/);
+    expect(puts).toHaveLength(0);
+  });
+
   it("drops stale shortDescriptionFacets when shortDescription changes, but keeps them when unchanged", async () => {
     const unchanged = fakeRepo({ records: { [collectionUri]: baseStored } });
     await updateCollection(unchanged.context, {

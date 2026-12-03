@@ -1,6 +1,7 @@
 import { l } from "@atproto/lex";
 import type * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
+import { property } from "../internal/describe.js";
 import { compact } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import { prepareSlots } from "../internal/slots.js";
@@ -82,7 +83,8 @@ const addCollectionItemsSpec = {
  * @returns The Collection's URI and CID, `added` and `skipped` counts, and the appended items'
  *   results in input order.
  *
- * @throws {@link TypeError} Invalid input, empty `items`, invalid item shape or URI, duplicate new
+ * @throws {@link TypeError} Invalid input, empty `items`, invalid item shape or URI, an item that is
+ *   the Collection itself, duplicate new
  *   vocabulary tag keys, more than 200 records in one write, a Collection URI of another lexicon or
  *   repository, or a resulting record that fails lexicon validation. Input and write-limit checks
  *   run before uploads; nothing is written.
@@ -143,6 +145,14 @@ export async function addCollectionItems(
   const planned = parsed.items.map((item, i) =>
     planCollectionItem(build, `input.items[${i}]`, item),
   );
+  parsed.items.forEach((item, i) => {
+    // The item would pin the Collection's current CID, which this same write replaces.
+    if (property(item, "uri") === parsed.collection.uri) {
+      throw new TypeError(
+        `${build.operation}: input.items[${i}] is the Collection itself (${parsed.collection.uri}). A Collection cannot contain itself. Nothing was sent.`,
+      );
+    }
+  });
 
   const first = await readOwnCollection(build, parsed.collection);
   const firstPass = selectItemsToAdd(planned, first.current, deduplicate);

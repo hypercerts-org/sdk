@@ -1,5 +1,5 @@
+import { l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import { recordUri } from "../internal/delete-record.js";
 import { strictObject } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord } from "../internal/slots.js";
@@ -24,8 +24,8 @@ export interface RemoveCollectionItemsInput {
    */
   collection: CollectionTarget;
   /**
-   * The items to remove, each strictly as `{ uri }` (`at://<did>/<collection>/<rkey>` with a DID,
-   * not a handle). At least one item is required.
+   * The items to remove, each strictly as `{ uri }`, any AT-URI (a handle authority is accepted, so
+   * an item another app stored that way can be removed). At least one item is required.
    *
    * Pass `{ uri: item.itemIdentifier.uri }` — objects with extra fields such as `{ uri, cid }` are
    * rejected with `TypeError`. URIs are matched directly against the Collection's stored
@@ -57,7 +57,7 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  * @returns The Collection's URI and CID, and how many item entries were removed (`0` when none
  *   matched, in which case no write is sent).
  *
- * @throws {@link TypeError} Invalid input, empty `items`, a malformed item URI, extra fields on an
+ * @throws {@link TypeError} Invalid input, empty `items`, an item URI that is not an AT-URI, extra fields on an
  *   item (such as `{ uri, cid }`), or a Collection URI of another lexicon or repository. Nothing is
  *   written.
  * @throws {@link RecordResolutionError} The Collection cannot be read (`reason: "not_found"`,
@@ -121,6 +121,8 @@ export async function removeCollectionItems(
 const removeCollectionItemsSpec = {
   operation: "removeCollectionItems",
   schema: collectionMutationSchema({
-    items: nonEmptyItems(strictObject({ uri: recordUri })),
+    // Matched as strings against what is stored, never fetched, so any AT-URI is accepted: an item
+    // another app stored with a handle authority must still be removable.
+    items: nonEmptyItems(strictObject({ uri: l.string({ format: "at-uri" }) })),
   }),
 };

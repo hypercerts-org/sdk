@@ -119,6 +119,26 @@ describe("removeCollectionItems", () => {
     expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
   });
 
+  it("removes an item another app stored with a handle authority", async () => {
+    const handleUri = "at://alice.example.com/org.hypercerts.claim.activity/3k2a4b5c6d7ec";
+    const stored: LexMap = {
+      ...populatedStored,
+      items: [
+        { itemIdentifier: { uri: handleUri, cid: CID } },
+        { itemIdentifier: { uri: itemB, cid: CID } },
+      ],
+    };
+    const { context, puts } = fakeRepo({ records: { [collectionUri]: stored } });
+
+    const result = await removeCollectionItems(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: handleUri }],
+    });
+
+    expect(result.removed).toBe(1);
+    expect(puts[0]?.value.items).toEqual([{ itemIdentifier: { uri: itemB, cid: CID } }]);
+  });
+
   it("rejects empty items, malformed URIs, unknown fields, wrong collection/repo, invalid stored record, and unauthenticated client", async () => {
     const { context, requests } = fakeRepo({
       records: {
@@ -133,7 +153,7 @@ describe("removeCollectionItems", () => {
     await expect(
       removeCollectionItems(context, {
         collection: { uri: collectionUri },
-        items: [{ uri: "at://alice.bsky.social/app.certified.actor.profile/self" }],
+        items: [{ uri: "not-an-at-uri" }],
       }),
     ).rejects.toThrow(TypeError);
 

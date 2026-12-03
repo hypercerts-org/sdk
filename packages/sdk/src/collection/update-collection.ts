@@ -390,6 +390,11 @@ function applyScalarFields(
       : parsed.shortDescription === null || shortDescription !== current.shortDescription
         ? undefined
         : current.shortDescriptionFacets;
+  if (shortDescriptionFacets?.length && shortDescription === undefined) {
+    throw new TypeError(
+      `updateCollection: input.shortDescriptionFacets is given, but the Collection would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.`,
+    );
+  }
   const langs = parsed.langs === undefined ? current.langs : (parsed.langs ?? undefined);
 
   const avatar = resolvePatchedMedia(parsed.avatar, current.avatar, media.avatar, media.skipBlobs);

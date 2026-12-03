@@ -144,6 +144,19 @@ describe("addCollectionItems", () => {
     expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
   });
 
+  it("refuses to add the Collection to itself, before any request", async () => {
+    const { context, requests } = fakeRepo({ records: {} });
+
+    const error = await addCollectionItems(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: profileUri }, { uri: collectionUri }],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as TypeError).message).toMatch(/input\.items\[1\] is the Collection itself/);
+    expect(requests).toHaveLength(0);
+  });
+
   it("appends duplicates when deduplicate is false", async () => {
     const populated: LexMap = {
       ...baseStored,
