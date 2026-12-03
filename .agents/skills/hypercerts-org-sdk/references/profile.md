@@ -1,8 +1,11 @@
 # Profile domain (`@hypercerts-org/sdk/actor`)
 
-`createProfile(context, input)` creates the signed-in account's profile (or `{ repo }`'s, see [org-writes.md](org-writes.md)): the single `app.certified.actor.profile` record at key `self`. It returns `{ uri, cid }`.
+Two operations on `app.certified.actor.profile` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
 
-It only creates. It never overwrites or merges into an existing profile, and the SDK has no operation that updates one yet.
+- `createProfile(context, input)` creates the profile only if absent; throws `ProfileAlreadyExistsError` if one already exists.
+- `updateProfile(context, input)` partially updates the profile (or creates it at `self` if absent), guarded by optional `expectedCid`.
+
+Both return `{ uri, cid }`.
 
 ## OAuth scope
 
@@ -50,7 +53,7 @@ try {
   await createProfile(context, { displayName: "Alice" });
 } catch (error) {
   if (!(error instanceof ProfileAlreadyExistsError)) throw error;
-  // The account already has a profile. Nothing was changed, and the SDK cannot update it.
+  // The account already has a profile. Nothing was changed; use updateProfile to change it.
 }
 ```
 
@@ -80,14 +83,14 @@ try {
 
 ## Errors
 
-- `ProfileAlreadyExistsError`: the account already has a profile; nothing changed. It extends `WriteRejectedError` (`status` 400, `code` `InvalidSwap`), so check for it first.
-- The other `Write*` errors behave as described in "Handle failures" in [SKILL.md](../SKILL.md). Unlike other operations, retrying after `WriteOutcomeUnknownError` cannot create a duplicate.
+- `ProfileAlreadyExistsError` (`createProfile` only): the account already has a profile; nothing changed. It extends `WriteRejectedError` (`status` 400, `code` `InvalidSwap`), so check for it first.
+- The other `Write*` errors behave as described in "Handle failures" in [SKILL.md](../SKILL.md). For `createProfile`, retrying after `WriteOutcomeUnknownError` cannot create a duplicate; for `updateProfile`, check `attempted` first (see below).
 
-## Pitfalls
+## Pitfalls (`createProfile`)
 
-- Two simultaneous calls can't overwrite each other: one creates, the other throws `ProfileAlreadyExistsError`. This relies on `swapRecord: null` and was verified against the reference PDS only.
-- An avatar or banner `Blob` is uploaded before the write and is not rolled back if it fails, including because the profile already exists; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
-- An image that is not JPEG, PNG or WebP throws `TypeError` before anything is uploaded. Other lexicon errors, such as more than three `langs`, are found only after the images are uploaded.
+- Two simultaneous `createProfile` calls can't overwrite each other: one creates, the other throws `ProfileAlreadyExistsError`. This relies on `swapRecord: null` and was verified against the reference PDS only.
+- For `createProfile`, an avatar or banner `Blob` is uploaded before the write and is not rolled back if it fails, including because the profile already exists; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+- For `createProfile`, an image that is not JPEG, PNG or WebP throws `TypeError` before anything is uploaded; other lexicon errors (such as more than three `langs`) are found only after the images are uploaded. (`updateProfile` validates scalar fields and `expectedCid` before uploading blobs.)
 
 ## `ProfileInput` (`app.certified.actor.profile`)
 
@@ -103,3 +106,36 @@ Every field is optional.
 | `avatar`      | `Blob \| string` | JPEG/PNG/WebP up to 5 MB (uploaded), or a URL. An organization should use its brandmark. |
 | `banner`      | `Blob \| string` | JPEG/PNG/WebP up to 10 MB (uploaded), or a URL.            |
 | `createdAt`   | `string`         | ISO 8601 date-time. Defaults to the time of the call.      |
+
+## updateProfile
+
+Updates (or creates at `self` if absent) the account's `app.certified.actor.profile` record, preserving `createdAt` and any untouched or extra fields:
+
+```ts
+import { updateProfile } from "@hypercerts-org/sdk/actor";
+
+// `context` comes from createSDKContext; `currentCid` is the CID read earlier (or `null` if absent).
+const updated = await updateProfile(context, {
+  expectedCid: currentCid,
+  displayName: "Alice B.",
+  pronouns: null, // `null` clears an optional field; omitted fields stay untouched
+  avatar: avatarFile, // Blob/File (uploaded), URL string, or null
+});
+```
+
+- At least one patchable field is required (`{}` or `{ expectedCid }` alone throws `TypeError`).
+- `expectedCid`: pass a CID string to guard against concurrent edits, `null` to assert no profile exists yet, or omit (`undefined`) to guard against changes between read and write. A mismatch throws `WriteRejectedError` (`code: "InvalidSwap"`, `attempted: []`) before any blob upload.
+- Scalar fields and blob limits are validated before uploading `avatar`/`banner`.
+- Uses `putRecord` + `swapRecord` (existing CID or `null` on create); a concurrent first-time creation throws a retryable `WriteRejectedError` (`code: "InvalidSwap"`), not `RecordAlreadyExistsError`.
+
+### `UpdateProfileInput`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `expectedCid` | `string \| null` | Optional CAS guard: expected CID, `null` for absent, or omit. |
+| `displayName` | `string \| null` | Optional. Max 64 graphemes, or `null` to clear. |
+| `description` | `string \| null` | Optional. Max 256 graphemes, or `null` to clear. |
+| `pronouns` | `string \| null` | Optional. Max 20 graphemes, or `null` to clear. |
+| `langs` | `string[] \| null` | Optional. Up to 3 BCP-47 tags, or `null` to clear. |
+| `website` | `string \| null` | Optional. URL string, or `null` to clear. |
+| `avatar` / `banner` | `Blob \| string \| null` | Optional. Uploaded image (`5 MB` / `10 MB`), URL string, or `null` to clear. |

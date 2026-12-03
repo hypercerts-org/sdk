@@ -1,26 +1,29 @@
-import { l, type UriString } from "@atproto/lex";
+import { l } from "@atproto/lex";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
-import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import type { SDKContext } from "../context.js";
-import type { BuildContext } from "../internal/build-context.js";
-import { describeError } from "../internal/describe.js";
-import { blobOrUrl, compact, isBlob, optionalText } from "../internal/input.js";
+import { compact, nullableMedia, nullableText, optionalText } from "../internal/input.js";
 import {
   type LeafletDocument,
-  longDescriptionValue,
-  planLongDescription,
+  patchedLongDescription,
+  planNullableLongDescription,
 } from "../internal/long-description.js";
-import { assertWithinLimits, type MediaPatch, mediaValue } from "../internal/media.js";
+import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
+import {
+  collectSlots,
+  planPatchedSlot,
+  planPatchedSlots,
+  preparePatchWrites,
+  resolvePatchedSlot,
+  resolvePatchedSlots,
+} from "../internal/patch.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
+import { assertHasPatchField, assertValidPatchPreview } from "../internal/singleton.js";
 import {
   type ExistingRecord,
-  prepareSlots,
   type ReferenceOf,
   recordRef,
   resultOf,
-  type Slot,
   type SupportingRecordRef,
-  toSlot,
 } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import {
@@ -102,8 +105,6 @@ export interface UpdateCollectionResult extends StrongRef {
 }
 
 const MAX_COLLECTION_TAGS = 20;
-const nullableText = l.optional(l.nullable(l.string()));
-const nullableMedia = l.optional(l.nullable(blobOrUrl));
 
 const updateCollectionSpec = {
   operation: "updateCollection",
@@ -133,14 +134,6 @@ const PATCH_FIELDS = [
   "location",
   "tags",
 ] as const;
-
-interface PlannedUpdateFields {
-  readonly descriptionSlot: Slot | undefined;
-  readonly locationSlot: Slot | undefined;
-  readonly tagSlots: readonly Slot[] | undefined;
-  readonly slots: readonly Slot[];
-  readonly uploadsBlobs: boolean;
-}
 
 /**
  * Updates metadata on an existing `org.hypercerts.collection` record in the signed-in account's
@@ -215,34 +208,34 @@ export async function updateCollection(
   options?: WriteOptions,
 ): Promise<UpdateCollectionResult> {
   const { build, parsed, rkey } = startCollection(context, updateCollectionSpec, input, options);
-  const plan = planUpdateFields(build, parsed);
+  assertHasPatchField(build, parsed, PATCH_FIELDS);
+  const descriptionSlot = planNullableLongDescription(
+    build,
+    "input.description",
+    parsed.description,
+  );
+  const locationSlot = planPatchedSlot(build, "input.location", parsed.location, locationKind);
+  const tagSlots = planPatchedSlots(build, "input.tags", parsed.tags, vocabularyTagKind);
+  const refs = { descriptionSlot, locationSlot, tagSlots };
 
-  let state = await readOwnCollection(build, parsed.collection);
+  const { state, media, created, refOf, head } = await preparePatchWrites({
+    build,
+    slots: collectSlots(descriptionSlot, locationSlot, tagSlots),
+    media: {
+      avatar: [parsed.avatar, "image"],
+      banner: [parsed.banner, "largeImage"],
+    },
+    read: ({ afterUploads }) => readOwnCollection(build, parsed.collection, afterUploads),
+    validatePreview: (initial) =>
+      assertValidPatchPreview(
+        build,
+        collection.main,
+        "Collection",
+        buildPatchedRecord(initial.current, parsed, refs, {}, undefined, true),
+      ),
+  });
 
-  const hasNetworkWork = plan.slots.length > 0 || plan.uploadsBlobs;
-  if (hasNetworkWork) {
-    // Reject bad scalar fields (for example an oversized title or langs) before resolving/creating
-    // supporting records or uploading blobs.
-    validateDirectFields(build, state.current, parsed);
-  }
-
-  // Prepare supporting slots first so unreadable `{ uri }` refs, duplicate/taken tag keys, or
-  // invalid new locations fail before `avatar`/`banner` blobs are uploaded.
-  const prepared =
-    plan.slots.length > 0
-      ? await prepareSlots(build, plan.slots, { checkKeys: true, otherWrites: 1 })
-      : undefined;
-  const uploaded = await uploadMediaFields(build, parsed);
-
-  const created = prepared?.created ?? new Map();
-  const refOf: ReferenceOf = prepared?.refOf ?? missingRef;
-  const head = created.size === 0 ? undefined : await build.target.readHead();
-
-  if (hasNetworkWork) {
-    state = await readOwnCollection(build, parsed.collection, build.uploads.size > 0);
-  }
-
-  const nextRecord = buildPatchedRecord(state.current, parsed, plan, uploaded, refOf);
+  const nextRecord = buildPatchedRecord(state.current, parsed, refs, media, refOf, false);
   const updated = await submitCollectionUpdate(
     build,
     nextRecord,
@@ -255,215 +248,74 @@ export async function updateCollection(
   return {
     ...updated.ref,
     ...compact({
-      location: plan.locationSlot && recordRef(plan.locationSlot, created, refOf),
-      tags: plan.tagSlots?.map((tag) => resultOf<CreateVocabularyTagResult>(tag, created, refOf)),
+      location: locationSlot && recordRef(locationSlot, created, refOf),
+      tags: tagSlots?.map((tag) => resultOf<CreateVocabularyTagResult>(tag, created, refOf)),
     }),
   };
-}
-
-function planUpdateFields(build: BuildContext, parsed: ParsedUpdateInput): PlannedUpdateFields {
-  if (!PATCH_FIELDS.some((field) => parsed[field] !== undefined)) {
-    throw new TypeError(
-      `${build.operation}: input must set at least one field to update (${PATCH_FIELDS.join(", ")}). Nothing was sent.`,
-    );
-  }
-  if (isBlob(parsed.avatar)) assertWithinLimits(build, "input.avatar", parsed.avatar, "image");
-  if (isBlob(parsed.banner)) assertWithinLimits(build, "input.banner", parsed.banner, "largeImage");
-
-  const descriptionSlot =
-    parsed.description === undefined || parsed.description === null
-      ? undefined
-      : planLongDescription(build, "input.description", parsed.description);
-  const locationSlot =
-    parsed.location === undefined || parsed.location === null
-      ? undefined
-      : toSlot(build, "input.location", parsed.location, locationKind, false);
-  const tagSlots =
-    parsed.tags === undefined || parsed.tags === null
-      ? undefined
-      : parsed.tags.map((tag, i) =>
-          toSlot(build, `input.tags[${i}]`, tag, vocabularyTagKind, false),
-        );
-
-  const slots: Slot[] = [
-    ...(descriptionSlot === undefined ? [] : [descriptionSlot]),
-    ...(locationSlot === undefined ? [] : [locationSlot]),
-    ...(tagSlots ?? []),
-  ];
-  return {
-    descriptionSlot,
-    locationSlot,
-    tagSlots,
-    slots,
-    uploadsBlobs: isBlob(parsed.avatar) || isBlob(parsed.banner),
-  };
-}
-
-function validateDirectFields(
-  build: BuildContext,
-  current: collection.Main,
-  parsed: ParsedUpdateInput,
-): void {
-  const preview = applyScalarFields(current, parsed, {
-    avatar:
-      typeof parsed.avatar === "string"
-        ? defs.uri.build({ uri: parsed.avatar as UriString })
-        : undefined,
-    banner:
-      typeof parsed.banner === "string"
-        ? defs.uri.build({ uri: parsed.banner as UriString })
-        : undefined,
-    skipBlobs: true,
-  });
-  const checked = collection.main.safeValidate(collection.main.build(preview));
-  if (!checked.success) {
-    throw new TypeError(
-      `${build.operation}: the updated Collection is not a valid ${collection.main.$type} record: ${describeError(checked.reason)}. No record was written.`,
-      { cause: checked.reason },
-    );
-  }
-}
-
-interface ResolvedMedia {
-  readonly avatar: collection.Main["avatar"] | undefined;
-  readonly banner: collection.Main["banner"] | undefined;
-}
-
-async function uploadMediaFields(
-  build: BuildContext,
-  parsed: ParsedUpdateInput,
-): Promise<ResolvedMedia> {
-  const [avatar, banner] = await Promise.all([
-    parsed.avatar === undefined || parsed.avatar === null
-      ? undefined
-      : mediaValue(build, "input.avatar", parsed.avatar, "image"),
-    parsed.banner === undefined || parsed.banner === null
-      ? undefined
-      : mediaValue(build, "input.banner", parsed.banner, "largeImage"),
-  ]);
-  return { avatar, banner };
 }
 
 function buildPatchedRecord(
   current: collection.Main,
   parsed: ParsedUpdateInput,
-  plan: PlannedUpdateFields,
-  uploaded: ResolvedMedia,
-  refOf: ReferenceOf,
-): Omit<collection.Main, "$type"> {
-  const base = applyScalarFields(current, parsed, {
-    avatar: uploaded.avatar,
-    banner: uploaded.banner,
-    skipBlobs: false,
-  });
-  const description = patchedField(parsed.description, current.description, (input) =>
-    longDescriptionValue(input, plan.descriptionSlot, refOf),
-  );
-  const location = patchedField(
-    parsed.location,
-    current.location,
-    () => plan.locationSlot && refOf(plan.locationSlot),
-  );
-  const tags = patchedField(parsed.tags, current.tags, () => plan.tagSlots?.map(refOf));
-
-  return compact({ ...base, description, location, tags }) as Omit<collection.Main, "$type">;
-}
-
-function applyScalarFields(
-  current: collection.Main,
-  parsed: ParsedUpdateInput,
-  media: {
-    readonly avatar: collection.Main["avatar"] | null | undefined;
-    readonly banner: collection.Main["banner"] | null | undefined;
-    readonly skipBlobs: boolean;
+  plan: {
+    readonly descriptionSlot: ReturnType<typeof planNullableLongDescription>;
+    readonly locationSlot: ReturnType<typeof planPatchedSlot>;
+    readonly tagSlots: ReturnType<typeof planPatchedSlots>;
   },
+  media: { readonly avatar?: unknown; readonly banner?: unknown },
+  refOf: ReferenceOf | undefined,
+  skipSlots: boolean,
 ): Omit<collection.Main, "$type"> {
   const { $type: _type, ...existing } = current;
   const shortDescription =
     parsed.shortDescription === undefined
       ? current.shortDescription
       : (parsed.shortDescription ?? undefined);
-  const shortDescriptionFacets = patchedFacets(current, parsed, shortDescription);
+  const shortDescriptionFacets =
+    parsed.shortDescriptionFacets !== undefined
+      ? ((parsed.shortDescriptionFacets ?? undefined) as collection.Main["shortDescriptionFacets"])
+      : parsed.shortDescription === null || shortDescription !== current.shortDescription
+        ? undefined
+        : current.shortDescriptionFacets;
   if (shortDescriptionFacets?.length && shortDescription === undefined) {
     throw new TypeError(
-      `updateCollection: input.shortDescriptionFacets is given, but the Collection would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.`,
+      "updateCollection: input.shortDescriptionFacets is given, but the Collection would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.",
     );
   }
   const langs = parsed.langs === undefined ? current.langs : (parsed.langs ?? undefined);
-
-  const avatar = resolvePatchedMedia(parsed.avatar, current.avatar, media.avatar, media.skipBlobs);
-  const banner = resolvePatchedMedia(parsed.banner, current.banner, media.banner, media.skipBlobs);
-
-  // When running the pre-upload preview, inline non-URI descriptions (strings and Leaflet docs)
-  // are validated too; `{ uri }` descriptions wait for slot resolution.
-  const description = previewDescription(parsed.description, current.description, media.skipBlobs);
 
   return compact({
     ...existing,
     title: parsed.title ?? current.title,
     shortDescription,
     shortDescriptionFacets,
-    description,
+    description: patchedLongDescription(
+      parsed.description,
+      current.description,
+      plan.descriptionSlot,
+      refOf,
+      skipSlots,
+    ),
     langs: langs === undefined ? undefined : [...langs],
-    avatar,
-    banner,
+    avatar: resolvePatchedMedia(
+      parsed.avatar,
+      current.avatar,
+      media.avatar as collection.Main["avatar"] | undefined,
+      skipSlots,
+    ),
+    banner: resolvePatchedMedia(
+      parsed.banner,
+      current.banner,
+      media.banner as collection.Main["banner"] | undefined,
+      skipSlots,
+    ),
+    location: resolvePatchedSlot(
+      parsed.location,
+      current.location,
+      plan.locationSlot,
+      refOf,
+      skipSlots,
+    ),
+    tags: resolvePatchedSlots(parsed.tags, current.tags, plan.tagSlots, refOf, skipSlots),
   }) as Omit<collection.Main, "$type">;
-}
-
-// What a field of the update becomes: `undefined` keeps the stored value, `null` removes it, and
-// anything else is whatever `compute` makes of it.
-function patchedField<TInput, TStored>(
-  input: TInput | null | undefined,
-  current: TStored | undefined,
-  compute: (input: TInput) => TStored | undefined,
-): TStored | undefined {
-  if (input === undefined) return current;
-  if (input === null) return undefined;
-  return compute(input);
-}
-
-// Facets index into `shortDescription`, so they survive only when neither changed: given facets
-// are taken as they are, and any change to or removal of the summary drops the stored ones.
-function patchedFacets(
-  current: collection.Main,
-  parsed: ParsedUpdateInput,
-  shortDescription: string | undefined,
-): collection.Main["shortDescriptionFacets"] {
-  if (parsed.shortDescriptionFacets !== undefined) {
-    return (parsed.shortDescriptionFacets ??
-      undefined) as collection.Main["shortDescriptionFacets"];
-  }
-  if (parsed.shortDescription === null || shortDescription !== current.shortDescription) {
-    return undefined;
-  }
-  return current.shortDescriptionFacets;
-}
-
-// The description for the pre-upload check: an inline one (a string or a Leaflet document) is
-// built so it is validated too, while a `{ uri }` waits for slot resolution and keeps the stored
-// value for now.
-function previewDescription(
-  input: ParsedUpdateInput["description"],
-  current: collection.Main["description"],
-  skipBlobs: boolean,
-): collection.Main["description"] {
-  if (input === null) return undefined;
-  const inline = input !== undefined && (typeof input === "string" || "$type" in (input as object));
-  if (skipBlobs && inline) return longDescriptionValue(input, undefined, missingRef);
-  return current;
-}
-
-function resolvePatchedMedia<T>(
-  input: MediaPatch,
-  current: T | undefined,
-  resolved: T | null | undefined,
-  skipBlobs: boolean,
-): T | undefined {
-  if (input === undefined) return current;
-  if (input === null) return undefined;
-  return skipBlobs && isBlob(input) ? current : (resolved ?? undefined);
-}
-
-function missingRef(): never {
-  throw new Error("updateCollection: attempted to resolve a reference without prepared slots.");
 }

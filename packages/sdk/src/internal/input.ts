@@ -1,4 +1,4 @@
-import { l } from "@atproto/lex";
+import { type CidString, isCidString, l } from "@atproto/lex";
 
 /**
  * An object schema that also rejects properties it does not list, so a misspelled optional field
@@ -89,3 +89,15 @@ export const optionalText = l.optional(l.string());
 
 /** An optional file to upload or URL to keep; see `mediaTransform`. */
 export const optionalMedia = l.optional(blobOrUrl);
+
+/** A strict CID string validator (`bafy...`). */
+export const cidString = l.custom<CidString>(
+  isCidString,
+  "must be a CID string such as bafyreie7fzwthi3rp3ucmnj2ibf2iymndlxlnb4226jwxtuo2x2gqfesju, as returned with the record's URI",
+);
+
+/** An optional nullable string (`undefined` keeps existing, `null` clears). */
+export const nullableText = l.optional(l.nullable(l.string()));
+
+/** An optional nullable media input (`Blob`, URL string, or `null` to clear). */
+export const nullableMedia = l.optional(l.nullable(blobOrUrl));

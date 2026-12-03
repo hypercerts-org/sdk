@@ -2,7 +2,12 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
-`createOrganization(context, { organization, profileIfMissing? })` creates the signed-in account's organization record (`app.certified.actor.organization`, key `self`) and, if the account has no profile yet, its profile (`app.certified.actor.profile`, see [profile.md](profile.md)), together with any new locations (see [location.md](location.md)), in one `applyWrites` commit (for organization writes through CGS, see [org-writes.md](org-writes.md): one request per record instead, not atomic). It creates records in the account you are signed in as, or `{ repo }`; it does not create accounts or register groups.
+Two operations on `app.certified.actor.organization` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
+
+- `createOrganization(context, { organization, profileIfMissing? })` creates the organization record and, if the account has no profile yet, its profile (`app.certified.actor.profile`, see [profile.md](profile.md)), together with any new locations (see [location.md](location.md)), in one `applyWrites` commit (one request per record on CGS, not atomic). Throws `OrganizationAlreadyExistsError` if an organization already exists.
+- `updateOrganization(context, input)` partially updates `app.certified.actor.organization/self` (or creates it if absent), guarded by optional `expectedCid`, without touching the account's profile.
+
+Neither operation creates accounts or registers groups.
 
 ```ts
 import { createOrganization } from "@hypercerts-org/sdk/organization";
@@ -44,7 +49,7 @@ The display name, short description, website, avatar and banner belong to the **
 | No profile, `profileIfMissing` given    | Created in the same commit: `created: true`.                                         |
 | No profile, no `profileIfMissing`       | `TypeError` naming `profileIfMissing`. Nothing is uploaded or written. The SDK never creates an empty profile. |
 
-There is no operation that updates a profile or an organization.
+To update an existing profile or organization, use `updateProfile` ([profile.md](profile.md)) or `updateOrganization` below.
 
 ## The organization may already exist
 
@@ -55,7 +60,7 @@ try {
   await createOrganization(context, input);
 } catch (error) {
   if (!(error instanceof OrganizationAlreadyExistsError)) throw error;
-  // Nothing was uploaded or written. `error.uri` is the existing record; the SDK cannot update it.
+  // Nothing was uploaded or written. `error.uri` is the existing record; use updateOrganization to change it.
 }
 ```
 
@@ -81,11 +86,11 @@ For organization writes through CGS this does not hold: the records are written 
 
 ## Uploads are outside the commit
 
-A `Blob`/`File` logo, a new location's `{ blob }` and (when the profile is created) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). An invalid input, an existing organization, a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload. A lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads.
+A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization` creates the profile) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). An invalid input, an existing organization (in `createOrganization`), a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload. In `createOrganization`, a lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads; `updateOrganization` validates scalar fields and prepares supporting slots before uploading `logo`.
 
-## Pitfalls
+## Pitfalls (`createOrganization`)
 
-- The session needs `create` on `app.certified.actor.organization`, and on `app.certified.actor.profile` and `app.certified.location` when the call creates them. No `update` is needed.
+- For `createOrganization`, the session needs `create` on `app.certified.actor.organization`, and on `app.certified.actor.profile` and `app.certified.location` when the call creates them (no `update` is needed). For `updateOrganization`, the session needs both `create` and `update` on `app.certified.actor.organization` (plus `create` on `app.certified.location` when creating new locations).
 - One write holds at most 200 records: the organization, a created profile and every new location. More is a `TypeError`; create some locations first and pass their `{ uri }`.
 - An explicit `profileIfMissing: {}` is data: it creates a profile with only `createdAt`.
 
@@ -107,3 +112,44 @@ Every field is optional.
 | `langs`               | `string[]`                                            | BCP-47 tags of the text, up to 3.                                                             |
 | `visibility`          | `string`                                              | `public` or `unlisted`; other values are accepted.                                            |
 | `createdAt`           | `string`                                              | ISO 8601 date-time. Defaults to the time of the call.                                         |
+
+## updateOrganization
+
+Updates (or creates at `self` if absent) `app.certified.actor.organization/self`, preserving `createdAt`, non-plain `longDescription` values (such as a `LeafletDocument` or external record ref) when omitted, and any extra fields:
+
+```ts
+import { updateOrganization } from "@hypercerts-org/sdk/organization";
+
+// `context` comes from createSDKContext; `currentCid` is the CID read earlier (or `null` if absent).
+const updated = await updateOrganization(context, {
+  expectedCid: currentCid,
+  legalName: "Phobjikha Conservation Society",
+  visibility: "public",
+  publicEmail: null, // `null` clears an optional field; omitted fields stay untouched
+  location: { uri: "at://did:plc:abc123/app.certified.location/3k2a4b5c6d7e8" },
+});
+```
+
+- Only modifies `app.certified.actor.organization/self` — it never updates `app.certified.actor.profile/self` (use `updateProfile` for display name, avatar, banner, website and short description).
+- At least one patchable field is required (`{}` or `{ expectedCid }` alone throws `TypeError`).
+- `expectedCid`: pass a CID string to guard against concurrent edits, `null` to assert no organization exists yet, or omit (`undefined`) to guard against changes between read and write.
+- Scalar fields and supporting slots (`{ uri }` reads, new locations) are validated/prepared before uploading a `logo` blob.
+- Uses `putRecord` + `swapRecord` when no new locations are created, or atomic `applyWrites` + `swapCommit` when creating new locations (on CGS, writes go record by record with `swapRecord` on updates and no `swapCommit`; mid-batch failures throw `PartialWriteError`).
+- With OAuth, the session needs both `create` and `update` on `app.certified.actor.organization` (plus `create` on `app.certified.location` when creating new locations).
+
+### `UpdateOrganizationInput`
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `expectedCid` | `string \| null` | Optional CAS guard: expected CID, `null` for absent, or omit. |
+| `legalName` | `string \| null` | Optional. Max 256 graphemes, or `null` to clear. |
+| `publicEmail` | `string \| null` | Optional. Max 254 chars, or `null` to clear. |
+| `organizationType` | `string[] \| null` | Optional. Max 10 items, or `null` to clear. |
+| `urls` | `OrganizationUrl[] \| null` | Optional. Labeled links, or `null` to clear. |
+| `logo` | `Blob \| string \| null` | Optional. Uploaded image (`5 MB`), URL string, or `null` to clear. |
+| `location` | `LocationInput \| { uri } \| null` | Optional. New or existing location, or `null` to clear. |
+| `additionalLocations` | `(LocationInput \| { uri })[] \| null` | Optional. Max 1000 (`200` new records per write), `[]`, or `null` to clear. |
+| `foundedDate` | `string \| null` | Optional. ISO 8601 date-time, or `null` to clear. |
+| `longDescription` | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text/document, `{ uri }` strongRef, or `null` to clear. |
+| `langs` | `string[] \| null` | Optional. Up to 3 BCP-47 tags, or `null` to clear. |
+| `visibility` | `string \| null` | Optional. `public` or `unlisted`, or `null` to clear. |

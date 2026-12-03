@@ -76,6 +76,15 @@ export function planLongDescription(
   return isExistingRecord(description) ? toExistingSlot(build, field, description) : undefined;
 }
 
+/** Like `planLongDescription`, but also accepts `null` (clear) for partial update inputs. */
+export function planNullableLongDescription(
+  build: BuildContext,
+  field: string,
+  value: unknown,
+): Slot | undefined {
+  return value === null ? undefined : planLongDescription(build, field, value);
+}
+
 /**
  * The value a record stores for a description planned by `planLongDescription`: `descriptionString`
  * for a string, the strong reference (with its `$type`) for `{ uri }`, a Leaflet document as it is.
@@ -91,4 +100,31 @@ export function longDescriptionValue(
   return typeof description === "string"
     ? defs.descriptionString.build({ value: description })
     : (description as LeafletDocument);
+}
+
+/**
+ * Resolves a nullable patched long description for either a pre-upload validation preview
+ * (`skipSlots: true`, leaving `{ uri }` as `current`) or the final record build.
+ */
+export function patchedLongDescription(
+  input: unknown,
+  current: unknown,
+  slot: Slot | undefined,
+  refOf: ReferenceOf | undefined,
+  skipSlots: boolean,
+): unknown {
+  if (input === undefined) return current;
+  if (input === null) return undefined;
+  if (skipSlots) {
+    return typeof input === "string" || isLeafletDocument(input)
+      ? longDescriptionValue(input, undefined, noRef)
+      : current;
+  }
+  return longDescriptionValue(input, slot, refOf ?? noRef);
+}
+
+function noRef(): never {
+  throw new Error(
+    "patchedLongDescription: attempted to resolve a reference without prepared slots.",
+  );
 }
