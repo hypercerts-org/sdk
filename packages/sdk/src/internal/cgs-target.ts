@@ -207,11 +207,11 @@ export function cgsTarget(
     options: CallOptions,
   ): Promise<CallBody> {
     const client = new Client({
-      // Looked up when the request is made, so a replaced global `fetch` takes effect.
+      // Looked up when the request is made, so a replaced global `fetch` takes effect when no custom `fetch` was given.
       fetchHandler: (path, init) => {
         const headers = new Headers(init.headers);
         for (const [name, value] of Object.entries(credentials)) headers.set(name, value);
-        return globalThis.fetch(`${cgs.url}${path}`, { ...init, headers });
+        return (context.fetch ?? globalThis.fetch)(`${cgs.url}${path}`, { ...init, headers });
       },
     });
     // `repo` is also on the querystring of every request: an API-key request finds its group there.

@@ -1,6 +1,7 @@
 import type { DidString, NsidString, RecordKeyString } from "@atproto/lex";
 import * as rights from "@hypercerts-org/lexicon/org/hypercerts/claim/rights";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSDKContext } from "../context.js";
 import {
   PartialWriteError,
   RecordAlreadyExistsError,
@@ -516,6 +517,35 @@ describe("cgsTarget reads and blobs", () => {
     expect(cgs.tokens[0]?.lxm).toBe("app.certified.group.repo.uploadBlob");
     expect(blob.mimeType).toBe("image/png");
     expect(blob.size).toBe(3);
+  });
+
+  it("uses context.fetch instead of globalThis.fetch for CGS requests", async () => {
+    const r = await rec();
+    const calls: string[] = [];
+    const customFetch: typeof globalThis.fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      calls.push(url);
+      return json(200, { uri: r.ref.uri, cid: r.ref.cid });
+    };
+    const globalSpy = vi.fn(() => {
+      throw new Error("globalThis.fetch must not be called when context.fetch is provided");
+    });
+    vi.stubGlobal("fetch", globalSpy);
+
+    const cgs = {
+      url: "https://cgs.test",
+      did: "did:web:cgs.test" as const,
+      auth: { kind: "apiKey" as const, key: "cgsk_ref1.secretValue" },
+    };
+    const context = createSDKContext({ cgs, fetch: customFetch });
+    if (!context.cgs) throw new Error("expected resolved cgs config");
+    const t = cgsTarget(context, context.cgs, ORG as DidString, "op");
+
+    await t.submit({ creates: [r], updates: [], createOnly: false });
+
+    expect(globalSpy).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("https://cgs.test/xrpc/app.certified.group.repo.createRecord");
   });
 });
 

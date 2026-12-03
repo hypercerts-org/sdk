@@ -146,8 +146,8 @@ export class WriteResultMismatchError extends WriteError {
  * - `written`: the records that landed, in the order they were written.
  * - `failed`: the record whose write failed, and `failure`: why. `failure` is the error the same
  *   write would have thrown on its own ({@link WriteRejectedError}, {@link WriteOutcomeUnknownError},
- *   {@link RecordAlreadyExistsError} or {@link WriteResultMismatchError}), or a plain `Error` when
- *   the SDK could not get the service-auth token, in which case nothing was sent for `failed`.
+ *   {@link RecordAlreadyExistsError}, {@link WriteResultMismatchError} or {@link ServiceAuthError}
+ *   when the SDK could not get a service-auth token, in which case nothing was sent for `failed`).
  *   After {@link WriteOutcomeUnknownError} or {@link WriteResultMismatchError}, `failed` may exist
  *   too: check `failure.attempted`.
  * - `notAttempted`: the records that were never sent.
@@ -188,5 +188,76 @@ export class PartialWriteError extends WriteError {
     this.failed = parts.failed;
     this.failure = parts.failure;
     this.notAttempted = parts.notAttempted;
+  }
+}
+
+/**
+ * The SDK could not obtain a service-auth token (`com.atproto.server.getServiceAuth`) from the
+ * signed-in account's PDS before sending a write to the Certified Group Service.
+ *
+ * @remarks
+ * Nothing was sent to CGS for the request that needed this token. When it occurs during a
+ * multi-record organization write after earlier records already landed, it is attached as
+ * {@link PartialWriteError.failure}. `lxm` names the CGS XRPC method that needed the token (for
+ * example `"app.certified.group.repo.createRecord"`), and `cause` holds the PDS client's error.
+ */
+export class ServiceAuthError extends Error {
+  override readonly name: string = "ServiceAuthError";
+  /** The CGS XRPC method NSID for which the service-auth token was requested. */
+  readonly lxm: string;
+
+  constructor(message: string, lxm: string, options?: ErrorOptions) {
+    super(message, options);
+    this.lxm = lxm;
+  }
+}
+
+/**
+ * The SDK refused an operation before sending any write because a protocol permission rule was not
+ * met (for example, the repository being written to is not in a badge definition's `allowedIssuers`
+ * or is not the recipient of a badge award).
+ *
+ * @remarks
+ * Nothing was written. Unlike {@link WriteRejectedError}, this refusal comes from the SDK's own
+ * pre-write check rather than an HTTP 403 from the PDS or CGS.
+ */
+export class PermissionError extends Error {
+  override readonly name: string = "PermissionError";
+}
+
+/**
+ * Why resolving a referenced record or its PDS failed before a write was sent:
+ * - `"not_found"`: the record or DID document does not exist;
+ * - `"invalid"`: the record or DID document was fetched, but is malformed or does not match what
+ *   the operation requires;
+ * - `"unavailable"`: the DID resolver or PDS could not be reached, timed out, or returned an
+ *   unexpected error.
+ */
+export type RecordResolutionReason = "not_found" | "invalid" | "unavailable";
+
+/**
+ * The SDK could not read or resolve a referenced record (or the PDS hosting it) before sending a
+ * write.
+ *
+ * @remarks
+ * Nothing was written. Check `reason` to distinguish a missing or malformed target (`"not_found"`,
+ * `"invalid"`) from a transient network or PDS failure (`"unavailable"`). `target` is the AT-URI
+ * or DID that could not be resolved.
+ */
+export class RecordResolutionError extends Error {
+  override readonly name: string = "RecordResolutionError";
+  /** The record AT-URI or DID that could not be resolved. */
+  readonly target: string;
+  /** Why resolution failed. See {@link RecordResolutionReason}. */
+  readonly reason: RecordResolutionReason;
+
+  constructor(
+    message: string,
+    details: { readonly target: string; readonly reason: RecordResolutionReason },
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.target = details.target;
+    this.reason = details.reason;
   }
 }

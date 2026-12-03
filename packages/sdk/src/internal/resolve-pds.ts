@@ -7,6 +7,7 @@ import {
   isAtprotoDid,
 } from "@atproto-labs/did-resolver";
 import type { DidDocumentResolver, SDKContext } from "../context.js";
+import { RecordResolutionError, type RecordResolutionReason } from "../errors.js";
 import { describeError } from "./describe.js";
 
 /**
@@ -16,12 +17,14 @@ import { describeError } from "./describe.js";
  *
  * Each context gets its own, so documents are shared by the calls of one context only.
  */
-export function createDefaultDidResolver(): DidDocumentResolver {
+export function createDefaultDidResolver(
+  customFetch?: typeof globalThis.fetch,
+): DidDocumentResolver {
   return createDidResolver({
     didCache: new DidCacheMemory(),
     // Looked up when the request is made, not now, so replacing the global `fetch` after the
-    // context exists (a test stub, for example) still takes effect.
-    fetch: (input, init) => globalThis.fetch(input, init),
+    // context exists (a test stub, for example) still takes effect when no custom `fetch` was given.
+    fetch: (input, init) => (customFetch ?? globalThis.fetch)(input, init),
   });
 }
 
@@ -36,17 +39,39 @@ export function createDefaultDidResolver(): DidDocumentResolver {
  */
 export async function resolvePds(context: SDKContext, did: DidString): Promise<URL> {
   if (!isAtprotoDid(did)) {
-    throw new Error(`cannot resolve the PDS of ${did}: only did:plc and did:web are supported.`);
+    throw new RecordResolutionError(
+      `cannot resolve the PDS of ${did}: only did:plc and did:web are supported.`,
+      { target: did, reason: "invalid" },
+    );
   }
+  let resolved: Awaited<ReturnType<DidDocumentResolver["resolve"]>>;
   try {
     // An IdentityResolver (oauthClient.identityResolver) wraps the document; a DidResolver
     // returns it as is.
-    const resolved = await context.didResolver.resolve(did);
+    resolved = await context.didResolver.resolve(did);
+  } catch (error) {
+    const reason: RecordResolutionReason =
+      error instanceof DidError && error.status === 404 ? "not_found" : "unavailable";
+    throw new RecordResolutionError(
+      `cannot resolve the PDS of ${did}: ${describeDidError(error)}.`,
+      {
+        target: did,
+        reason,
+      },
+      { cause: error },
+    );
+  }
+  try {
     return extractPdsUrl("didDoc" in resolved ? resolved.didDoc : resolved);
   } catch (error) {
-    throw new Error(`cannot resolve the PDS of ${did}: ${describeDidError(error)}.`, {
-      cause: error,
-    });
+    throw new RecordResolutionError(
+      `cannot resolve the PDS of ${did}: ${describeDidError(error)}.`,
+      {
+        target: did,
+        reason: "invalid",
+      },
+      { cause: error },
+    );
   }
 }
 

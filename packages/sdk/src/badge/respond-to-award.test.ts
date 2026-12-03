@@ -4,6 +4,8 @@ import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
 import { cidOf } from "../test-utils/records.js";
 import {
+  PermissionError,
+  RecordResolutionError,
   type RespondToBadgeAwardInput,
   respondToBadgeAward,
   WriteOutcomeUnknownError,
@@ -132,6 +134,7 @@ describe("respondToBadgeAward", () => {
 
       const error = await respondToBadgeAward(context, respond()).catch((e) => e);
 
+      expect(error).toBeInstanceOf(PermissionError);
       expect(error.message).toMatch(/only the recipient can respond/);
       expect(error.message).toMatch(message);
       expect(requests).toHaveLength(0);
@@ -212,7 +215,9 @@ describe("respondToBadgeAward", () => {
     stubIssuerPds(records);
     const { context, requests } = fakeRepo();
 
-    await expect(respondToBadgeAward(context, respond())).rejects.toThrow(message);
+    const error = await respondToBadgeAward(context, respond()).catch((e) => e);
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error.message).toMatch(message);
 
     expect(requests).toHaveLength(0);
   });

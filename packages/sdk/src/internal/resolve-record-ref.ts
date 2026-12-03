@@ -12,6 +12,7 @@ import {
 } from "@atproto/lex";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import type { SDKContext } from "../context.js";
+import { RecordResolutionError, type RecordResolutionReason } from "../errors.js";
 import { describeError, isRecordNotFound } from "./describe.js";
 import { resolvePds } from "./resolve-pds.js";
 
@@ -80,22 +81,34 @@ export async function readRecord(
     const client = await clientForRepo(context, did, pdsClients);
     response = await client.getRecord(collection, rkey, { repo: did });
   } catch (error) {
-    const reason = isRecordNotFound(error)
+    const notFound = isRecordNotFound(error);
+    const reason = notFound
       ? "the record was not found"
       : `the read failed (${describeError(error)})`;
-    throw new Error(`${operation}: cannot resolve ${uri}: ${reason}.`, { cause: error });
+    const code: RecordResolutionReason = notFound
+      ? "not_found"
+      : error instanceof RecordResolutionError
+        ? error.reason
+        : "unavailable";
+    throw new RecordResolutionError(
+      `${operation}: cannot resolve ${uri}: ${reason}.`,
+      { target: uri, reason: code },
+      { cause: error },
+    );
   }
   // Checked here as well as by the client, because an application can turn off the client's
   // response validation and an unchecked reference would be written into a record.
   const body: unknown = response.body;
   if (!strongRef.main.matches(body)) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${operation}: cannot resolve ${uri}: the PDS returned the record without a valid URI and CID.`,
+      { target: uri, reason: "invalid" },
     );
   }
   if (body.uri !== requested) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${operation}: cannot resolve ${uri}: the PDS returned a different record (${body.uri}).`,
+      { target: uri, reason: "invalid" },
     );
   }
   return { ref: { uri: requested, cid: body.cid }, value: response.body.value };
@@ -116,7 +129,9 @@ export async function clientForRepo(
   if (context.client?.did === did) return context.client;
   let pending = pdsClients?.get(did);
   if (pending === undefined) {
-    pending = resolvePds(context, did).then((pds) => new Client(pds));
+    pending = resolvePds(context, did).then(
+      (pds) => new Client(context.fetch ? { service: pds, fetch: context.fetch } : pds),
+    );
     pdsClients?.set(did, pending);
   }
   return pending;

@@ -48,16 +48,18 @@ To read another account's record (a `{ uri }` that is not in your repo), the SDK
 export const context = createSDKContext({
   client: new Client(session),
   didResolver: oauthClient.identityResolver, // the resolver, not `oauthClient` itself
+  // Server-side apps should pass an SSRF-safe fetch (e.g. safeFetchWrap from @atproto-labs/fetch-node):
+  fetch: safeFetch,
 });
 ```
 
-`didResolver` accepts any object with `resolve(did)` that returns a DID document or `{ didDoc }`.
+`didResolver` accepts any object with `resolve(did)` that returns a DID document or `{ didDoc }`. `fetch` is used for the SDK's own HTTP requests (other accounts' PDSes when resolving `{ uri }` strong references, the default DID resolver, and CGS).
 
 ## 3. Import from subpaths
 
 | Import from                    | Exports                                                                                                                                                                                                |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@hypercerts-org/sdk`          | `createSDKContext`, `SDKContext`, `CgsConfig`, `CgsAuth`, `ApiKeyContextOptions`, `WriteOptions`, `DidDocumentResolver`                                                                                                                 |
+| `@hypercerts-org/sdk`          | `createSDKContext`, `SDKContext`, `CgsConfig`, `CgsAuth`, `ApiKeyContextOptions`, `WriteOptions`, `DidDocumentResolver`, `WriteError`, `WriteRejectedError`, `RecordAlreadyExistsError`, `WriteOutcomeUnknownError`, `WriteResultMismatchError`, `PartialWriteError`, `ServiceAuthError`, `PermissionError`, `RecordResolutionError`, `RecordResolutionReason` |
 | `@hypercerts-org/sdk/activity` | `createActivity`, `createRights`, `createContribution`, `createContributorInformation`, `WriteError`, `WriteRejectedError`, `WriteOutcomeUnknownError`, `WriteResultMismatchError`, input/result types |
 | `@hypercerts-org/sdk/actor`    | `createProfile`, `ProfileAlreadyExistsError`, `RecordAlreadyExistsError`, the same `Write*` errors, `ProfileInput`                                                                                     |
 | `@hypercerts-org/sdk/location` | `createLocation`, the same `Write*` errors, `LocationInput`, `LocationValue`                                                                                                                           |
@@ -133,14 +135,17 @@ Uploads happen before the write and are not rolled back, so a call that throws c
 
 Order of work: validate input → read `{ uri }` records → upload blobs → validate against lexicons → one write. The SDK never retries.
 
-`WriteError` is the base class of every error thrown when the write itself fails. Its subclasses `WriteRejectedError`, `WriteOutcomeUnknownError` and `WriteResultMismatchError` are exported, with `WriteError`, from every subpath that writes records (all except `/blob`). `RecordAlreadyExistsError`, a subclass of `WriteRejectedError`, is exported from `/actor`, `/collection`, `/context`, `/feature`, `/organization`, `/project` and `/tag`; `ProfileAlreadyExistsError` from `/actor` and `OrganizationAlreadyExistsError` from `/organization` extend it. `instanceof WriteError` catches all of them.
+`WriteError` is the base class of every error thrown when the write itself fails. Its subclasses `WriteRejectedError`, `WriteOutcomeUnknownError`, `WriteResultMismatchError`, `RecordAlreadyExistsError` and `PartialWriteError` — along with the pre-write error classes `ServiceAuthError`, `PermissionError` and `RecordResolutionError` — are exported from the root `@hypercerts-org/sdk` entry point as well as the domain subpaths that throw them. `ProfileAlreadyExistsError` from `/actor` and `OrganizationAlreadyExistsError` from `/organization` extend `RecordAlreadyExistsError`. `instanceof WriteError` catches every post-send write error.
 
 Every `WriteError` has `attempted`: the URI and CID of every record in the request, in request order (an undo function called without `cid` has an empty `attempted`; its message names the URI): for `createActivity` the Activity is last; for `addActivityToCollection` and `addActivityToProject` the Collection or Project is last, after the new Activity and its records (it is the only entry for an existing Activity); for `createCollection` the Collection is last, after the records it points at; for `createProject` the Project is last, after its Activities and their records; for `awardBadge` the award is last, after a new definition; for `createOrganization` the organization is last.
 
 | Error                      | Meaning                                                                                        | What to do                                    |
 | -------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | `TypeError`                | Bad input. The message names the field (e.g. `contributors[1].weight`). Nothing written.       | Fix the input.                                |
-| `Error`                    | Not authenticated, a `{ uri }` record could not be read, or an upload failed. Nothing written. | Fix auth or the URI, then retry.              |
+| `ServiceAuthError`         | PDS failed/refused `getServiceAuth` before sending to CGS (`lxm`, `cause`). Nothing written.   | Prompt re-auth / check OAuth `rpc:` scopes.   |
+| `PermissionError`          | Pre-write protocol permission check failed (not allowed issuer / not recipient). Nothing written. | Surface as forbidden; do not retry.        |
+| `RecordResolutionError`    | Referenced `{ uri }` or its PDS could not be resolved (`target`, `reason`: `"not_found" \| "invalid" \| "unavailable"`). Nothing written. | Branch on `reason`: fix/report missing or retry if `"unavailable"`. |
+| `Error`                    | Not authenticated or a blob upload failed. Nothing written.                                    | Fix auth or retry upload.                     |
 | `WriteRejectedError`       | PDS answered 4xx. Nothing created or changed. `status`, `code`.                                | Safe to fix and retry. `InvalidSwap`: see [Concurrent changes](#concurrent-changes-invalidswap); undo functions throw it with `InvalidSwap` when you passed a `cid` the record no longer has; it was not deleted. |
 | `RecordAlreadyExistsError` | A key you chose is taken (a `WriteRejectedError`). `uri` names the record. Nothing written.    | Use it as `{ uri }`, or choose another key.   |
 | `WriteOutcomeUnknownError` | Network error, timeout or 5xx. The records may exist. `attempted` lists every URI (empty for an undo without `cid`; the message names the URI). | Check `attempted` before retrying. Which operations are safe to repeat: see [Pitfalls](#pitfalls). |

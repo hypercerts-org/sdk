@@ -6,6 +6,7 @@ import {
   planActivityEntry,
 } from "../activity/activity-entry.js";
 import type { SDKContext } from "../context.js";
+import { RecordResolutionError } from "../errors.js";
 import {
   type BuildContext,
   createBuildContext,
@@ -179,8 +180,9 @@ function checkCollection(
   const { noun } = target;
   const current = collection.main.safeValidate(stored.value);
   if (!current.success) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${build.operation}: the ${noun} ${uri} is not a valid ${collection.main.$type} record (${describeError(current.reason)}), so the SDK does not change it. No record was written.`,
+      { target: uri, reason: "invalid" },
       { cause: current.reason },
     );
   }

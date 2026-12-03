@@ -6,6 +6,7 @@ import { createDidResolver, type DidResolver, DidResolverCommon } from "@atproto
 import type { IdentityResolver } from "@atproto-labs/identity-resolver";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSDKContext } from "./context.js";
+import * as rootEntry from "./index.js";
 
 const client = new Client({ service: "https://pds.example.test" });
 
@@ -254,5 +255,37 @@ describe("createSDKContext with a CGS API key", () => {
     expect(() => createSDKContext({ cgs: { ...cgs, auth: { kind: "apiKey", key } } })).toThrow(
       /must not be used in a browser/,
     );
+  });
+
+  it("retains a custom fetch function and rejects non-function values", () => {
+    const customFetch: typeof globalThis.fetch = () => Promise.reject(new Error("unused"));
+    const withClient = createSDKContext({ client, fetch: customFetch });
+    const withKey = createSDKContext({
+      cgs: { ...cgs, auth: { kind: "apiKey", key } },
+      fetch: customFetch,
+    });
+
+    expect(withClient.fetch).toBe(customFetch);
+    expect(withKey.fetch).toBe(customFetch);
+    expect(createSDKContext({ client }).fetch).toBeUndefined();
+
+    // @ts-expect-error Deliberately not a fetch function.
+    const invalid = () => createSDKContext({ client, fetch: "not-a-function" });
+    expect(invalid).toThrow(TypeError);
+    expect(invalid).toThrow(/`fetch` must be a fetch function/);
+  });
+});
+
+describe("root entrypoint error exports", () => {
+  it("exports all WriteError subclasses and pre-write error classes from the package root", () => {
+    expect(rootEntry.WriteError).toBeTypeOf("function");
+    expect(rootEntry.WriteRejectedError).toBeTypeOf("function");
+    expect(rootEntry.RecordAlreadyExistsError).toBeTypeOf("function");
+    expect(rootEntry.WriteOutcomeUnknownError).toBeTypeOf("function");
+    expect(rootEntry.WriteResultMismatchError).toBeTypeOf("function");
+    expect(rootEntry.PartialWriteError).toBeTypeOf("function");
+    expect(rootEntry.ServiceAuthError).toBeTypeOf("function");
+    expect(rootEntry.PermissionError).toBeTypeOf("function");
+    expect(rootEntry.RecordResolutionError).toBeTypeOf("function");
   });
 });

@@ -3,7 +3,7 @@ import * as organization from "@hypercerts-org/lexicon/app/certified/actor/organ
 import * as profile from "@hypercerts-org/lexicon/app/certified/actor/profile";
 import { type ProfileInput, profileKind } from "../actor/create-profile.js";
 import type { SDKContext } from "../context.js";
-import { RecordAlreadyExistsError, WriteRejectedError } from "../errors.js";
+import { RecordAlreadyExistsError, RecordResolutionError, WriteRejectedError } from "../errors.js";
 import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
 import { describeError, isRecordNotFound } from "../internal/describe.js";
 import { strictObject } from "../internal/input.js";
@@ -383,8 +383,10 @@ async function readSingleton(
     // `readRecord` keeps the client's error as the cause of its own.
     const cause = error instanceof Error ? error.cause : undefined;
     if (isRecordNotFound(cause)) return undefined;
-    throw new Error(
+    const reason = error instanceof RecordResolutionError ? error.reason : "unavailable";
+    throw new RecordResolutionError(
       `${OPERATION}: cannot check whether ${uri} exists (${describeError(cause ?? error)}), so nothing was uploaded or written.`,
+      { target: uri, reason },
       { cause: error },
     );
   }

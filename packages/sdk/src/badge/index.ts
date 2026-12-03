@@ -2,6 +2,10 @@
 
 export {
   PartialWriteError,
+  PermissionError,
+  RecordResolutionError,
+  type RecordResolutionReason,
+  ServiceAuthError,
   WriteError,
   WriteOutcomeUnknownError,
   WriteRejectedError,

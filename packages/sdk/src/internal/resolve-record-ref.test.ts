@@ -1,6 +1,7 @@
 import type { AtprotoDidDocument } from "@atproto-labs/did-resolver";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSDKContext, type DidDocumentResolver } from "../context.js";
+import { RecordResolutionError } from "../errors.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { resolveRecordRef, tryParseRecordUri } from "./resolve-record-ref.js";
 
@@ -248,6 +249,52 @@ describe("resolveRecordRef", () => {
       /Expected at:\/\/<did>/,
     );
     expect(requests).toHaveLength(0);
+  });
+
+  it("uses context.fetch instead of globalThis.fetch for DID and PDS lookups", async () => {
+    const requested: string[] = [];
+    const customFetch: typeof globalThis.fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      requested.push(url);
+      if (url.startsWith("https://plc.directory/")) return json(200, ownerDocument());
+      return json(200, { uri: ownerUri("3k2a4b5c6d7e8"), cid: CID, value: {} });
+    };
+    const globalSpy = vi.fn(() => {
+      throw new Error("globalThis.fetch must not be called when context.fetch is provided");
+    });
+    vi.stubGlobal("fetch", globalSpy);
+
+    const context = createSDKContext({
+      client: fakePds(() => json(500, {})).context.client,
+      fetch: customFetch,
+    });
+
+    const ref = await resolveRecordRef(context, ownerUri("3k2a4b5c6d7e8"), OPERATION);
+
+    expect(ref).toEqual({ uri: ownerUri("3k2a4b5c6d7e8"), cid: CID });
+    expect(globalSpy).not.toHaveBeenCalled();
+    expect(requested).toHaveLength(2);
+    expect(requested[0]).toBe(`https://plc.directory/${encodeURIComponent(OWNER)}`);
+    expect(requested[1]).toContain("https://owner-pds.test/xrpc/com.atproto.repo.getRecord");
+  });
+
+  it("throws RecordResolutionError with structured target and reason for missing, invalid, and unavailable records", async () => {
+    const missing = fakePds(() => json(400, { error: "RecordNotFound", message: "missing" }));
+    const notFoundErr = await resolveRecordRef(missing.context, URI, OPERATION).catch((e) => e);
+    expect(notFoundErr).toBeInstanceOf(RecordResolutionError);
+    expect(notFoundErr).toMatchObject({ target: URI, reason: "not_found" });
+
+    const malformed = fakePds(() => json(200, { uri: URI, cid: "not-a-cid", value: {} }), {
+      validateResponse: false,
+    });
+    const invalidErr = await resolveRecordRef(malformed.context, URI, OPERATION).catch((e) => e);
+    expect(invalidErr).toBeInstanceOf(RecordResolutionError);
+    expect(invalidErr).toMatchObject({ target: URI, reason: "invalid" });
+
+    const down = fakePds(() => json(503, { error: "Unavailable", message: "down" }));
+    const unavailableErr = await resolveRecordRef(down.context, URI, OPERATION).catch((e) => e);
+    expect(unavailableErr).toBeInstanceOf(RecordResolutionError);
+    expect(unavailableErr).toMatchObject({ target: URI, reason: "unavailable" });
   });
 });
 
