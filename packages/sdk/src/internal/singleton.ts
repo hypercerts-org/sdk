@@ -1,15 +1,16 @@
 import { type CidString, l, type NsidString, type RecordKeyString } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import { RecordAlreadyExistsError, RecordResolutionError, WriteRejectedError } from "../errors.js";
+import { RecordAlreadyExistsError, WriteRejectedError } from "../errors.js";
 import type { WriteOptions } from "../write-options.js";
 import { type BuildContext, startCall } from "./build-context.js";
 import { describeError, isRecordNotFound } from "./describe.js";
 import { cidString } from "./input.js";
 import type { MediaEntry } from "./media.js";
-import { preparePatchWrites } from "./patch.js";
+import { type PatchToResult, preparePatchWrites } from "./patch.js";
 import { type PreparedRecord, prepareUpdate } from "./prepare-record.js";
+import { validateStoredRecord } from "./record-update.js";
 import { resolutionFailure } from "./resolution.js";
-import { readRecord, type StoredRecord, type StrongRef } from "./resolve-record-ref.js";
+import { readRecord, type StoredRecord } from "./resolve-record-ref.js";
 import type { ReferenceOf, Slot } from "./slots.js";
 import { submitCreateOnly, submitWrites } from "./submit-writes.js";
 
@@ -69,18 +70,8 @@ export async function readAndCheckSingleton<S extends l.RecordSchema>(
 }> {
   const uri = singletonUri(build, schema.$type);
   const stored = await readOptionalSingleton(build, schema.$type, afterUploads);
-  let current: l.InferOutput<S> | undefined;
-  if (stored !== undefined) {
-    const validated = schema.safeValidate(stored.value);
-    if (!validated.success) {
-      throw new RecordResolutionError(
-        `${build.operation}: the ${noun} ${uri} is not a valid ${schema.$type} record (${describeError(validated.reason)}), so the SDK does not change it. No record was written.`,
-        { target: uri, reason: "invalid" },
-        { cause: validated.reason },
-      );
-    }
-    current = validated.value as l.InferOutput<S>;
-  }
+  const current =
+    stored === undefined ? undefined : validateStoredRecord(build, schema, noun, stored);
   assertExpectedSingletonCid(build, noun, uri, stored, expectedCid);
   return { uri, stored, current };
 }
@@ -242,11 +233,7 @@ export async function runSingletonPatch<
       refOf: ReferenceOf | undefined,
       skipSlots: boolean,
     ) => Omit<l.InferInput<TSchema>, "$type">;
-    readonly toResult: (
-      written: StrongRef,
-      created: ReadonlyMap<Slot, PreparedRecord>,
-      refOf: ReferenceOf,
-    ) => TResult;
+    readonly toResult: PatchToResult<TResult>;
   },
 ): Promise<TResult> {
   const { build, parsed } = startCall(

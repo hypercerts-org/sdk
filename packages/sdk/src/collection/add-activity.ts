@@ -1,5 +1,5 @@
 import { l, type RecordKeyString } from "@atproto/lex";
-import type * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
+import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import {
   type ActivityEntryResult,
   entryWeight,
@@ -7,8 +7,9 @@ import {
 } from "../activity/activity-entry.js";
 import type { SDKContext } from "../context.js";
 import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
+import { describeError } from "../internal/describe.js";
 import { compact, strictObject } from "../internal/input.js";
-import type { PreparedRecord } from "../internal/prepare-record.js";
+import { type PreparedRecord, prepareUpdate } from "../internal/prepare-record.js";
 import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
 import { prepareSlots } from "../internal/slots.js";
 import { submitWrites } from "../internal/submit-writes.js";
@@ -16,7 +17,6 @@ import type { WriteOptions } from "../write-options.js";
 import {
   assertCollectionCapacity,
   parseOwnCollectionUri,
-  prepareCollectionUpdate,
   validateStoredCollection,
 } from "./collection-record.js";
 
@@ -112,7 +112,7 @@ type Item = NonNullable<collection.Main["items"]>[number];
 
 // The Collection as it will be written: the stored record with `item` added at the end of `items`
 // and everything else untouched.
-function appendItem(
+async function appendItem(
   build: BuildContext,
   target: AddActivityTarget,
   stored: StoredRecord,
@@ -121,7 +121,19 @@ function appendItem(
 ): Promise<PreparedRecord> {
   const current = checkCollection(build, target, stored);
   const items = current.items ?? [];
-  return prepareCollectionUpdate(build, target.noun, { ...current, items: [...items, item] }, rkey);
+  try {
+    return await prepareUpdate(
+      build.did,
+      collection.main,
+      { ...current, items: [...items, item] },
+      rkey,
+    );
+  } catch (error) {
+    throw new TypeError(
+      `${build.operation}: the updated ${target.noun} is not a valid ${collection.main.$type} record: ${describeError(error)}. No record was written.`,
+      { cause: error },
+    );
+  }
 }
 
 // The stored Collection, when it is valid, the operation accepts it, and it has room for one more

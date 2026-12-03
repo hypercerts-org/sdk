@@ -4,15 +4,16 @@ Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling
 
 | Function                | Creates                                  | Returns (a field only when the input had it)                      |
 | ----------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
-| `createAttachment`      | `org.hypercerts.context.attachment`      | `{ uri, cid, subjects?, location?, tags? }`                     |
+| `createAttachment`      | `org.hypercerts.context.attachment`      | `{ uri, cid, subjects?, location?, description?, tags? }`       |
+| `updateAttachment`      | updates `org.hypercerts.context.attachment` | `{ uri, cid, subjects?, location?, description?, tags? }`    |
 | `deleteAttachment`      | deletes `org.hypercerts.context.attachment` | `void`                                                        |
 | `createMeasurement`     | `org.hypercerts.context.measurement`     | `{ uri, cid, created, subjects?, locations? }`                   |
 | `createEvaluation`      | `org.hypercerts.context.evaluation`      | `{ uri, cid, subject?, measurements?, location? }`              |
 | `createAcknowledgement` | `org.hypercerts.context.acknowledgement` | `{ uri, cid, subject, context? }`                               |
 
-`createMeasurement` returns `{ uri, cid, created: true, subjects?, locations? }`: it can also appear nested in an evaluation, so its result carries `created`. The other three results have no top-level `created`, because the record is always new. Each nested reference in a result is `{ uri, cid, created }`: `created: false` for an existing `{ uri }` record, with the CID it was pinned at.
+`createMeasurement` returns `{ uri, cid, created: true, subjects?, locations? }`: it can also appear nested in an evaluation, so its result carries `created`. The other create functions have no top-level `created`, because the record is always new. Each nested reference in a result is `{ uri, cid, created }`: `created: false` for an existing `{ uri }` record, with the CID it was pinned at.
 
-All four write a TID-keyed record to the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)). The first three also create the new locations, tags and measurements they are given, in the same write as the record. On the signed-in account's repo this is one `applyWrites`: all of it exists, or none. For organization writes through CGS the write is not atomic: the supporting records are written first, one request each, and if a later write fails the records already written stay in the repo and the call throws `PartialWriteError`. With nothing new to create, the call is a write of one record. For the location and tag fields see [location.md](location.md) and [tag.md](tag.md).
+All four create functions write a TID-keyed record to the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)). `createAttachment`, `createMeasurement` and `createEvaluation` also create the new locations, tags and measurements they are given, in the same write as the record. On the signed-in account's repo this is one `applyWrites`: all of it exists, or none. For organization writes through CGS the write is not atomic: the supporting records are written first, one request each, and if a later write fails the records already written stay in the repo and the call throws `PartialWriteError`. With nothing new to create, the call is a write of one record. For the location and tag fields see [location.md](location.md) and [tag.md](tag.md).
 
 ## Linking to records
 
@@ -136,13 +137,36 @@ await createAcknowledgement(context, {
 | `context`, `comment` | acknowledgement | `string \| { uri }`, `string` | |
 | `createdAt` | all | ISO 8601 | Defaults to the time of the call. Nested new records get the call's time. |
 
-Not supported: `signatures`, `shortDescriptionFacets`, and `commentFacets`.
+Not supported: `signatures`, `shortDescriptionFacets` (on `createAttachment`), and `commentFacets`.
 
 ## Failures
 
 Input errors, unresolved or wrongly typed `{ uri }` records and files the lexicon would reject fail before any record is written. Existing `{ uri }` records are read first (so a `getRecord` request can precede the error), and files are uploaded only after those reads succeed. See [Handle failures](../SKILL.md#6-handle-failures) for the write errors. After `WriteOutcomeUnknownError` the primary record is last in `attempted`, and calling again would create new records under new keys: check the URIs first.
 
 Files (`content`, a new tag's `referenceDocument`, a new location's `{ blob }`) are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+
+## `updateAttachment`
+
+Updates an existing `org.hypercerts.context.attachment` record in your repo (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, `signatures`, Leaflet `description` and any untouched fields:
+
+```ts
+import { updateAttachment } from "@hypercerts-org/sdk/context";
+
+const updated = await updateAttachment(context, {
+  attachment: { uri: attachment.uri, cid: attachment.cid }, // `cid` optional: fails with InvalidSwap before uploads if stale
+  title: "Field survey, June 2026 (final)",
+  content: [
+    { blobCid: existingBlobCid }, // keeps an existing smallBlob from the stored Attachment without re-uploading
+    newReportFile, // uploads a new Blob/File (up to 10 MB)
+    "https://example.org/survey/2026-06", // stored as a URI
+  ],
+  capturedAt: null, // `null` clears optional fields; omitted fields stay as they are
+});
+```
+
+- Every `{ blobCid }` entry in `content` must match a `smallBlob` already present in the stored Attachment's `content` (checked before any new `Blob`s are uploaded; an unknown CID throws `TypeError`).
+- `title` is required on the record and cannot be `null`. Clearing or changing `shortDescription` without passing `shortDescriptionFacets` removes stale facets automatically; passing non-empty facets when the Attachment would have no `shortDescription` throws `TypeError`.
+- Sends `putRecord` + `swapRecord` when no new `location` or `tags` are created, or one atomic `applyWrites` + `swapCommit` when creating them (sequential CGS requests with `PartialWriteError` on `{ repo }`).
 
 ## `deleteAttachment`
 
