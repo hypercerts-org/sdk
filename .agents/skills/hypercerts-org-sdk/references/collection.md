@@ -204,10 +204,10 @@ const res = await removeCollectionItems(context, {
 // res: { uri, cid, removed }
 ```
 
-- Each entry in `items` must be strictly `{ uri }` — passing `{ uri, cid }` (for example `item.itemIdentifier` directly) throws `TypeError`. Pass `{ uri: item.itemIdentifier.uri }`.
+- Each entry in `items` must be strictly `{ uri }` (any AT-URI, including one with a handle, since it is only compared with what is stored) — passing `{ uri, cid }` (for example `item.itemIdentifier` directly) throws `TypeError`. Pass `{ uri: item.itemIdentifier.uri }`.
 - URIs are matched directly against stored `itemIdentifier.uri` values without fetching or deleting the referenced records.
 - Omits `items` from the stored record when the last item is removed; returns `removed: 0` without writing when none of the URIs are present.
-- Uses a single `putRecord` + `swapRecord`.
+- Uses a single `putRecord` + `swapRecord`. Safe to call again after `WriteOutcomeUnknownError`: a retry writes nothing if the items are already gone.
 
 ### `RemoveCollectionItemsInput`
 
