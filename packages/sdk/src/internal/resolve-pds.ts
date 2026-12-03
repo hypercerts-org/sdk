@@ -9,6 +9,7 @@ import {
 import type { DidDocumentResolver, SDKContext } from "../context.js";
 import { RecordResolutionError, type RecordResolutionReason } from "../errors.js";
 import { describeError, property } from "./describe.js";
+import { resolutionReason } from "./resolution.js";
 
 /**
  * Invokes `customFetch` (bound to `globalThis`) or calls `globalThis.fetch(...)` as a method call
@@ -50,9 +51,10 @@ const INVALID_DID_CODES: ReadonlySet<string> = new Set([
 function classifyDidError(error: unknown): RecordResolutionReason {
   const code = property(error, "code");
   if (typeof code === "string" && INVALID_DID_CODES.has(code)) return "invalid";
+  // plc.directory answers 410 Gone for a tombstoned did:plc.
   const status = property(error, "status");
-  if (status === 404) return "not_found";
-  return "unavailable";
+  if (status === 404 || status === 410) return "not_found";
+  return resolutionReason(error);
 }
 
 /**

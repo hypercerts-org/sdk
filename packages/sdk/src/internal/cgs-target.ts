@@ -28,7 +28,6 @@ import type { ResolvedCgsConfig, SDKContext } from "../context.js";
 import {
   PartialWriteError,
   RecordAlreadyExistsError,
-  RecordResolutionError,
   ServiceAuthError,
   WriteOutcomeUnknownError,
   WriteRejectedError,
@@ -37,6 +36,7 @@ import {
 import { type CgsRequestAuth, cgsRequestAuth, type RequestPurpose } from "./cgs-auth.js";
 import { describeError, property } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
+import { resolutionFailure } from "./resolution.js";
 import { invokeFetch } from "./resolve-pds.js";
 import {
   clientForRepo,
@@ -177,18 +177,14 @@ export function cgsTarget(
     did: repo,
     atomic: false,
     readHead: async () => {
+      let client: Client;
       try {
-        return await readHead(await orgPds(), repo, operation);
+        client = await orgPds();
       } catch (error) {
-        if (error instanceof RecordResolutionError) {
-          throw new RecordResolutionError(
-            `${operation}: ${error.message}`,
-            { target: error.target, reason: error.reason },
-            { cause: error },
-          );
-        }
-        throw error;
+        // The organization's PDS could not be found; readHead's own failures name the operation.
+        throw resolutionFailure(`${operation}: ${describeError(error)}`, error, repo);
       }
+      return readHead(client, repo, operation);
     },
     recordExists: async (collection, rkey) => recordExists(await orgPds(), repo, collection, rkey),
     uploadBlob: async (body: BlobData, mimeType) => {
@@ -338,13 +334,7 @@ export function cgsTarget(
       found = await target.recordExists(collection, rkey);
     } catch (error) {
       const message = `${operation}: cannot check whether ${ref.uri} already exists (${describeError(error)}), so nothing was sent for it to ${CGS_SERVICE}.`;
-      return error instanceof RecordResolutionError
-        ? new RecordResolutionError(
-            message,
-            { target: error.target, reason: error.reason },
-            { cause: error },
-          )
-        : new Error(message, { cause: error });
+      return resolutionFailure(message, error, ref.uri);
     }
     if (found === undefined) return undefined;
     return toAlreadyExists(operation, ref.uri, {

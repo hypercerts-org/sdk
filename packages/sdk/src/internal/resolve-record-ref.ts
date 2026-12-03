@@ -12,8 +12,9 @@ import {
 } from "@atproto/lex";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import type { SDKContext } from "../context.js";
-import { RecordResolutionError, type RecordResolutionReason } from "../errors.js";
+import { RecordResolutionError } from "../errors.js";
 import { describeError, isRecordNotFound } from "./describe.js";
+import { resolutionFailure } from "./resolution.js";
 import { invokeFetch, resolvePds } from "./resolve-pds.js";
 
 /** A pinned reference to one version of a record: its URI and the CID of that version. */
@@ -81,22 +82,10 @@ export async function readRecord(
     const client = await clientForRepo(context, did, pdsClients);
     response = await client.getRecord(collection, rkey, { repo: did });
   } catch (error) {
-    const notFound = isRecordNotFound(error);
-    const reason = notFound
+    const reason = isRecordNotFound(error)
       ? "the record was not found"
       : `the read failed (${describeError(error)})`;
-    const code: RecordResolutionReason = notFound
-      ? "not_found"
-      : error instanceof RecordResolutionError
-        ? error.reason
-        : error instanceof Error && error.name === "XrpcResponseValidationError"
-          ? "invalid"
-          : "unavailable";
-    throw new RecordResolutionError(
-      `${operation}: cannot resolve ${uri}: ${reason}.`,
-      { target: uri, reason: code },
-      { cause: error },
-    );
+    throw resolutionFailure(`${operation}: cannot resolve ${uri}: ${reason}.`, error, uri);
   }
   // Checked here as well as by the client, because an application can turn off the client's
   // response validation and an unchecked reference would be written into a record.

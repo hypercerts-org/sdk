@@ -288,4 +288,23 @@ describe("root entrypoint error exports", () => {
     expect(rootEntry.PermissionError).toBeTypeOf("function");
     expect(rootEntry.RecordResolutionError).toBeTypeOf("function");
   });
+
+  it("exports the root's RecordResolutionError from every subpath whose operations can throw it", async () => {
+    // Each can read a record, the repository head or whether a key is free before writing.
+    const subpaths = await Promise.all([
+      import("./activity/index.js"),
+      import("./actor/index.js"),
+      import("./badge/index.js"),
+      import("./collection/index.js"),
+      import("./context-records/index.js"),
+      import("./feature/index.js"),
+      import("./organization/index.js"),
+      import("./project/index.js"),
+      import("./social/index.js"),
+      import("./tag/index.js"),
+    ]);
+    for (const entry of subpaths) {
+      expect(entry.RecordResolutionError).toBe(rootEntry.RecordResolutionError);
+    }
+  });
 });

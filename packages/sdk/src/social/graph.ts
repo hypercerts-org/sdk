@@ -56,8 +56,11 @@ const followEntityAction: SocialAction<RecordActionInput, "follow"> = {
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.did` that is not a DID (a
  * handle, for example), a `via.uri` that is not a record URI, or a `createdAt` the lexicon rejects.
  * Nothing was written.
- * @throws {@link Error} If the client is not authenticated, or the `via` record cannot be read.
- * Nothing was written.
+ * @throws {@link RecordResolutionError} If the `via` record cannot be read. `reason` says whether
+ * retrying can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx), for example because
  * the session may not create `app.certified.graph.follow` records.
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
@@ -123,6 +126,8 @@ export const followAccount = createAction(followAccountAction);
  * @throws {@link TypeError} If `input` has an unknown field, a `follow.uri` that is not a full record
  * URI, one whose collection is not `app.certified.graph.follow` or that is in another account's
  * repository, or a `cid` that is not a CID string. Nothing was sent.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
  * @throws {@link WriteRejectedError} If the PDS refused the deletion (HTTP 4xx). With `code`
  * `"InvalidSwap"` the record no longer has the given `cid`, so it was not deleted.
@@ -178,8 +183,11 @@ export const unfollowAccount = undoAction(followAccountAction);
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
  * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, or a
  * `createdAt` the lexicon rejects. Nothing was written.
- * @throws {@link Error} If the client is not authenticated, or the `via` record cannot be read.
- * Nothing was written.
+ * @throws {@link RecordResolutionError} If the `via` record cannot be read. `reason` says whether
+ * retrying can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
  * a retry can duplicate records under new keys.
@@ -238,6 +246,8 @@ export const followEntity = createAction(followEntityAction);
  * @throws {@link TypeError} If `input` has an unknown field, a `follow.uri` that is not a full record
  * URI, one whose collection is not `app.certified.graph.entityFollow` or that is in another
  * account's repository, or a `cid` that is not a CID string. Nothing was sent.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
  * @throws {@link WriteRejectedError} If the PDS refused the deletion (HTTP 4xx). With `code`
  * `"InvalidSwap"` the record no longer has the given `cid`, so it was not deleted.

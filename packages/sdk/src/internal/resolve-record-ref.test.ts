@@ -1,6 +1,6 @@
 import type { AtprotoDidDocument } from "@atproto-labs/did-resolver";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSDKContext, type DidDocumentResolver } from "../context.js";
+import { createSDKContext, type DidDocumentResolver, type SDKContext } from "../context.js";
 import { RecordResolutionError } from "../errors.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { resolvePds } from "./resolve-pds.js";
@@ -294,6 +294,50 @@ describe("resolveRecordRef", () => {
     const unavailableErr = await resolveRecordRef(down.context, URI, OPERATION).catch((e) => e);
     expect(unavailableErr).toBeInstanceOf(RecordResolutionError);
     expect(unavailableErr).toMatchObject({ target: URI, reason: "unavailable" });
+  });
+
+  it("tells failures a retry cannot fix (invalid) from transient ones (unavailable)", async () => {
+    const reasonFor = async (context: SDKContext, uri = URI) => {
+      const error = await resolveRecordRef(context, uri, OPERATION).catch((e) => e);
+      expect(error).toBeInstanceOf(RecordResolutionError);
+      return { target: error.target, reason: error.reason };
+    };
+    // safeFetchWrap from @atproto-labs/fetch-node rejects a blocked address this way.
+    const blocked = () =>
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("Invalid hostname"), { statusCode: 400 }),
+      });
+
+    // Refused by the client's own PDS.
+    const unauthorized = fakePds(() => json(401, { error: "AuthenticationRequired" })).context;
+    expect(await reasonFor(unauthorized)).toEqual({ target: URI, reason: "invalid" });
+    const limited = fakePds(() => json(429, { error: "RateLimitExceeded" })).context;
+    expect(await reasonFor(limited)).toEqual({ target: URI, reason: "unavailable" });
+
+    // Another account's PDS: blocked by the application's fetch, or not reachable.
+    const ownerPds = (failure: () => Error) =>
+      createSDKContext({
+        client: unauthorized.client,
+        fetch: async (input) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.startsWith("https://plc.directory/")) return json(200, ownerDocument());
+          throw failure();
+        },
+      });
+    const uri = ownerUri("3k2a4b5c6d7e8");
+    expect(await reasonFor(ownerPds(blocked), uri)).toEqual({ target: uri, reason: "invalid" });
+    const offline = () => new TypeError("fetch failed");
+    expect(await reasonFor(ownerPds(offline), uri)).toEqual({ target: uri, reason: "unavailable" });
+
+    // The owner's DID document: tombstoned (410), or its host blocked. The DID stays the target.
+    const didLookup = (fetch: typeof globalThis.fetch) =>
+      createSDKContext({ client: unauthorized.client, fetch });
+    const gone = didLookup(async () => json(410, { message: "DID not available" }));
+    expect(await reasonFor(gone, uri)).toEqual({ target: OWNER, reason: "not_found" });
+    const blockedDid = didLookup(async () => {
+      throw blocked();
+    });
+    expect(await reasonFor(blockedDid, uri)).toEqual({ target: OWNER, reason: "invalid" });
   });
 
   it("uses context.fetch for did:web lookups and binds globalThis when context.fetch is omitted", async () => {

@@ -100,6 +100,11 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * allow, for example more than three `langs` or an avatar that is not a JPEG, PNG or WebP image.
  * Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects the
  * record.
+ * @throws {@link RecordResolutionError} For organization writes through CGS, if the organization's
+ * PDS cannot be found or the SDK cannot check whether the organization already has a profile.
+ * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated, or an image upload fails.
  * @throws {@link ProfileAlreadyExistsError} If the account already has a profile. Nothing was
  * changed.

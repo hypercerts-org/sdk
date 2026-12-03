@@ -4,6 +4,7 @@ import { fakeRepo, methods, refTo } from "../test-utils/fake-repo.js";
 import {
   createVocabularyTag,
   RecordAlreadyExistsError,
+  RecordResolutionError,
   WriteOutcomeUnknownError,
   WriteRejectedError,
 } from "./index.js";
@@ -149,12 +150,16 @@ describe("createVocabularyTag", () => {
     // A server error on getRecord is not the answer "absent".
     const { context, requests } = fakePds(() => json(500, { error: "InternalServerError" }));
 
-    await expect(
-      createVocabularyTag(context, {
-        ...tag("land-cover", "wetland"),
-        broader: [tag("land-cover", "habitat")],
-      }),
-    ).rejects.toThrow(/cannot check whether at:\/\/.* already exists.*nothing was written/);
+    const error = await createVocabularyTag(context, {
+      ...tag("land-cover", "wetland"),
+      broader: [tag("land-cover", "habitat")],
+    }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error.reason).toBe("unavailable");
+    expect(error.message).toMatch(
+      /cannot check whether at:\/\/.* already exists.*nothing was written/,
+    );
 
     expect(methods(requests).every((method) => method === "com.atproto.repo.getRecord")).toBe(true);
   });

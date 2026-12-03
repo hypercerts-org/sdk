@@ -54,6 +54,12 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * @returns The Project's new version as `uri` and `cid`, and the Activity as `activity` (`created` is
  * `false` for `{ uri }`).
  * @throws {@link TypeError} If the input is invalid, or the Collection is not your own Project.
+ * @throws {@link RecordResolutionError} If the Project, the repository's latest commit or an
+ * existing record the input points at cannot be read, or the Project is not a valid collection
+ * record (`"invalid"`). `reason` says whether retrying can help (`"unavailable"`) or not. Nothing
+ * was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS rejected the write, including `"InvalidSwap"`: the
  * Project changed since it was read (`activity: { uri }`), or the repository did (a new Activity).
  * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.

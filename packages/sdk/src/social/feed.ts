@@ -40,8 +40,11 @@ const repostAction = recordRefAction(
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
  * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, or a
  * `createdAt` the lexicon rejects. Nothing was written.
- * @throws {@link Error} If the client is not authenticated, or the subject or the `via` record cannot
- * be read (missing, or the PDS cannot be reached). Nothing was written.
+ * @throws {@link RecordResolutionError} If the subject or the `via` record cannot be read. `reason`
+ * says whether retrying can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
  * a retry can duplicate records under new keys.
@@ -103,6 +106,8 @@ export const like = createAction(likeAction);
  * @throws {@link TypeError} If `input` has an unknown field, a `like.uri` that is not a full record
  * URI, one whose collection is not `app.certified.feed.like` or that is in another account's
  * repository, or a `cid` that is not a CID string. Nothing was sent.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
  * @throws {@link WriteRejectedError} If the PDS refused the deletion (HTTP 4xx). With `code`
  * `"InvalidSwap"` the like no longer has the given `cid`, so it was not deleted.
@@ -160,8 +165,11 @@ export const unlike = undoAction(likeAction);
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
  * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, or a
  * `createdAt` the lexicon rejects. Nothing was written.
- * @throws {@link Error} If the client is not authenticated, or the subject or the `via` record cannot
- * be read (missing, or the PDS cannot be reached). Nothing was written.
+ * @throws {@link RecordResolutionError} If the subject or the `via` record cannot be read. `reason`
+ * says whether retrying can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
  * a retry can duplicate records under new keys.
@@ -223,6 +231,8 @@ export const repost = createAction(repostAction);
  * @throws {@link TypeError} If `input` has an unknown field, a `repost.uri` that is not a full record
  * URI, one whose collection is not `app.certified.feed.repost` or that is in another account's
  * repository, or a `cid` that is not a CID string. Nothing was sent.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
  * @throws {@link WriteRejectedError} If the PDS refused the deletion (HTTP 4xx). With `code`
  * `"InvalidSwap"` the repost no longer has the given `cid`, so it was not deleted.

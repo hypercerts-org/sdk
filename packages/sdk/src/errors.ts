@@ -226,12 +226,15 @@ export class PermissionError extends Error {
 }
 
 /**
- * Why resolving a referenced record or its PDS failed before a write was sent:
- * - `"not_found"`: the record or DID document does not exist;
- * - `"invalid"`: the record or DID document was fetched, but is malformed or does not match what
- *   the operation requires;
- * - `"unavailable"`: the DID resolver or PDS could not be reached, timed out, or returned an
- *   unexpected error.
+ * Why a read the SDK makes before a write (a referenced record, its PDS, the repository's latest
+ * commit, or whether a chosen key is free) failed:
+ * - `"not_found"`: the record or DID document does not exist, or the DID is gone (HTTP 404 or 410);
+ * - `"invalid"`: retrying will not help. The record or DID document is malformed or does not match
+ *   what the operation requires, or the request was refused for good: an HTTP 4xx other than 408,
+ *   425 or 429 (for example 401 or 403), or an address the application's `fetch` blocked with a
+ *   4xx status (as `safeFetchWrap` does for a forbidden protocol, port or IP address);
+ * - `"unavailable"`: the failure may be temporary: a network error, a timeout, a 5xx, a rate limit
+ *   (429), or a failure that carries no HTTP status.
  */
 export type RecordResolutionReason = "not_found" | "invalid" | "unavailable";
 
@@ -240,9 +243,9 @@ export type RecordResolutionReason = "not_found" | "invalid" | "unavailable";
  * write.
  *
  * @remarks
- * Nothing was written. Check `reason` to distinguish a missing or malformed target (`"not_found"`,
- * `"invalid"`) from a transient network or PDS failure (`"unavailable"`). `target` is the AT-URI
- * or DID that could not be resolved.
+ * Nothing was written. Check `reason`: only `"unavailable"` is worth retrying; `"not_found"` and
+ * `"invalid"` fail again the same way. `target` is the AT-URI or DID that could not be resolved:
+ * when the PDS of a record's owner cannot be found, it is the owner's DID, not the record's URI.
  */
 export class RecordResolutionError extends Error {
   override readonly name: string = "RecordResolutionError";

@@ -1,10 +1,11 @@
 import { isDidString, l, type NsidString, type RecordKeyString } from "@atproto/lex";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
-import { RecordAlreadyExistsError, RecordResolutionError } from "../errors.js";
+import { RecordAlreadyExistsError } from "../errors.js";
 import { type BuildContext, parseInput } from "./build-context.js";
 import { describeError, describeValue } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { buildRecord, type RecordKind, type ReferenceField, recordKeyOf } from "./record-kind.js";
+import { resolutionFailure } from "./resolution.js";
 import {
   assertRecordUriOfType,
   collectionOf,
@@ -404,13 +405,7 @@ async function assertKeysFree(build: BuildContext, slots: readonly NewSlot[]): P
         taken = (await build.target.recordExists(collection, key)) !== undefined;
       } catch (error) {
         const message = `${build.operation}: cannot check whether ${uri} already exists (${describeError(error)}), so nothing was written.`;
-        throw error instanceof RecordResolutionError
-          ? new RecordResolutionError(
-              message,
-              { target: error.target, reason: error.reason },
-              { cause: error },
-            )
-          : new Error(message, { cause: error });
+        throw resolutionFailure(message, error, uri);
       }
       if (taken) {
         throw new RecordAlreadyExistsError(
