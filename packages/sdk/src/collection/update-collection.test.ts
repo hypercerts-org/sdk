@@ -80,11 +80,13 @@ describe("updateCollection", () => {
     expect(put?.swapRecord).toBe(storedCid);
     expect(put?.rkey).toBe("3k2a4b5c6d7e8");
     // type, shortDescription, shortDescriptionFacets, Leaflet description, avatar, banner, items,
-    // signatures and createdAt stay completely untouched.
+    // and createdAt stay completely untouched; signatures are dropped.
     expect(put?.value).toEqual(
       lexParse(
         JSON.stringify({
           ...baseStored,
+          // The old signatures do not cover the new content, so they are dropped.
+          signatures: undefined,
           title: "Renamed list",
           langs: ["en", "sv"],
         }),

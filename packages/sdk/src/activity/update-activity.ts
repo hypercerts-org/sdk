@@ -49,8 +49,10 @@ import { type RightsInput, rightsKind } from "./create-rights.js";
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including non-plain `description`,
- * structured CEL `workScope`, `rights`, `locations`, `contributors`, `createdAt`, `signatures`
- * and any extra fields on the stored record); `null` removes an optional field.
+ * structured CEL `workScope`, `rights`, `locations`, `contributors`, `createdAt` and any extra
+ * fields on the stored record); `null` removes an optional field.
+ * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
+ * for the new version, and the SDK does not sign records.
  *
  * When `shortDescription` changes and `shortDescriptionFacets` is omitted, any existing
  * `shortDescriptionFacets` are removed so stale byte offsets are not left behind.
@@ -101,10 +103,13 @@ export interface UpdateActivityInput {
   rights?: RightsInput | ExistingRecord | null | undefined;
   /**
    * Replacement locations (at most 1000, each a new location or `{ uri }` of an existing one), or
-   * `null` to clear `locations`.
+   * `null` to clear `locations`. `[]` stores an empty list; only `null` removes the field.
    */
   locations?: readonly (LocationInput | ExistingRecord)[] | null | undefined;
-  /** Replacement contributors (see {@link ContributorInput}), or `null` to clear `contributors`. */
+  /**
+   * Replacement contributors (see {@link ContributorInput}), or `null` to clear `contributors`.
+   * `[]` stores an empty list; only `null` removes the field.
+   */
   contributors?: readonly ContributorInput[] | null | undefined;
 }
 
@@ -127,8 +132,8 @@ export interface UpdateActivityResult extends StrongRef {
 
 /**
  * Updates an existing `org.hypercerts.claim.activity` record in the signed-in account's repository
- * (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, `signatures` and any
- * untouched fields.
+ * (or an organization's with `{ repo: orgDid }`), preserving `createdAt` and any untouched
+ * fields. Existing `signatures` are removed.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
  * @param input - The Activity target `{ uri, cid? }` and at least one field to update or clear

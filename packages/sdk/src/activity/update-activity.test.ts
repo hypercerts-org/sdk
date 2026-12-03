@@ -104,6 +104,8 @@ describe("updateActivity", () => {
       lexParse(
         JSON.stringify({
           ...baseStored,
+          // The old signatures do not cover the new content, so they are dropped.
+          signatures: undefined,
           title: "Reforestation Phase 1 (revised)",
           langs: ["en", "sv"],
         }),

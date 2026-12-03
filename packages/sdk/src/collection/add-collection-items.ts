@@ -117,6 +117,8 @@ const addCollectionItemsSpec = {
  * deduplicated). With `deduplicate: true` (the default), skipped duplicate `{ uri }` items are not
  * fetched; if every item is skipped, no write is sent and the Collection's existing `{ uri, cid }`
  * is returned with `added: 0`.
+ * The Collection's existing `signatures` are removed: each covers the exact content it signed, so
+ * none is valid for the new version, and the SDK does not sign records.
  *
  * When all appended items are existing `{ uri }` references, the SDK sends a single `putRecord`
  * guarded by `swapRecord`. When any item creates new records, it sends one atomic `applyWrites`

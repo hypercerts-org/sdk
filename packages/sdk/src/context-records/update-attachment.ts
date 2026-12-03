@@ -64,8 +64,10 @@ export type UpdateAttachmentContentItem = Blob | string | KeptAttachmentBlob;
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including `subjects`, `contentType`,
- * `content`, `createdAt`, `signatures`, non-plain `description`, and any extra fields on the
- * stored record); `null` removes an optional field.
+ * `content`, `createdAt`, non-plain `description`, and any extra fields on the stored record);
+ * `null` removes an optional field.
+ * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
+ * for the new version, and the SDK does not sign records.
  *
  * When `shortDescription` changes or is cleared and `shortDescriptionFacets` is omitted, any
  * existing `shortDescriptionFacets` are removed so stale byte offsets are not left behind.
@@ -80,7 +82,7 @@ export interface UpdateAttachmentInput {
   title?: string | undefined;
   /**
    * Replacement subject references (at most 100, each `{ uri }` of an existing record of any type),
-   * or `null` to clear `subjects`.
+   * or `null` to clear `subjects`. `[]` stores an empty list; only `null` removes the field.
    */
   subjects?: readonly ExistingRecord[] | null | undefined;
   /**
@@ -91,7 +93,7 @@ export interface UpdateAttachmentInput {
   /**
    * Replacement `content` array (at most 100 entries, in order): each entry is a new `Blob`/`File`
    * to upload (up to 10 MB), a URL string, or `{ blobCid }` to preserve an existing blob already
-   * stored in the Attachment. Pass `null` to clear `content`.
+   * stored in the Attachment. Pass `null` to clear `content`. `[]` stores an empty list; only `null` removes the field.
    */
   content?: readonly UpdateAttachmentContentItem[] | null | undefined;
   /**
@@ -103,7 +105,7 @@ export interface UpdateAttachmentInput {
   location?: LocationInput | ExistingRecord | null | undefined;
   /**
    * Replacement vocabulary tags (at most 20, each a new tag or `{ uri }` of an existing one), or
-   * `null` to clear `tags`.
+   * `null` to clear `tags`. `[]` stores an empty list; only `null` removes the field.
    */
   tags?: readonly (VocabularyTagInput | ExistingRecord)[] | null | undefined;
   /** Languages as BCP-47 tags (up to three), or `null` to clear them. */
@@ -139,8 +141,8 @@ export interface UpdateAttachmentResult extends StrongRef {
 
 /**
  * Updates an existing `org.hypercerts.context.attachment` record in the signed-in account's
- * repository (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, `signatures`
- * and any untouched fields.
+ * repository (or an organization's with `{ repo: orgDid }`), preserving `createdAt` and any
+ * untouched fields. Existing `signatures` are removed.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
  * @param input - The Attachment target `{ uri, cid? }` and at least one field to update or clear

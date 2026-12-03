@@ -15,7 +15,8 @@ import type { WriteOptions } from "../write-options.js";
  * Omitted (`undefined`) fields keep their existing values; `null` removes an optional field. If
  * the repository does not have a profile record yet, {@link updateProfile} creates it at `self`
  * with the provided fields and a fresh `createdAt`. When updating an existing profile, `createdAt`
- * and any extra fields on the stored record are preserved untouched.
+ * and any extra fields on the stored record are preserved untouched. Existing `signatures` are removed: each covers the exact
+ * content it signed, so none is valid for the new version, and the SDK does not sign records.
  */
 export interface UpdateProfileInput {
   /**

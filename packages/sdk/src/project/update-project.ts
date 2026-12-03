@@ -1,9 +1,8 @@
 import { l } from "@atproto/lex";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
-import { entryWeight, planActivityEntry } from "../activity/activity-entry.js";
+import { planActivityEntry } from "../activity/activity-entry.js";
 import {
-  assertCollectionCapacity,
   buildPatchedCollectionMetadata,
   collectionMetadataSchemaFields,
   MAX_COLLECTION_ITEMS,
@@ -16,7 +15,7 @@ import type {
 } from "../collection/update-collection.js";
 import type { SDKContext } from "../context.js";
 import { parseInput } from "../internal/build-context.js";
-import { compact, strictObject } from "../internal/input.js";
+import { compact, strictObject, WEIGHT_MAX_LENGTH, weightString } from "../internal/input.js";
 import { collectSlots } from "../internal/patch.js";
 import {
   createRecordPatchSpec,
@@ -33,10 +32,14 @@ import type { ProjectActivityInput, ProjectActivityResult } from "./build-projec
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including `type`, `createdAt`,
- * `signatures`, non-plain `description`, and untouched `items`); `null` removes an optional field.
+ * non-plain `description`, and untouched `items`); `null` removes an optional field.
+ * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
+ * for the new version, and the SDK does not sign records.
  *
  * When `activities` is given, it replaces only the Project's Activity items while preserving any
- * non-Activity items (such as Features or child Collections) untouched. For any existing Activity
+ * non-Activity items (such as Features or child Collections) untouched. The new Activities take the
+ * place of the first existing Activity, so non-Activity items keep their order and stay before or
+ * after the Activities as they were (at the end when the Project had no Activities). For any existing Activity
  * `{ uri }` whose `weight` is omitted, its existing `itemWeight` in the Project (if any) is
  * preserved. Passing `type` or `items` throws `TypeError` (use `updateCollection` from
  * `@hypercerts-org/sdk/collection` for arbitrary collections).
@@ -51,10 +54,22 @@ export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collect
    * Replacement Activities, in order (at most 1000 combined with any preserved non-Activity items).
    * Each entry is `{ activity, weight? }` where `activity` is a new Activity or `{ uri }` of an
    * existing Activity. Passing `[]` removes all Activity items while keeping non-Activity items;
-   * `null` is not accepted. Omitting `weight` on an Activity already in the Project preserves (and
-   * does not clear) its existing `itemWeight`.
+   * `null` is not accepted. Omitting `weight` on an Activity already in the Project keeps its
+   * existing `itemWeight`; `weight: null` removes it.
    */
-  activities?: readonly ProjectActivityInput[] | undefined;
+  activities?: readonly UpdateProjectActivityInput[] | undefined;
+}
+
+/**
+ * One entry of {@link UpdateProjectInput.activities}: like {@link ProjectActivityInput}, except
+ * that `weight: null` removes the weight an Activity already in the Project has.
+ */
+export interface UpdateProjectActivityInput extends Omit<ProjectActivityInput, "weight"> {
+  /**
+   * A positive decimal as a string, such as `"2"` or `"0.5"`, kept as written. Up to 100 chars.
+   * Omitted: an Activity already in the Project keeps its weight. `null`: no weight.
+   */
+  weight?: string | null | undefined;
 }
 
 /**
@@ -72,7 +87,10 @@ const REFUSED_FIELDS = {
     "a Project updates its Activities in `activities`, each { activity, weight? } with the data of a new Activity or { uri } of an existing one. To change non-Activity items, use @hypercerts-org/sdk/collection",
 } as const;
 
-const activityEntrySchema = strictObject({ activity: l.unknown(), weight: entryWeight });
+const activityEntrySchema = strictObject({
+  activity: l.unknown(),
+  weight: l.optional(l.nullable(weightString(WEIGHT_MAX_LENGTH))),
+});
 
 const PROJECT_PATCH_SPEC = createRecordPatchSpec({
   operation: "updateProject",
@@ -104,8 +122,8 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
 /**
  * Updates an existing Project (`org.hypercerts.collection` with `type: "project"`) in the
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`), preserving
- * `type`, `createdAt`, `signatures`, untouched fields, non-Activity items, and existing Activity
- * weights when omitted.
+ * `type`, `createdAt`, untouched fields, non-Activity items, and existing Activity weights when
+ * omitted. Existing `signatures` are removed.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
  * @param input - The Project target `{ uri, cid? }` and at least one field to update or clear.
@@ -205,22 +223,25 @@ export async function updateProject(
         );
         if (plannedActivities === undefined) return base;
 
-        const { weightsByUri, nonActivityItems } = partitionProjectItems(current.items ?? []);
-        assertCollectionCapacity(
-          build,
-          "Project",
-          parsed.project.uri,
-          nonActivityItems.length,
-          plannedActivities.length,
+        const { weightsByUri, nonActivityItems, before, after } = partitionProjectItems(
+          current.items ?? [],
         );
+        const total = nonActivityItems.length + plannedActivities.length;
+        if (total > MAX_COLLECTION_ITEMS) {
+          throw new Error(
+            `${build.operation}: the Project ${parsed.project.uri} would list ${nonActivityItems.length} non-Activity items and ${plannedActivities.length} Activities, ${total} in all, above the most a Project can hold (${MAX_COLLECTION_ITEMS}). No record was written.`,
+          );
+        }
         if (skipSlots) return base;
 
         const activityItems = plannedActivities.map(({ planned, weight }) => {
           const ref = refOf?.(planned.slot);
-          const resolvedWeight = weight ?? (ref ? weightsByUri.get(ref.uri) : undefined);
+          // `null` removes the weight; omitted keeps the weight the Activity already had.
+          const resolvedWeight =
+            weight === null ? undefined : (weight ?? (ref ? weightsByUri.get(ref.uri) : undefined));
           return compact({ itemIdentifier: ref, itemWeight: resolvedWeight });
         });
-        const nextItems = [...activityItems, ...nonActivityItems];
+        const nextItems = [...before, ...activityItems, ...after];
         const { items: _dropped, ...withoutItems } = base;
         return nextItems.length === 0
           ? withoutItems
@@ -237,18 +258,24 @@ export async function updateProject(
   });
 }
 
+// Splits a Project's items for replacing its Activities. The new Activities go where the first
+// Activity was, so non-Activity items keep their order and their place before or after the
+// Activities (at the end when the Project had no Activities).
 function partitionProjectItems(items: NonNullable<collection.Main["items"]>) {
   const weightsByUri = new Map<string, string>();
-  const nonActivityItems: NonNullable<collection.Main["items"]>[number][] = [];
+  const before: NonNullable<collection.Main["items"]>[number][] = [];
+  const after: NonNullable<collection.Main["items"]>[number][] = [];
+  let seenActivity = false;
   for (const item of items) {
     const uri = item.itemIdentifier.uri;
     if (collectionOf(uri) === activity.main.$type) {
+      seenActivity = true;
       if (item.itemWeight !== undefined && !weightsByUri.has(uri)) {
         weightsByUri.set(uri, item.itemWeight);
       }
     } else {
-      nonActivityItems.push(item);
+      (seenActivity ? after : before).push(item);
     }
   }
-  return { weightsByUri, nonActivityItems };
+  return { weightsByUri, nonActivityItems: [...before, ...after], before, after };
 }

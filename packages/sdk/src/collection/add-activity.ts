@@ -9,7 +9,7 @@ import type { SDKContext } from "../context.js";
 import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
 import { describeError } from "../internal/describe.js";
 import { compact, strictObject } from "../internal/input.js";
-import { type PreparedRecord, prepareUpdate } from "../internal/prepare-record.js";
+import { type PreparedRecord, prepareRewrite } from "../internal/prepare-record.js";
 import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
 import { prepareSlots } from "../internal/slots.js";
 import { submitWrites } from "../internal/submit-writes.js";
@@ -122,7 +122,7 @@ async function appendItem(
   const current = checkCollection(build, target, stored);
   const items = current.items ?? [];
   try {
-    return await prepareUpdate(
+    return await prepareRewrite(
       build.did,
       collection.main,
       { ...current, items: [...items, item] },
