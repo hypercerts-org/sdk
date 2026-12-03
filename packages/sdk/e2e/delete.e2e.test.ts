@@ -1,0 +1,191 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createActivity, deleteActivity } from "../src/activity/index.js";
+import { awardBadge, createBadgeDefinition, deleteBadgeAward } from "../src/badge/index.js";
+import { createCollection, deleteCollection } from "../src/collection/index.js";
+import { createAttachment, deleteAttachment } from "../src/context-records/index.js";
+import { createProject, deleteProject } from "../src/project/index.js";
+import { readE2eEnv } from "./env.js";
+import { unique } from "./fixtures.js";
+import { redirectPlcDirectory } from "./plc.js";
+import { deleteStored, expectMissing, expectStored, type Ref } from "./records.js";
+import { type Account, loginAs } from "./session.js";
+
+let user: Account;
+let other: Account;
+let otherActivity: Ref;
+let badgeDefinition: Ref;
+
+const fixtures: { account: Account; uri: string }[] = [];
+const cleanup: { account: Account; uri: string }[] = [];
+function track<T extends { uri: string }>(
+  list: { account: Account; uri: string }[],
+  account: Account,
+  ref: T,
+): T {
+  list.push({ account, uri: ref.uri });
+  return ref;
+}
+
+beforeAll(async () => {
+  redirectPlcDirectory(readE2eEnv().plcUrl);
+  [user, other] = await Promise.all([loginAs("user1"), loginAs("user2")]);
+  const activity = await createActivity(other.context, {
+    title: unique("E2E delete subject"),
+    shortDescription: "Planting native trees",
+  });
+  otherActivity = track(fixtures, other, { uri: activity.uri, cid: activity.cid });
+  const def = await createBadgeDefinition(user.context, {
+    title: unique("E2E delete badge"),
+    badgeType: "endorsement",
+  });
+  badgeDefinition = track(fixtures, user, { uri: def.uri, cid: def.cid });
+});
+
+afterEach(async () => {
+  for (const { account, uri } of cleanup.splice(0)) await deleteStored(account.client, uri);
+});
+
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  for (const { account, uri } of fixtures.splice(0)) await deleteStored(account.client, uri);
+});
+
+type DeleteTarget = { uri: string; cid?: string };
+
+describe("deleting records", () => {
+  const cases = [
+    {
+      name: "deleteActivity",
+      create: async (): Promise<Ref> => {
+        const res = await createActivity(user.context, {
+          title: unique("Activity to delete"),
+          shortDescription: "Short summary",
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteActivity(user.context, { activity: ref }),
+    },
+    {
+      name: "deleteProject",
+      create: async (): Promise<Ref> => {
+        const res = await createProject(user.context, {
+          title: unique("Project to delete"),
+          shortDescription: "Short summary",
+          activities: [{ activity: { uri: otherActivity.uri } }],
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteProject(user.context, { project: ref }),
+    },
+    {
+      name: "deleteCollection",
+      create: async (): Promise<Ref> => {
+        const res = await createCollection(user.context, {
+          title: unique("Collection to delete"),
+          type: "favorites",
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteCollection(user.context, { collection: ref }),
+    },
+    {
+      name: "deleteBadgeAward",
+      create: async (): Promise<Ref> => {
+        const res = await awardBadge(user.context, {
+          definition: { uri: badgeDefinition.uri },
+          subject: { did: other.did },
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteBadgeAward(user.context, { award: ref }),
+    },
+    {
+      name: "deleteAttachment",
+      create: async (): Promise<Ref> => {
+        const res = await createAttachment(user.context, {
+          title: unique("Attachment to delete"),
+          contentType: "update",
+          subjects: [{ uri: otherActivity.uri }],
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteAttachment(user.context, { attachment: ref }),
+    },
+  ];
+
+  it.each(cases)("$name deletes the record and is idempotent when repeated", async (entry) => {
+    const ref = track(cleanup, user, await entry.create());
+    await expectStored(user.client, ref);
+
+    await entry.del(ref);
+    await expectMissing(user.client, ref.uri);
+
+    // Repeating after it is already gone succeeds cleanly, with or without cid.
+    await expect(entry.del({ uri: ref.uri })).resolves.toBeUndefined();
+    await expect(entry.del({ uri: ref.uri, cid: ref.cid })).resolves.toBeUndefined();
+  });
+
+  it("deletes an existing record without cid (unguarded)", async () => {
+    const activity = track(
+      cleanup,
+      user,
+      await createActivity(user.context, {
+        title: unique("Activity unguarded delete"),
+        shortDescription: "Short summary",
+      }),
+    );
+
+    await deleteActivity(user.context, { activity: { uri: activity.uri } });
+
+    await expectMissing(user.client, activity.uri);
+  });
+
+  it("refuses a stale cid with InvalidSwap and leaves the record intact", async () => {
+    const activity = track(
+      cleanup,
+      user,
+      await createActivity(user.context, {
+        title: unique("Activity with stale cid"),
+        shortDescription: "Short summary",
+      }),
+    );
+
+    await expect(
+      deleteActivity(user.context, { activity: { uri: activity.uri, cid: otherActivity.cid } }),
+    ).rejects.toMatchObject({ name: "WriteRejectedError", code: "InvalidSwap" });
+
+    await expectStored(user.client, { uri: activity.uri, cid: activity.cid });
+  });
+
+  it("deleteProject refuses a non-project collection and leaves it intact", async () => {
+    const list = track(
+      cleanup,
+      user,
+      await createCollection(user.context, {
+        title: unique("List not project"),
+        type: "favorites",
+      }),
+    );
+
+    await expect(
+      deleteProject(user.context, { project: { uri: list.uri } }),
+    ).rejects.toBeInstanceOf(TypeError);
+
+    await expectStored(user.client, { uri: list.uri, cid: list.cid });
+  });
+
+  it("throws TypeError before sending anything for another account's record", async () => {
+    const sent: string[] = [];
+    const watched = await loginAs("user1", (path, init) => {
+      sent.push(path);
+      return init;
+    });
+
+    await expect(
+      deleteActivity(watched.context, { activity: { uri: otherActivity.uri } }),
+    ).rejects.toBeInstanceOf(TypeError);
+
+    expect(sent).toEqual([]);
+    await expectStored(other.client, otherActivity);
+  });
+});

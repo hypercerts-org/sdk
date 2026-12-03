@@ -4,6 +4,7 @@ import {
   type DidString,
   isDidString,
   isNsidString,
+  isPlainObject,
   isRecordKeyString,
   type LexMap,
   l,
@@ -99,6 +100,12 @@ export async function readRecord(
   if (body.uri !== requested) {
     throw new RecordResolutionError(
       `${operation}: cannot resolve ${uri}: the PDS returned a different record (${body.uri}).`,
+      { target: uri, reason: "invalid" },
+    );
+  }
+  if (!isPlainObject(response.body.value)) {
+    throw new RecordResolutionError(
+      `${operation}: cannot resolve ${uri}: the PDS returned the record without a valid value object.`,
       { target: uri, reason: "invalid" },
     );
   }

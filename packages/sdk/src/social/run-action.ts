@@ -1,22 +1,10 @@
-import {
-  type BuildContext,
-  describeWrittenRepo,
-  parseOwnRecordUri,
-  prepareChecked,
-  startCall,
-} from "../internal/build-context.js";
+import { prepareChecked, startCall } from "../internal/build-context.js";
 import type { StandaloneCreator } from "../internal/create-record.js";
+import { deleterOf } from "../internal/delete-record.js";
 import { compact } from "../internal/input.js";
 import { resolveRecordRef } from "../internal/resolve-record-ref.js";
-import { submitDelete, submitWrites } from "../internal/submit-writes.js";
-import {
-  type ActionOptions,
-  type SocialAction,
-  type UndoField,
-  type UndoFunction,
-  type UndoInput,
-  undoInputSchema,
-} from "./action.js";
+import { submitWrites } from "../internal/submit-writes.js";
+import type { ActionOptions, SocialAction, UndoField, UndoFunction, UndoInput } from "./action.js";
 
 /**
  * The function that creates one social record (a follow, an entity follow, a like or a repost) in
@@ -79,22 +67,7 @@ export function createAction<TCreate extends ActionOptions, TField extends UndoF
 export function undoAction<TCreate extends ActionOptions, TField extends UndoField>(
   action: SocialAction<TCreate, TField>,
 ): UndoFunction<UndoInput<TField>> {
-  const schema = undoInputSchema(action.undoField);
-  return async (context, input, options) => {
-    const { build, parsed } = startCall(context, action.names.undo, schema, input, options);
-    const { uri, cid } = parsed[action.undoField];
-    assertOwnRecord(build, uri, action.schema.$type);
-    await submitDelete(build, { uri, cid });
-  };
-}
-
-// The input's URI must name a record the SDK may delete here: of this action's collection, in the
-// signed-in account's repository.
-function assertOwnRecord(build: BuildContext, uri: string, collection: string) {
-  parseOwnRecordUri(build, uri, collection, {
-    collection: (actual) =>
-      `${build.operation}: ${uri} is a ${actual} record, not a ${collection} record. Pass the URI of the ${collection} record the account created (for example the \`uri\` its create function returned), not the URI of its subject. Nothing was sent.`,
-    repository: (did) =>
-      `${build.operation}: ${uri} is in the repository of ${did}, not of ${describeWrittenRepo(build)}. Only records in the repository written to can be deleted. Nothing was sent.`,
+  return deleterOf(action.names.undo, action.schema.$type, action.undoField, {
+    collectionHint: `Pass the URI of the ${action.schema.$type} record the account created (for example the \`uri\` its create function returned), not the URI of its subject.`,
   });
 }

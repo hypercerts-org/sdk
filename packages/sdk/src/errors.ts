@@ -92,10 +92,11 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * No usable answer came back (network failure, timeout, a server error or an unreadable response),
  * so it is not known whether the PDS applied the writes. `attempted` lists the URI and CID of every
  * record that may now exist or have changed; check them (for example with
- * `com.atproto.repo.getRecord`) before deciding what to do. The one exception is an undo function
- * (`unlike`, `unrepost`, `unfollowAccount`, `unfollowEntity`) called without `cid`: its
+ * `com.atproto.repo.getRecord`) before deciding what to do. The one exception is a delete function
+ * (`deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`, `deleteAttachment`,
+ * `unlike`, `unrepost`, `unfollowAccount`, `unfollowEntity`) called without `cid`: its
  * `attempted` is empty, because a reference needs a CID, and the message names the record's URI.
- * Calling an undo function again is safe.
+ * Calling a delete function again is safe.
  *
  * @remarks
  * The SDK does not retry, and by default calling again is not safe: every record gets a new key,
@@ -114,7 +115,8 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  *   each URI in `attempted`; a retry that races the first write can throw this error again.
  * - `createOrganization`: it reads its organization, which has a fixed key, before every attempt,
  *   so a retry either creates everything or is refused because the organization exists.
- * - `unlike`, `unrepost`, `unfollowAccount` and `unfollowEntity`: they only delete, see their TSDoc.
+ * - `deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`, `deleteAttachment`,
+ *   `unlike`, `unrepost`, `unfollowAccount` and `unfollowEntity`: they only delete, see their TSDoc.
  */
 export class WriteOutcomeUnknownError extends WriteError {
   override readonly name = "WriteOutcomeUnknownError";

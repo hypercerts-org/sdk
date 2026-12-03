@@ -2,7 +2,7 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
-Three operations that only create records: `createBadgeDefinition` (`app.certified.badge.definition`), `awardBadge` (`app.certified.badge.award`) and `respondToBadgeAward` (`app.certified.badge.response`). There is no operation that deletes, revokes or edits a definition, award or response.
+Four operations: `createBadgeDefinition` (`app.certified.badge.definition`), `awardBadge` (`app.certified.badge.award`), `deleteBadgeAward` (revokes an award), and `respondToBadgeAward` (`app.certified.badge.response`). There is no operation that edits records or deletes a definition or response.
 
 ## createBadgeDefinition
 
@@ -96,6 +96,21 @@ A new definition's `icon` is the only file uploaded, before the write, and is no
 `AwardBadgeInput`: `definition` (`BadgeDefinitionInput` or `{ uri }`), `subject` (`{ did }` or `{ uri }`), `note` (at most 500 characters), `url`, `validFrom`, `validUntil`, `createdAt`.
 
 `RespondToBadgeAwardInput`: `award` (`{ uri }`), `response` (`"accepted"` or `"rejected"`), `weight` (accepted only, at most 50 characters), `createdAt`.
+
+`DeleteBadgeAwardInput`: `award` (`{ uri, cid? }`).
+
+## `deleteBadgeAward`
+
+Deletes (revokes) an `app.certified.badge.award` record from the issuer repository written to (your own, or `{ repo }` through CGS):
+
+```ts
+import { deleteBadgeAward } from "@hypercerts-org/sdk/badge";
+
+await deleteBadgeAward(context, { award: { uri, cid } }); // `cid` optional: guards with swapRecord
+```
+
+- Deletes only the award record; the badge definition, subject, and recipient's responses are untouched.
+- Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
 ## Pitfalls
 
