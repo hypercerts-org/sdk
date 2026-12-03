@@ -7,7 +7,7 @@ import { describeError, isRecordNotFound } from "./describe.js";
 import { cidString } from "./input.js";
 import type { MediaEntry } from "./media.js";
 import { type PatchToResult, preparePatchWrites } from "./patch.js";
-import { type PreparedRecord, prepareUpdate } from "./prepare-record.js";
+import { type PreparedRecord, prepareRewrite } from "./prepare-record.js";
 import { validateStoredRecord } from "./record-update.js";
 import { resolutionFailure } from "./resolution.js";
 import { readRecord, type StoredRecord } from "./resolve-record-ref.js";
@@ -155,7 +155,7 @@ export async function submitSingletonWrite<S extends l.RecordSchema>(
 ): Promise<PreparedRecord> {
   let prepared: PreparedRecord;
   try {
-    prepared = await prepareUpdate(build.did, schema, record, SELF);
+    prepared = await prepareRewrite(build.did, schema, record, SELF);
   } catch (error) {
     throw new TypeError(
       `${build.operation}: the updated ${noun} is not a valid ${schema.$type} record: ${describeError(error)}. No record was written.`,

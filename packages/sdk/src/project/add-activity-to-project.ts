@@ -33,7 +33,7 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  *
  * @remarks
  * Works like {@link addActivityToCollection}, which also covers the `activity` forms, the
- * concurrency check and what is not deduplicated or re-signed. It also checks that the Collection's
+ * concurrency check, what is not deduplicated, and the removal of the Project's `signatures`. It also checks that the Collection's
  * type is `project`; a Collection of another type is refused with a `TypeError`.
  *
  * With `{ repo: orgDid }` the Project must be in the organization's repository. A new Activity is

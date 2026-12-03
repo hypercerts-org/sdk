@@ -13,7 +13,7 @@ import { describeError } from "./describe.js";
 import { strictObject } from "./input.js";
 import type { MediaEntry } from "./media.js";
 import { type PatchToResult, preparePatchWrites } from "./patch.js";
-import { type PreparedRecord, prepareUpdate } from "./prepare-record.js";
+import { type PreparedRecord, prepareRewrite } from "./prepare-record.js";
 import {
   assertRecordUriOfType,
   parseRecordUri,
@@ -157,7 +157,7 @@ export async function submitRecordUpdate<S extends l.RecordSchema>(
 ): Promise<PreparedRecord> {
   let updated: PreparedRecord;
   try {
-    updated = await prepareUpdate(build.did, schema, nextRecord, rkey);
+    updated = await prepareRewrite(build.did, schema, nextRecord, rkey);
   } catch (error) {
     throw new TypeError(
       `${build.operation}: the updated ${noun} is not a valid ${schema.$type} record: ${describeError(error)}. No record was written.`,

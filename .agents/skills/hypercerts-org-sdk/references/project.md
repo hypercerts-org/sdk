@@ -112,7 +112,7 @@ const updated = await updateProject(context, {
 
 - Verifies the stored Collection has `type: "project"`; refuses favorites or other Collection types with `TypeError` advising `updateCollection`. Passing `type` or `items` also throws `TypeError`.
 - When `activities` is given, it replaces **only** `org.hypercerts.claim.activity` items while preserving any non-Activity items (Features, nested Collections) untouched after them. Combined count must stay ≤ 1,000. Passing `activities: []` drops all Activity items (and omits `items` if no non-Activity items remain).
-- Omitted fields keep their existing values (including `type`, `createdAt`, `signatures`, Leaflet `description` and untouched `items`); `null` clears optional metadata fields (`shortDescription`, `shortDescriptionFacets`, `description`, `langs`, `avatar`, `banner`, `location`, `tags`).
+- Omitted fields keep their existing values (including `type`, `createdAt`, Leaflet `description` and untouched `items`); existing `signatures` are removed, because they do not cover the new content; `null` clears optional metadata fields (`shortDescription`, `shortDescriptionFacets`, `description`, `langs`, `avatar`, `banner`, `location`, `tags`).
 - Sends `putRecord` + `swapRecord` when no new records are created, or one atomic `applyWrites` + `swapCommit` when creating new Activities, location or tags (sequential CGS requests with `PartialWriteError` on `{ repo }`).
 
 ## addActivityToProject

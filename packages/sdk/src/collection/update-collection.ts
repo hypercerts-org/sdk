@@ -23,8 +23,11 @@ import {
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values; `null` removes an optional field.
- * `type`, `items`, `createdAt`, `signatures` and any extra fields on the stored record are always
- * preserved untouched. To change `items`, use {@link addCollectionItems},
+ * `type`, `items`, `createdAt` and any extra fields on the stored record are always preserved
+ * untouched.
+ * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
+ * for the new version, and the SDK does not sign records.
+ * To change `items`, use {@link addCollectionItems},
  * {@link removeCollectionItems} or {@link addActivityToCollection}.
  *
  * When `shortDescription` changes or is cleared and `shortDescriptionFacets` is omitted, any
@@ -66,7 +69,7 @@ export interface UpdateCollectionInput {
   location?: LocationInput | ExistingRecord | null | undefined;
   /**
    * Replacement vocabulary tags (at most 20, each a new tag or `{ uri }` of an existing one), or
-   * `null` to clear `tags`.
+   * `null` to clear `tags`. `[]` stores an empty list; only `null` removes the field.
    */
   tags?: readonly (VocabularyTagInput | ExistingRecord)[] | null | undefined;
 }
@@ -95,7 +98,7 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
 /**
  * Updates metadata on an existing `org.hypercerts.collection` record in the signed-in account's
  * repository (or an organization's with `{ repo: orgDid }`), preserving `type`, `items`,
- * `createdAt`, `signatures` and any untouched fields.
+ * `createdAt` and any untouched fields. Existing `signatures` are removed.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
  * @param input - The Collection target `{ uri, cid? }` and at least one field to update or clear

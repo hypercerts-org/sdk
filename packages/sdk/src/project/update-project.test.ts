@@ -71,7 +71,7 @@ describe("updateProject", () => {
     vi.unstubAllGlobals();
   });
 
-  it("updates metadata via putRecord + swapRecord while preserving type, items, Leaflet description, signatures and extra fields", async () => {
+  it("updates metadata via putRecord + swapRecord while preserving type, items, Leaflet description and extra fields, and drops signatures", async () => {
     const { context, requests, puts } = fakeRepo({
       records: { [projectUri]: baseProject },
     });
@@ -90,6 +90,8 @@ describe("updateProject", () => {
       lexParse(
         JSON.stringify({
           ...baseProject,
+          // The old signatures do not cover the new content, so they are dropped.
+          signatures: undefined,
           title: "Phobjikha Valley Restoration 2026",
           langs: ["en", "dz"],
         }),
@@ -178,6 +180,47 @@ describe("updateProject", () => {
     expect(items[0]?.itemWeight).toBe("10");
   });
 
+  it("removes an Activity's weight with weight: null", async () => {
+    const { context, puts } = fakeRepo({
+      records: { [projectUri]: baseProject },
+      existing: { [activityAUri]: CID },
+    });
+
+    await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityAUri }, weight: null }],
+    });
+
+    const items = puts[0]?.value.items as LexMap[];
+    expect(items[0]).toEqual({ itemIdentifier: { uri: activityAUri, cid: CID } });
+  });
+
+  it("puts the new Activities where the first Activity was, keeping other items in place", async () => {
+    const mixed: LexMap = {
+      ...baseProject,
+      items: [
+        { itemIdentifier: { uri: featureUri, cid: CID } },
+        { itemIdentifier: { uri: activityAUri, cid: CID } },
+        { itemIdentifier: { uri: nestedCollectionUri, cid: CID } },
+      ],
+    };
+    const { context, puts } = fakeRepo({
+      records: { [projectUri]: mixed },
+      existing: { [activityBUri]: CID },
+    });
+
+    await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityBUri } }],
+    });
+
+    expect(puts[0]?.value.items).toEqual([
+      { itemIdentifier: { uri: featureUri, cid: CID } },
+      { itemIdentifier: { uri: activityBUri, cid: CID } },
+      { itemIdentifier: { uri: nestedCollectionUri, cid: CID } },
+    ]);
+  });
+
   it("handles activities: [] by keeping non-Activity items or omitting items when none remain", async () => {
     const withOthers = fakeRepo({ records: { [projectUri]: baseProject } });
     await updateProject(withOthers.context, {
@@ -221,7 +264,7 @@ describe("updateProject", () => {
         avatar,
         activities: [{ activity: { uri: activityAUri } }, { activity: { uri: activityBUri } }],
       }),
-    ).rejects.toThrow(/1000/);
+    ).rejects.toThrow(/would list 999 non-Activity items and 2 Activities, 1001 in all/);
     expect(methods(requests)).not.toContain("com.atproto.repo.uploadBlob");
     expect(puts).toHaveLength(0);
   });

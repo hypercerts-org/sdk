@@ -61,6 +61,8 @@ describe("removeCollectionItems", () => {
       lexParse(
         JSON.stringify({
           ...populatedStored,
+          // The old signatures do not cover the new content, so they are dropped.
+          signatures: undefined,
           items: [
             { itemIdentifier: { uri: itemB, cid: CID }, itemWeight: "2", note: "kept" },
             { itemIdentifier: { uri: itemC, cid: CID } },
