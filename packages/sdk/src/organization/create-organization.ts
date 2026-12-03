@@ -384,8 +384,9 @@ async function readSingleton(
     const cause = error instanceof Error ? error.cause : undefined;
     if (isRecordNotFound(cause)) return undefined;
     const reason = error instanceof RecordResolutionError ? error.reason : "unavailable";
+    const detail = describeError(cause ?? error).replace(`${OPERATION}: `, "");
     throw new RecordResolutionError(
-      `${OPERATION}: cannot check whether ${uri} exists (${describeError(cause ?? error)}), so nothing was uploaded or written.`,
+      `${OPERATION}: cannot check whether ${uri} exists (${detail}), so nothing was uploaded or written.`,
       { target: uri, reason },
       { cause: error },
     );

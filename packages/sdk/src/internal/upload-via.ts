@@ -1,5 +1,6 @@
 import { isTypedBlobRef, type TypedBlobRef } from "@atproto/lex";
 import type { BlobData } from "../blob/upload-blob.js";
+import { ServiceAuthError } from "../errors.js";
 import { describeError, describeValue } from "./describe.js";
 import { isBlob } from "./input.js";
 
@@ -20,6 +21,7 @@ export async function uploadVia(
   try {
     blob = await send(asBody(data), encoding);
   } catch (error) {
+    if (error instanceof ServiceAuthError) throw error;
     throw new Error(`uploadBlob: the upload failed (${describeError(error)}).`, { cause: error });
   }
   // With default client options the response is schema-checked, so this only catches clients

@@ -194,29 +194,33 @@ describe("respondToBadgeAward", () => {
     expect([requests.length, reads.length]).toEqual([0, 0]);
   });
 
-  it.each<[string, Record<string, LexMap>, RegExp]>([
-    ["an award that does not exist", {}, /cannot resolve .*the record was not found/],
+  it.each<[string, Record<string, LexMap>, RegExp, "not_found" | "invalid"]>([
+    ["an award that does not exist", {}, /cannot resolve .*the record was not found/, "not_found"],
     [
       "an award that is not valid",
       { [awardUri]: { $type: AWARD, subject: forDid(DID) } },
       /is not a valid app.certified.badge.award record.*does not respond to it/,
+      "invalid",
     ],
     [
       "an award for something that is neither an account nor a record",
       { [awardUri]: storedAward({ $type: "example.app.thing", id: "1" }) },
       /neither an account \(app.certified.defs#did\) nor a record \(com.atproto.repo.strongRef\)/,
+      "invalid",
     ],
     [
       "an award for a record named by handle",
       { [awardUri]: storedAward(forRecord(`at://alice.test/${ACTIVITY}/3k2a4b5c6d7e8`)) },
       /does not name its repository by DID, so the SDK cannot tell who its recipient is/,
+      "invalid",
     ],
-  ])("does not write for %s", async (_, records, message) => {
+  ])("does not write for %s", async (_, records, message, expectedReason) => {
     stubIssuerPds(records);
     const { context, requests } = fakeRepo();
 
     const error = await respondToBadgeAward(context, respond()).catch((e) => e);
     expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: awardUri, reason: expectedReason });
     expect(error.message).toMatch(message);
 
     expect(requests).toHaveLength(0);

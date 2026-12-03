@@ -14,7 +14,7 @@ import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import type { SDKContext } from "../context.js";
 import { RecordResolutionError, type RecordResolutionReason } from "../errors.js";
 import { describeError, isRecordNotFound } from "./describe.js";
-import { resolvePds } from "./resolve-pds.js";
+import { invokeFetch, resolvePds } from "./resolve-pds.js";
 
 /** A pinned reference to one version of a record: its URI and the CID of that version. */
 export type StrongRef = strongRef.Main;
@@ -65,9 +65,9 @@ export async function resolveRecordRef(
  *   the calling operation's decision, and it imposes no same-owner restriction.
  *
  * Throws TypeError for a URI that is not `at://<did>/<collection>/<rkey>` (handle authorities are
- * rejected because a stored reference must not change when the handle does), and Error when the
- * owner's PDS cannot be resolved, the record does not exist, the read fails, or the PDS returns
- * no CID.
+ * rejected because a stored reference must not change when the handle does), and
+ * RecordResolutionError when the owner's PDS cannot be resolved, the record does not exist, the
+ * read fails, or the PDS returns an invalid or mismatched record.
  */
 export async function readRecord(
   context: SDKContext,
@@ -89,7 +89,9 @@ export async function readRecord(
       ? "not_found"
       : error instanceof RecordResolutionError
         ? error.reason
-        : "unavailable";
+        : error instanceof Error && error.name === "XrpcResponseValidationError"
+          ? "invalid"
+          : "unavailable";
     throw new RecordResolutionError(
       `${operation}: cannot resolve ${uri}: ${reason}.`,
       { target: uri, reason: code },
@@ -130,7 +132,11 @@ export async function clientForRepo(
   let pending = pdsClients?.get(did);
   if (pending === undefined) {
     pending = resolvePds(context, did).then(
-      (pds) => new Client(context.fetch ? { service: pds, fetch: context.fetch } : pds),
+      (pds) =>
+        new Client({
+          service: pds,
+          fetch: (input, init) => invokeFetch(context.fetch, input, init),
+        }),
     );
     pdsClients?.set(did, pending);
   }

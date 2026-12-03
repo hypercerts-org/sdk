@@ -8,7 +8,20 @@ import {
 } from "@atproto-labs/did-resolver";
 import type { DidDocumentResolver, SDKContext } from "../context.js";
 import { RecordResolutionError, type RecordResolutionReason } from "../errors.js";
-import { describeError } from "./describe.js";
+import { describeError, property } from "./describe.js";
+
+/**
+ * Invokes `customFetch` (bound to `globalThis`) or calls `globalThis.fetch(...)` as a method call
+ * so browser `Window.prototype.fetch` never throws `Illegal invocation` and test stubs replacing
+ * `globalThis.fetch` after context creation still take effect.
+ */
+export function invokeFetch(
+  customFetch: typeof globalThis.fetch | undefined,
+  input: Parameters<typeof globalThis.fetch>[0],
+  init?: Parameters<typeof globalThis.fetch>[1],
+): ReturnType<typeof globalThis.fetch> {
+  return customFetch ? customFetch.call(globalThis, input, init) : globalThis.fetch(input, init);
+}
 
 /**
  * The resolver a context uses when the application does not supply one: `did:plc` from
@@ -22,10 +35,24 @@ export function createDefaultDidResolver(
 ): DidDocumentResolver {
   return createDidResolver({
     didCache: new DidCacheMemory(),
-    // Looked up when the request is made, not now, so replacing the global `fetch` after the
-    // context exists (a test stub, for example) still takes effect when no custom `fetch` was given.
-    fetch: (input, init) => (customFetch ?? globalThis.fetch)(input, init),
+    fetch: (input, init) => invokeFetch(customFetch, input, init),
   });
+}
+
+const INVALID_DID_CODES: ReadonlySet<string> = new Set([
+  "did-document-id-mismatch",
+  "did-document-format-error",
+  "did-invalid",
+  "did-method-invalid",
+  "did-web-http-not-allowed",
+]);
+
+function classifyDidError(error: unknown): RecordResolutionReason {
+  const code = property(error, "code");
+  if (typeof code === "string" && INVALID_DID_CODES.has(code)) return "invalid";
+  const status = property(error, "status");
+  if (status === 404) return "not_found";
+  return "unavailable";
 }
 
 /**
@@ -34,8 +61,8 @@ export function createDefaultDidResolver(
  * Supports `did:plc` and `did:web`, the methods atproto allows, and asks
  * `context.didResolver` for the document, so repeated lookups are as cached as that resolver is.
  *
- * Throws Error when the DID method is not supported, the document cannot be fetched or is
- * invalid, or it lists no atproto PDS.
+ * Throws RecordResolutionError when the DID method is not supported, the document cannot be fetched
+ * or is invalid, or it lists no atproto PDS.
  */
 export async function resolvePds(context: SDKContext, did: DidString): Promise<URL> {
   if (!isAtprotoDid(did)) {
@@ -50,14 +77,9 @@ export async function resolvePds(context: SDKContext, did: DidString): Promise<U
     // returns it as is.
     resolved = await context.didResolver.resolve(did);
   } catch (error) {
-    const reason: RecordResolutionReason =
-      error instanceof DidError && error.status === 404 ? "not_found" : "unavailable";
     throw new RecordResolutionError(
       `cannot resolve the PDS of ${did}: ${describeDidError(error)}.`,
-      {
-        target: did,
-        reason,
-      },
+      { target: did, reason: classifyDidError(error) },
       { cause: error },
     );
   }
@@ -66,10 +88,7 @@ export async function resolvePds(context: SDKContext, did: DidString): Promise<U
   } catch (error) {
     throw new RecordResolutionError(
       `cannot resolve the PDS of ${did}: ${describeDidError(error)}.`,
-      {
-        target: did,
-        reason: "invalid",
-      },
+      { target: did, reason: "invalid" },
       { cause: error },
     );
   }

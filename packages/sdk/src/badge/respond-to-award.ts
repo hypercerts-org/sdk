@@ -121,9 +121,13 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * `response` is not `"accepted"` or `"rejected"`, if `weight` is given with a rejected response or
  * is not a positive decimal number of at most 50 characters, if `input` has an unknown field, or if
  * a value is not allowed by the lexicon. Nothing was written.
- * @throws {@link Error} If the client is not authenticated; the award cannot be read or is not a
- * valid `app.certified.badge.award`; its recipient cannot be determined; or the signed-in account is
- * not the recipient. Nothing was written.
+ * @throws {@link PermissionError} If the repository written to is not the award's recipient.
+ * Nothing was written.
+ * @throws {@link RecordResolutionError} If the award cannot be read, is not a valid
+ * `app.certified.badge.award`, or its recipient cannot be determined. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS, if the account's PDS
+ * refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
  * a retry can duplicate records under new keys.

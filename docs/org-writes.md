@@ -76,7 +76,7 @@ flowchart TB
 
 ## When a CGS write fails
 
-What the caller sees depends on the answer and on whether earlier records already landed. A failed service-auth token request also counts as a failed step:
+What the caller sees depends on the answer and on whether earlier records already landed. A failed service-auth token request throws `ServiceAuthError` (and also counts as a failed step in `PartialWriteError.failure` if earlier records already landed):
 
 ```mermaid
 flowchart TB
