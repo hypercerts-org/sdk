@@ -155,6 +155,28 @@ describe("updateProfile", () => {
     });
   });
 
+  it("says the blobs were already uploaded when the read after uploading fails", async () => {
+    let uploaded = false;
+    const { context, puts } = fakeRepo({
+      records: { [profileUri]: baseProfile },
+      onRequest: (method) => {
+        if (method === "com.atproto.repo.uploadBlob") uploaded = true;
+        else if (method === "com.atproto.repo.getRecord" && uploaded) {
+          throw new TypeError("fetch failed");
+        }
+      },
+    });
+
+    const error = await updateProfile(context, {
+      avatar: new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect((error as Error).message).toMatch(/nothing was written \(the blobs it uploaded/);
+    expect((error as Error).message).not.toMatch(/uploaded or written/);
+    expect(puts).toHaveLength(0);
+  });
+
   it("enforces expectedCid (stale, null when exists, cid when absent) before uploading blobs", async () => {
     const avatarBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
 
@@ -318,7 +340,7 @@ describe("updateProfile", () => {
     );
     expect(unknownErr).toBeInstanceOf(WriteOutcomeUnknownError);
     expect((unknownErr as Error).message).not.toMatch(/calling .* again is safe/i);
-    expect((unknownErr as Error).message).toMatch(/could overwrite/);
+    expect((unknownErr as Error).message).toMatch(/apply the change to it a second time/);
 
     // 2. CGS concurrent creation race (caught via 502 read-back) -> WriteRejectedError(code: "InvalidSwap")
     const orgProfileUri = `at://${ORG}/${PROFILE}/self`;

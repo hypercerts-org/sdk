@@ -27,10 +27,13 @@ export const singletonUri = (build: BuildContext, collection: NsidString) =>
  * Reads `at://<written repo did>/<collection>/self`, returning `undefined` only when the PDS
  * confirms no record exists (`RecordNotFound`). Any other read failure throws
  * {@link RecordResolutionError} so an unreachable PDS is never mistaken for an absent record.
+ * `afterUploads` says the operation's blobs are already uploaded, so the error does not claim
+ * otherwise.
  */
 export async function readOptionalSingleton(
   build: BuildContext,
   collection: NsidString,
+  afterUploads = false,
 ): Promise<StoredRecord | undefined> {
   const uri = singletonUri(build, collection);
   try {
@@ -41,7 +44,7 @@ export async function readOptionalSingleton(
     if (isRecordNotFound(cause)) return undefined;
     const detail = describeError(cause ?? error).replace(`${build.operation}: `, "");
     throw resolutionFailure(
-      `${build.operation}: cannot check whether ${uri} exists (${detail}), so nothing was uploaded or written.`,
+      `${build.operation}: cannot check whether ${uri} exists (${detail}), so nothing was ${afterUploads ? "written (the blobs it uploaded are not referenced by any record)" : "uploaded or written"}.`,
       error,
       uri,
     );
@@ -58,13 +61,14 @@ export async function readAndCheckSingleton<S extends l.RecordSchema>(
   schema: S,
   noun: string,
   expectedCid: CidString | null | undefined,
+  afterUploads = false,
 ): Promise<{
   readonly uri: string;
   readonly stored: StoredRecord | undefined;
   readonly current: l.InferOutput<S> | undefined;
 }> {
   const uri = singletonUri(build, schema.$type);
-  const stored = await readOptionalSingleton(build, schema.$type);
+  const stored = await readOptionalSingleton(build, schema.$type, afterUploads);
   let current: l.InferOutput<S> | undefined;
   if (stored !== undefined) {
     const validated = schema.safeValidate(stored.value);
@@ -257,7 +261,8 @@ export async function runSingletonPatch<
     build,
     slots: planned.slots,
     media: planned.media,
-    read: () => readAndCheckSingleton(build, spec.schema, spec.noun, parsed.expectedCid),
+    read: ({ afterUploads }) =>
+      readAndCheckSingleton(build, spec.schema, spec.noun, parsed.expectedCid, afterUploads),
     validatePreview: (initial) =>
       assertValidPatchPreview(
         build,
