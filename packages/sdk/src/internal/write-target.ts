@@ -552,7 +552,7 @@ function retryAdvice(
     return `Read ${request.updated.length === 1 ? "the updated record" : "the updated records"} (for example with com.atproto.repo.getRecord) to see whether the change was applied before trying again. The SDK does not retry, because calling ${operation} again would apply the change a second time if the first attempt succeeded.`;
   }
   if (request.fixedKey && request.updated.length === 0) {
-    return `Check whether it exists (for example with com.atproto.repo.getRecord) before trying again. The SDK does not retry, because calling ${operation} again could overwrite the record if the first attempt succeeded.`;
+    return `Check whether it exists (for example with com.atproto.repo.getRecord) before trying again. The SDK does not retry: if the first attempt created it, calling ${operation} again would read that record and apply the change to it a second time.`;
   }
   const check =
     request.updated.length === 0

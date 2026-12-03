@@ -108,7 +108,8 @@ export async function preparePatchWrites<
   readonly build: BuildContext;
   readonly slots: readonly Slot[];
   readonly media: TMedia;
-  readonly read: () => Promise<TState>;
+  /** Reads the target record; `afterUploads` is true when this patch's blobs are already uploaded. */
+  readonly read: (stage: { readonly afterUploads: boolean }) => Promise<TState>;
   readonly validatePreview: (state: TState) => void;
 }): Promise<{
   readonly state: TState;
@@ -119,7 +120,7 @@ export async function preparePatchWrites<
 }> {
   const { build, slots, media: mediaEntries, read, validatePreview } = options;
   const uploadsBlobs = assertPatchedMediaLimits(build, mediaEntries);
-  let state = await read();
+  let state = await read({ afterUploads: false });
 
   const hasNetworkWork = slots.length > 0 || uploadsBlobs;
   if (hasNetworkWork) validatePreview(state);
@@ -134,7 +135,7 @@ export async function preparePatchWrites<
   const refOf: ReferenceOf = prepared?.refOf ?? missingRef;
   const head = created.size === 0 ? undefined : await build.target.readHead();
 
-  if (hasNetworkWork) state = await read();
+  if (hasNetworkWork) state = await read({ afterUploads: uploadsBlobs });
 
   return { state, media, created, refOf, head };
 }

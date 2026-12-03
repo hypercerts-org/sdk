@@ -399,7 +399,7 @@ describe("updateOrganization", () => {
     );
     expect(unknownErr).toBeInstanceOf(WriteOutcomeUnknownError);
     expect((unknownErr as Error).message).not.toMatch(/calling .* again is safe/i);
-    expect((unknownErr as Error).message).toMatch(/could overwrite/);
+    expect((unknownErr as Error).message).toMatch(/apply the change to it a second time/);
 
     // 2. CGS first-time create with new location where organization/self loses race -> PartialWriteError(failure: RecordAlreadyExistsError)
     const orgSelfUri = `at://${ORG}/${ORGANIZATION}/self`;
