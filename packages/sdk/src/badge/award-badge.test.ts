@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
 import { cidOf, png } from "../test-utils/records.js";
-import { type AwardBadgeInput, awardBadge, WriteOutcomeUnknownError } from "./index.js";
+import {
+  type AwardBadgeInput,
+  awardBadge,
+  PermissionError,
+  WriteOutcomeUnknownError,
+} from "./index.js";
 
 const DEFINITION = "app.certified.badge.definition";
 const AWARD = "app.certified.badge.award";
@@ -202,6 +207,7 @@ describe("awardBadge issuers", () => {
 
     const error = await awardBadge(context, award()).catch((e) => e);
 
+    expect(error).toBeInstanceOf(PermissionError);
     expect(error.message).toMatch(message);
     expect(error.message).toMatch(
       /the award would be written to the signed-in account \(did:plc:testowner123\).*No record was written/,
@@ -226,6 +232,7 @@ describe("awardBadge issuers", () => {
         award({ definition: { ...newDefinition, ...extra, icon: png() } }),
       ).catch((e) => e);
 
+      expect(error).toBeInstanceOf(PermissionError);
       expect(error.message).toMatch(/the new badge definition/);
       expect(error.message).toMatch(message);
       expect(requests).toHaveLength(0);

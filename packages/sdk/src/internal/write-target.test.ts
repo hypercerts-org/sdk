@@ -1,6 +1,7 @@
 import type { RecordKeyString } from "@atproto/lex";
 import * as rights from "@hypercerts-org/lexicon/org/hypercerts/claim/rights";
 import { describe, expect, it } from "vitest";
+import { RecordResolutionError } from "../errors.js";
 import { DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo } from "../test-utils/fake-repo.js";
 import { prepareRecord } from "./prepare-record.js";
@@ -53,6 +54,8 @@ describe("pdsTarget", () => {
       .readHead()
       .catch((e) => e);
 
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: DID, reason: "unavailable" });
     expect(error.message).toMatch(/^op: cannot read the latest commit of did:plc:testowner123/);
     expect(error.message).toContain("Nothing was written.");
     expect(error.cause).toBeDefined();

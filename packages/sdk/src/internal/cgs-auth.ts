@@ -3,6 +3,7 @@
 // token and a session context never sends a key.
 import { type Client, type DidString, l, type NsidString } from "@atproto/lex";
 import type { ResolvedCgsConfig, SDKContext } from "../context.js";
+import { ServiceAuthError } from "../errors.js";
 import { describeError } from "./describe.js";
 
 /**
@@ -62,8 +63,9 @@ export function serviceAuth(
         });
         return { headers: { authorization: `Bearer ${body.token}` } };
       } catch (error) {
-        throw new Error(
+        throw new ServiceAuthError(
           `${operation}: cannot get a service-auth token for ${lxm} from the account's PDS (${describeError(error)}), so nothing was sent to the Certified Group Service. With OAuth, the session needs the scope ${scopeFor(cgs.did, lxm)} (one such scope per CGS method: createRecord, putRecord, deleteRecord and uploadBlob).`,
+          lxm,
           { cause: error },
         );
       }

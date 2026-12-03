@@ -2,6 +2,7 @@ import { type DidString, l } from "@atproto/lex";
 import * as definition from "@hypercerts-org/lexicon/app/certified/badge/definition";
 import * as certifiedDefs from "@hypercerts-org/lexicon/app/certified/defs";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
+import { PermissionError, RecordResolutionError } from "../errors.js";
 import { type BuildContext, describeWrittenRepo, parseInput } from "../internal/build-context.js";
 import { describeError, describeValue } from "../internal/describe.js";
 import { strictObject } from "../internal/input.js";
@@ -43,7 +44,7 @@ function assertIssuerAllowed(
     allowedIssuers.length === 0
       ? "lists no allowed issuers, so no one can award it"
       : `lets only ${allowedIssuers.join(", ")} award it`;
-  throw new Error(
+  throw new PermissionError(
     `${build.operation}: ${which} ${reason}, but the award would be written to ${describeWrittenRepo(build)}. No record was written. Award a badge whose definition allows that repository, or leave allowedIssuers out of the definition to let anyone award it.`,
   );
 }
@@ -67,8 +68,9 @@ export async function resolveDefinition(
   const stored = await readRecord(build.context, plan.uri, build.operation);
   const checked = definition.main.safeValidate(stored.value);
   if (!checked.success) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${build.operation}: the badge definition ${plan.uri} is not a valid ${definition.main.$type} record (${describeError(checked.reason)}), so it cannot be awarded. No record was written.`,
+      { target: plan.uri, reason: "invalid" },
       { cause: checked.reason },
     );
   }

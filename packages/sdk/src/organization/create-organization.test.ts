@@ -9,6 +9,7 @@ import {
   type LocationInput,
   OrganizationAlreadyExistsError,
   RecordAlreadyExistsError,
+  RecordResolutionError,
   WriteOutcomeUnknownError,
   WriteRejectedError,
 } from "./index.js";
@@ -302,10 +303,10 @@ describe("createOrganization when a read fails", () => {
     ["the organization", ORGANIZATION],
   ])("never takes a failed read of %s as absence", async (_, collection) => {
     const failures = [
-      json(500, { error: "InternalServerError", message: "down" }),
-      json(403, { error: "Forbidden", message: "not allowed" }),
-    ];
-    for (const failure of failures) {
+      [json(500, { error: "InternalServerError", message: "down" }), "unavailable"],
+      [json(403, { error: "Forbidden", message: "not allowed" }), "invalid"],
+    ] as const;
+    for (const [failure, reason] of failures) {
       const { context, requests } = pdsFailingToRead(collection, () => failure.clone());
 
       const error = await createOrganization(context, {
@@ -313,8 +314,8 @@ describe("createOrganization when a read fails", () => {
         profileIfMissing: { displayName: "Acme", avatar: png() },
       }).catch((e) => e);
 
-      expect(error).not.toBeInstanceOf(TypeError);
-      expect(error).not.toBeInstanceOf(WriteRejectedError);
+      expect(error).toBeInstanceOf(RecordResolutionError);
+      expect(error).toMatchObject({ target: `at://${DID}/${collection}/self`, reason });
       expect(error.message).toMatch(
         new RegExp(`cannot check whether at://${DID}/${collection}/self exists`),
       );

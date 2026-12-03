@@ -113,8 +113,11 @@ const acknowledgementKind: RecordKind<AcknowledgementInput> = recordKind(
  * `acknowledged` that is not a boolean, a `context` that is neither a string nor `{ uri }` (or
  * combines `uri` with other fields), or any value the lexicon does not allow, for example a
  * `context` string that is not a URI. The message names the field. Nothing was written.
- * @throws {@link Error} If the client is not authenticated, or the `subject` or `context` record
- * cannot be read. Nothing was written.
+ * @throws {@link RecordResolutionError} If the `subject` or `context` record cannot be read.
+ * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
  * a retry can duplicate records under new keys.

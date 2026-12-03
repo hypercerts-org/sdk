@@ -4,6 +4,7 @@ import * as response from "@hypercerts-org/lexicon/app/certified/badge/response"
 import * as certifiedDefs from "@hypercerts-org/lexicon/app/certified/defs";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import type { SDKContext } from "../context.js";
+import { PermissionError, RecordResolutionError } from "../errors.js";
 import { describeWrittenRepo, prepareChecked, startCall } from "../internal/build-context.js";
 import { describeError } from "../internal/describe.js";
 import { compact, optionalText, strictObject, weightString } from "../internal/input.js";
@@ -74,15 +75,17 @@ function assertAwardUri(uri: string): void {
 function recipientOf({ subject }: award.Main, uri: string): DidString {
   if (certifiedDefs.did.isTypeOf(subject)) return subject.did as DidString;
   if (!strongRef.main.isTypeOf(subject)) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${OPERATION}: the award ${uri} is for something that is neither an account (${certifiedDefs.did.$type}) nor a record (${strongRef.main.$type}), so the SDK cannot tell who its recipient is. No record was written.`,
+      { target: uri, reason: "invalid" },
     );
   }
   try {
     return parseRecordUri(subject.uri, OPERATION).did;
   } catch (error) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${OPERATION}: the award ${uri} is for ${subject.uri}, which does not name its repository by DID, so the SDK cannot tell who its recipient is. No record was written.`,
+      { target: uri, reason: "invalid" },
       { cause: error },
     );
   }
@@ -118,9 +121,13 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * `response` is not `"accepted"` or `"rejected"`, if `weight` is given with a rejected response or
  * is not a positive decimal number of at most 50 characters, if `input` has an unknown field, or if
  * a value is not allowed by the lexicon. Nothing was written.
- * @throws {@link Error} If the client is not authenticated; the award cannot be read or is not a
- * valid `app.certified.badge.award`; its recipient cannot be determined; or the signed-in account is
- * not the recipient. Nothing was written.
+ * @throws {@link PermissionError} If the repository written to is not the award's recipient.
+ * Nothing was written.
+ * @throws {@link RecordResolutionError} If the award cannot be read, is not a valid
+ * `app.certified.badge.award`, or its recipient cannot be determined. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS, if the account's PDS
+ * refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
  * a retry can duplicate records under new keys.
@@ -161,14 +168,15 @@ export async function respondToBadgeAward(
   const stored = await readRecord(context, parsed.award.uri, OPERATION);
   const checked = award.main.safeValidate(stored.value);
   if (!checked.success) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${OPERATION}: ${parsed.award.uri} is not a valid ${award.main.$type} record (${describeError(checked.reason)}), so the SDK does not respond to it. No record was written.`,
+      { target: parsed.award.uri, reason: "invalid" },
       { cause: checked.reason },
     );
   }
   const recipient = recipientOf(checked.value, parsed.award.uri);
   if (recipient !== build.did) {
-    throw new Error(
+    throw new PermissionError(
       `${OPERATION}: only the recipient can respond to a badge award, but ${parsed.award.uri} is for ${recipient} and the response would be written to ${describeWrittenRepo(build)}. No record was written. For an award to a record, the recipient is the account whose repository holds that record.`,
     );
   }

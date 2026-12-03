@@ -4,6 +4,9 @@ export type { ActivityInput, CreateActivityResult } from "../activity/create-act
 export {
   PartialWriteError,
   RecordAlreadyExistsError,
+  RecordResolutionError,
+  type RecordResolutionReason,
+  ServiceAuthError,
   WriteError,
   WriteOutcomeUnknownError,
   WriteRejectedError,

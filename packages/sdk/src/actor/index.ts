@@ -3,6 +3,9 @@
 export {
   PartialWriteError,
   RecordAlreadyExistsError,
+  RecordResolutionError,
+  type RecordResolutionReason,
+  ServiceAuthError,
   WriteError,
   WriteOutcomeUnknownError,
   WriteRejectedError,

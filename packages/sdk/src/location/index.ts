@@ -2,6 +2,7 @@
 
 export {
   PartialWriteError,
+  ServiceAuthError,
   WriteError,
   WriteOutcomeUnknownError,
   WriteRejectedError,

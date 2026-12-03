@@ -11,4 +11,16 @@ export type {
   SDKContext,
 } from "./context.js";
 export { createSDKContext } from "./context.js";
+export type { RecordResolutionReason } from "./errors.js";
+export {
+  PartialWriteError,
+  PermissionError,
+  RecordAlreadyExistsError,
+  RecordResolutionError,
+  ServiceAuthError,
+  WriteError,
+  WriteOutcomeUnknownError,
+  WriteRejectedError,
+  WriteResultMismatchError,
+} from "./errors.js";
 export type { WriteOptions } from "./write-options.js";

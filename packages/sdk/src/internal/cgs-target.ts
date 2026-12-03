@@ -28,6 +28,7 @@ import type { ResolvedCgsConfig, SDKContext } from "../context.js";
 import {
   PartialWriteError,
   RecordAlreadyExistsError,
+  ServiceAuthError,
   WriteOutcomeUnknownError,
   WriteRejectedError,
   WriteResultMismatchError,
@@ -35,6 +36,8 @@ import {
 import { type CgsRequestAuth, cgsRequestAuth, type RequestPurpose } from "./cgs-auth.js";
 import { describeError, property } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
+import { resolutionFailure } from "./resolution.js";
+import { invokeFetch } from "./resolve-pds.js";
 import {
   clientForRepo,
   type PdsClients,
@@ -154,8 +157,8 @@ interface Step {
  *   already gone gets HTTP 403 (CGS then checks admin rights), so on a 403 the record is read back
  *   and its absence counts as success.
  * - Never retries. Failure classification is shared with `pdsTarget`.
- * - A failure to get the credential (the service-auth token) throws a plain Error before anything is
- *   sent for that request.
+ * - A failure to get the credential (the service-auth token) throws ServiceAuthError before
+ *   anything is sent for that request.
  * - Under an API key, a 401 or 403 is reported as WriteRejectedError with a message that names the key
  *   by `cgsk_<ref>` only, never its secret.
  */
@@ -173,7 +176,16 @@ export function cgsTarget(
   const target: WriteTarget = {
     did: repo,
     atomic: false,
-    readHead: async () => readHead(await orgPds(), repo, operation),
+    readHead: async () => {
+      let client: Client;
+      try {
+        client = await orgPds();
+      } catch (error) {
+        // The organization's PDS could not be found; readHead's own failures name the operation.
+        throw resolutionFailure(`${operation}: ${describeError(error)}`, error, repo);
+      }
+      return readHead(client, repo, operation);
+    },
     recordExists: async (collection, rkey) => recordExists(await orgPds(), repo, collection, rkey),
     uploadBlob: async (body: BlobData, mimeType) => {
       let mime = "";
@@ -188,6 +200,7 @@ export function cgsTarget(
           CGS_SERVICE,
         );
       } catch (error) {
+        if (error instanceof ServiceAuthError) throw error;
         throw error instanceof Error ? explainRefusal(error, { mime }) : error;
       }
     },
@@ -207,11 +220,10 @@ export function cgsTarget(
     options: CallOptions,
   ): Promise<CallBody> {
     const client = new Client({
-      // Looked up when the request is made, so a replaced global `fetch` takes effect.
       fetchHandler: (path, init) => {
         const headers = new Headers(init.headers);
         for (const [name, value] of Object.entries(credentials)) headers.set(name, value);
-        return globalThis.fetch(`${cgs.url}${path}`, { ...init, headers });
+        return invokeFetch(context.fetch, `${cgs.url}${path}`, { ...init, headers });
       },
     });
     // `repo` is also on the querystring of every request: an API-key request finds its group there.
@@ -321,10 +333,8 @@ export function cgsTarget(
     try {
       found = await target.recordExists(collection, rkey);
     } catch (error) {
-      return new Error(
-        `${operation}: cannot check whether ${ref.uri} already exists (${describeError(error)}), so nothing was sent for it to ${CGS_SERVICE}.`,
-        { cause: error },
-      );
+      const message = `${operation}: cannot check whether ${ref.uri} already exists (${describeError(error)}), so nothing was sent for it to ${CGS_SERVICE}.`;
+      return resolutionFailure(message, error, ref.uri);
     }
     if (found === undefined) return undefined;
     return toAlreadyExists(operation, ref.uri, {
