@@ -1,0 +1,349 @@
+import type { CidString, l, NsidString, RecordKeyString } from "@atproto/lex";
+import type { SDKContext } from "../context.js";
+import { RecordResolutionError, WriteRejectedError } from "../errors.js";
+import type { WriteOptions } from "../write-options.js";
+import {
+  type BuildContext,
+  createBuildContext,
+  describeWrittenRepo,
+  parseInput,
+} from "./build-context.js";
+import { recordTarget } from "./delete-record.js";
+import { describeError } from "./describe.js";
+import { strictObject } from "./input.js";
+import type { MediaEntry } from "./media.js";
+import { type PatchToResult, preparePatchWrites } from "./patch.js";
+import { type PreparedRecord, prepareRewrite } from "./prepare-record.js";
+import {
+  assertRecordUriOfType,
+  parseRecordUri,
+  readRecord,
+  type StoredRecord,
+} from "./resolve-record-ref.js";
+import { assertHasPatchField, assertValidPatchPreview } from "./singleton.js";
+import type { ReferenceOf, Slot } from "./slots.js";
+import { submitWrites } from "./submit-writes.js";
+
+/**
+ * The record an update operation modifies: `{ uri, cid? }`.
+ *
+ * @remarks
+ * Pass `{ uri: created.uri, cid: created.cid }` rather than a full create result object, which
+ * carries extra fields the strict input check rejects. When `cid` is given, the SDK verifies the
+ * stored record still has that CID before uploading blobs or writing, failing with
+ * {@link WriteRejectedError} (`code: "InvalidSwap"`) if it changed.
+ */
+export interface RecordTarget {
+  /**
+   * The URI of the record to update (`at://<did>/<collection>/<rkey>`), in the repository written
+   * to (the signed-in account's own repository, or `{ repo }` for an organization).
+   */
+  uri: string;
+  /**
+   * The CID the record must still have for the change to apply. When given, a mismatch fails with
+   * {@link WriteRejectedError} (`code: "InvalidSwap"`) and nothing is written. Absent: the SDK
+   * reads the current version and guards the write against concurrent changes since that read.
+   */
+  cid?: string | undefined;
+}
+
+/** Validated target after schema parsing: `cid`, when present, is a CID. */
+export interface ParsedRecordTarget {
+  readonly uri: string;
+  readonly cid?: CidString | undefined;
+}
+
+/**
+ * Checks before any request that `uri` names a record of `collection` in the repository `build`
+ * writes to, and returns its record key.
+ */
+export function parseOwnTargetUri(
+  build: BuildContext,
+  field: string,
+  collection: NsidString,
+  noun: string,
+  uri: string,
+): RecordKeyString {
+  const parsed = parseRecordUri(uri, build.operation);
+  assertRecordUriOfType(
+    build.operation,
+    `${field}.uri`,
+    uri,
+    [collection],
+    `it must be of type ${collection}`,
+  );
+  if (parsed.did !== build.did) {
+    throw new TypeError(
+      `${build.operation}: ${field}.uri is in the repository of ${parsed.did}, but this operation writes to ${describeWrittenRepo(build)} and changes only that repository's own ${noun}s: ${uri}.`,
+    );
+  }
+  return parsed.rkey;
+}
+
+/**
+ * Validates a stored record against `schema` and runs an optional operation-specific check (for
+ * example verifying a Project's `type === "project"`). Throws {@link RecordResolutionError}
+ * (`reason: "invalid"`) when malformed.
+ */
+export function validateStoredRecord<S extends l.RecordSchema>(
+  build: BuildContext,
+  schema: S,
+  noun: string,
+  stored: StoredRecord,
+  check?: (current: l.InferOutput<S>, uri: string) => void,
+): l.InferOutput<S> {
+  const { uri } = stored.ref;
+  const current = schema.safeValidate(stored.value);
+  if (!current.success) {
+    throw new RecordResolutionError(
+      `${build.operation}: the ${noun} ${uri} is not a valid ${schema.$type} record (${describeError(current.reason)}), so the SDK does not change it. No record was written.`,
+      { target: uri, reason: "invalid" },
+      { cause: current.reason },
+    );
+  }
+  const value = current.value as l.InferOutput<S>;
+  check?.(value, uri);
+  return value;
+}
+
+/**
+ * Fails before any upload or write when the caller passed an expected `cid` that does not match
+ * the stored record's CID. Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`,
+ * `attempted: []`).
+ */
+export function assertExpectedRecordCid(
+  build: BuildContext,
+  noun: string,
+  stored: StoredRecord,
+  expectedCid: CidString | undefined,
+  afterUploads = false,
+): void {
+  if (expectedCid === undefined || stored.ref.cid === expectedCid) return;
+  const suffix = afterUploads
+    ? "so nothing was written (any uploaded blobs are unreferenced)."
+    : "so nothing was written.";
+  throw new WriteRejectedError(
+    `${build.operation}: the ${noun} ${stored.ref.uri} no longer has the version (CID ${expectedCid}) that was given (current CID is ${stored.ref.cid}), ${suffix} The SDK neither retries nor merges. Read the ${noun} afresh and call again.`,
+    [],
+    { status: 400, code: "InvalidSwap" },
+  );
+}
+
+/** Reads an existing own record, validates it against `schema` + `check`, and enforces `target.cid`. */
+export async function readOwnRecord<S extends l.RecordSchema>(
+  build: BuildContext,
+  schema: S,
+  noun: string,
+  target: ParsedRecordTarget,
+  check?: (current: l.InferOutput<S>, uri: string) => void,
+  afterUploads = false,
+): Promise<{ readonly stored: StoredRecord; readonly current: l.InferOutput<S> }> {
+  const stored = await readRecord(build.context, target.uri, build.operation);
+  const current = validateStoredRecord(build, schema, noun, stored, check);
+  assertExpectedRecordCid(build, noun, stored, target.cid, afterUploads);
+  return { stored, current };
+}
+
+/** Validates and prepares an updated record under its existing `rkey`, then submits it. */
+export async function submitRecordUpdate<S extends l.RecordSchema>(
+  build: BuildContext,
+  schema: S,
+  noun: string,
+  nextRecord: Omit<l.InferInput<S>, "$type">,
+  rkey: RecordKeyString,
+  swapRecord: CidString,
+  creates: readonly PreparedRecord[] = [],
+  swapCommit?: CidString | undefined,
+): Promise<PreparedRecord> {
+  let updated: PreparedRecord;
+  try {
+    updated = await prepareRewrite(build.did, schema, nextRecord, rkey);
+  } catch (error) {
+    throw new TypeError(
+      `${build.operation}: the updated ${noun} is not a valid ${schema.$type} record: ${describeError(error)}. No record was written.`,
+      { cause: error },
+    );
+  }
+  await submitWrites(build, creates, {
+    updates: [{ record: updated, swapRecord, noun }],
+    swapCommit,
+  });
+  return updated;
+}
+
+/**
+ * Resolves `shortDescription` and `shortDescriptionFacets` for a partial record patch:
+ * - Drops stale facets automatically when `shortDescription` changes or is cleared (`null`) and
+ *   no replacement facets are given.
+ * - Preserves existing facets when `shortDescription` is omitted or unchanged.
+ * - Throws `TypeError` when non-empty facets are given but the record would have no `shortDescription`.
+ */
+export function resolveShortDescription<TFacets extends readonly unknown[]>(
+  operation: string,
+  noun: string,
+  current: {
+    readonly shortDescription?: string | undefined;
+    readonly shortDescriptionFacets?: TFacets | undefined;
+  },
+  parsed: {
+    readonly shortDescription?: string | null | undefined;
+    readonly shortDescriptionFacets?: readonly unknown[] | null | undefined;
+  },
+): {
+  readonly shortDescription: string | undefined;
+  readonly shortDescriptionFacets: TFacets | undefined;
+} {
+  const shortDescription =
+    parsed.shortDescription === undefined
+      ? current.shortDescription
+      : (parsed.shortDescription ?? undefined);
+  const shortDescriptionFacets =
+    parsed.shortDescriptionFacets !== undefined
+      ? ((parsed.shortDescriptionFacets ?? undefined) as TFacets | undefined)
+      : parsed.shortDescription === null || shortDescription !== current.shortDescription
+        ? undefined
+        : current.shortDescriptionFacets;
+  if (shortDescriptionFacets?.length && shortDescription === undefined) {
+    throw new TypeError(
+      `${operation}: input.shortDescriptionFacets is given, but the ${noun} would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.`,
+    );
+  }
+  return { shortDescription, shortDescriptionFacets };
+}
+
+/** Static specification of a targeted record-update operation. */
+export interface RecordPatchSpec<
+  TSchema extends l.RecordSchema,
+  TField extends string,
+  TParsed extends Record<TField, ParsedRecordTarget>,
+> {
+  readonly operation: string;
+  readonly schema: TSchema;
+  readonly noun: string;
+  readonly targetField: TField;
+  readonly inputSchema: l.Schema<TParsed>;
+  readonly patchFields: readonly (keyof TParsed & string)[];
+  readonly checkStored?: ((current: l.InferOutput<TSchema>, uri: string) => void) | undefined;
+  readonly beforeParse?: ((build: BuildContext, input: unknown) => void) | undefined;
+}
+
+/** Builds a {@link RecordPatchSpec} from its target field and patchable field validators. */
+export function createRecordPatchSpec<
+  TSchema extends l.RecordSchema,
+  const TField extends string,
+  const TFields extends Record<string, l.Validator>,
+>(config: {
+  readonly operation: string;
+  readonly schema: TSchema;
+  readonly noun: string;
+  readonly targetField: TField;
+  readonly fields: TFields;
+  readonly checkStored?: ((current: l.InferOutput<TSchema>, uri: string) => void) | undefined;
+  readonly beforeParse?: ((build: BuildContext, input: unknown) => void) | undefined;
+}): RecordPatchSpec<
+  TSchema,
+  TField,
+  Record<TField, ParsedRecordTarget> & { [K in keyof TFields]: l.InferOutput<TFields[K]> }
+> {
+  type Parsed = Record<TField, ParsedRecordTarget> & {
+    [K in keyof TFields]: l.InferOutput<TFields[K]>;
+  };
+  const shape = { [config.targetField]: recordTarget, ...config.fields };
+  return {
+    operation: config.operation,
+    schema: config.schema,
+    noun: config.noun,
+    targetField: config.targetField,
+    inputSchema: strictObject(shape) as unknown as l.Schema<Parsed>,
+    patchFields: Object.keys(config.fields) as (keyof Parsed & string)[],
+    checkStored: config.checkStored,
+    beforeParse: config.beforeParse,
+  };
+}
+
+/**
+ * Full lifecycle for a CAS-guarded partial update of an existing record by `{ uri, cid? }`:
+ * auth & input check → own-URI check → patch-field check → offline plan → read/CAS → preview
+ * validation → supporting slots → media uploads → `readHead` / re-read → atomic write.
+ */
+export async function runRecordPatch<
+  TSchema extends l.RecordSchema,
+  TField extends string,
+  TParsed extends Record<TField, ParsedRecordTarget>,
+  TMedia extends Readonly<Record<string, MediaEntry>>,
+  TResult,
+  TExtra = undefined,
+>(
+  context: SDKContext,
+  spec: RecordPatchSpec<TSchema, TField, TParsed>,
+  input: unknown,
+  writeOptions: WriteOptions | undefined,
+  plan: (
+    build: BuildContext,
+    parsed: TParsed,
+  ) => {
+    readonly slots: readonly Slot[];
+    readonly media: TMedia;
+    readonly extraBlobs?: boolean | undefined;
+    readonly uploadExtra?: (() => Promise<TExtra>) | undefined;
+    readonly buildRecord: (
+      current: l.InferOutput<TSchema>,
+      media: { [K in keyof TMedia]: unknown },
+      extra: TExtra | undefined,
+      refOf: ReferenceOf | undefined,
+      skipSlots: boolean,
+    ) => Omit<l.InferInput<TSchema>, "$type">;
+    readonly toResult: PatchToResult<TResult>;
+  },
+): Promise<TResult> {
+  const build = createBuildContext(context, spec.operation, writeOptions);
+  spec.beforeParse?.(build, input);
+  const parsed = parseInput(build, "input", spec.inputSchema, input);
+  const target = parsed[spec.targetField];
+  const rkey = parseOwnTargetUri(
+    build,
+    `input.${spec.targetField}`,
+    spec.schema.$type,
+    spec.noun,
+    target.uri,
+  );
+  assertHasPatchField(build, parsed, spec.patchFields);
+  const planned = plan(build, parsed);
+
+  const validatePreview = (initial: { readonly current: l.InferOutput<TSchema> }) =>
+    assertValidPatchPreview(
+      build,
+      spec.schema,
+      spec.noun,
+      planned.buildRecord(
+        initial.current,
+        {} as { [K in keyof TMedia]: unknown },
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+  const { state, media, extra, created, refOf, head } = await preparePatchWrites({
+    build,
+    slots: planned.slots,
+    media: planned.media,
+    extraBlobs: planned.extraBlobs,
+    uploadExtra: planned.uploadExtra,
+    read: ({ afterUploads }) =>
+      readOwnRecord(build, spec.schema, spec.noun, target, spec.checkStored, afterUploads),
+    validatePreview,
+  });
+
+  const nextRecord = planned.buildRecord(state.current, media, extra, refOf, false);
+  const updated = await submitRecordUpdate(
+    build,
+    spec.schema,
+    spec.noun,
+    nextRecord,
+    rkey,
+    state.stored.ref.cid,
+    [...created.values()],
+    head,
+  );
+  return planned.toResult(updated.ref, created, refOf);
+}

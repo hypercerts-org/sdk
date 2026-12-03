@@ -32,6 +32,8 @@ import type { OrganizationUrl } from "./build-organization.js";
  * {@link updateOrganization} creates it at `self` with the provided fields and a fresh `createdAt`.
  * When updating an existing organization, `createdAt` and any extra fields on the stored record are
  * preserved untouched.
+ * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
+ * for the new version, and the SDK does not sign records.
  *
  * This only updates `app.certified.actor.organization/self` and never modifies the account's
  * profile (`app.certified.actor.profile/self`): use `updateProfile` from `@hypercerts-org/sdk/actor`
@@ -70,7 +72,7 @@ export interface UpdateOrganizationInput {
   location?: LocationInput | ExistingRecord | null | undefined;
   /**
    * Replacement additional locations (at most 1000, each a new location or `{ uri }` of an
-   * existing one), or `null` to clear `additionalLocations`.
+   * existing one), or `null` to clear `additionalLocations`. `[]` stores an empty list; only `null` removes the field.
    */
   additionalLocations?: readonly (LocationInput | ExistingRecord)[] | null | undefined;
   /**

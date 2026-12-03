@@ -1,43 +1,21 @@
-import { l } from "@atproto/lex";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
-import { compact, nullableMedia, nullableText, optionalText } from "../internal/input.js";
-import {
-  type LeafletDocument,
-  patchedLongDescription,
-  planNullableLongDescription,
-} from "../internal/long-description.js";
-import { resolvePatchedMedia } from "../internal/media.js";
-import {
-  collectSlots,
-  planPatchedSlot,
-  planPatchedSlots,
-  preparePatchWrites,
-  resolvePatchedSlot,
-  resolvePatchedSlots,
-} from "../internal/patch.js";
+import type { BuildContext } from "../internal/build-context.js";
+import type { LeafletDocument } from "../internal/long-description.js";
+import { collectSlots } from "../internal/patch.js";
+import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
-import { assertHasPatchField, assertValidPatchPreview } from "../internal/singleton.js";
-import {
-  type ExistingRecord,
-  type ReferenceOf,
-  recordRef,
-  resultOf,
-  type SupportingRecordRef,
-} from "../internal/slots.js";
-import { type LocationInput, locationKind } from "../location/create-location.js";
-import {
-  type CreateVocabularyTagResult,
-  type VocabularyTagInput,
-  vocabularyTagKind,
-} from "../tag/build-tag.js";
+import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
+import type { LocationInput } from "../location/create-location.js";
+import type { CreateVocabularyTagResult, VocabularyTagInput } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
 import {
+  buildPatchedCollectionMetadata,
   type CollectionTarget,
-  collectionMutationSchema,
-  readOwnCollection,
-  startCollection,
-  submitCollectionUpdate,
+  collectionMetadataSchemaFields,
+  type ParsedCollectionMetadata,
+  planCollectionMetadataSlots,
+  summariseCollectionMetadata,
 } from "./collection-record.js";
 
 /**
@@ -45,8 +23,11 @@ import {
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values; `null` removes an optional field.
- * `type`, `items`, `createdAt`, `signatures` and any extra fields on the stored record are always
- * preserved untouched. To change `items`, use {@link addCollectionItems},
+ * `type`, `items`, `createdAt` and any extra fields on the stored record are always preserved
+ * untouched.
+ * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
+ * for the new version, and the SDK does not sign records.
+ * To change `items`, use {@link addCollectionItems},
  * {@link removeCollectionItems} or {@link addActivityToCollection}.
  *
  * When `shortDescription` changes or is cleared and `shortDescriptionFacets` is omitted, any
@@ -60,6 +41,16 @@ export interface UpdateCollectionInput {
   collection: CollectionTarget;
   /** The new display name. At most 800 characters and 80 graphemes. Required on the record, so cannot be `null`. */
   title?: string | undefined;
+  /**
+   * A new avatar: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
+   * a URL string stored as it is, or `null` to clear it.
+   */
+  avatar?: Blob | string | null | undefined;
+  /**
+   * A new banner: an image `Blob` or `File` (JPEG, PNG or WebP, up to 10 MB) that the SDK uploads,
+   * a URL string stored as it is, or `null` to clear it.
+   */
+  banner?: Blob | string | null | undefined;
   /** A new summary (at most 3000 characters and 300 graphemes), or `null` to clear it. */
   shortDescription?: string | null | undefined;
   /**
@@ -74,21 +65,11 @@ export interface UpdateCollectionInput {
   description?: string | LeafletDocument | ExistingRecord | null | undefined;
   /** Languages as BCP-47 tags (up to three), or `null` to clear them. */
   langs?: readonly string[] | null | undefined;
-  /**
-   * A new avatar: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
-   * a URL string stored as it is, or `null` to clear it.
-   */
-  avatar?: Blob | string | null | undefined;
-  /**
-   * A new banner: an image `Blob` or `File` (JPEG, PNG or WebP, up to 10 MB) that the SDK uploads,
-   * a URL string stored as it is, or `null` to clear it.
-   */
-  banner?: Blob | string | null | undefined;
   /** A new location, `{ uri }` of an existing location, or `null` to clear it. */
   location?: LocationInput | ExistingRecord | null | undefined;
   /**
    * Replacement vocabulary tags (at most 20, each a new tag or `{ uri }` of an existing one), or
-   * `null` to clear `tags`.
+   * `null` to clear `tags`. `[]` stores an empty list; only `null` removes the field.
    */
   tags?: readonly (VocabularyTagInput | ExistingRecord)[] | null | undefined;
 }
@@ -98,47 +79,26 @@ export interface UpdateCollectionInput {
  * `location` or `tags` set by the call.
  */
 export interface UpdateCollectionResult extends StrongRef {
+  /** Present when the call set `description` to `{ uri }` (`created: false`). */
+  description?: SupportingRecordRef;
   /** Present when the call set `location` to a new or existing location (absent when omitted or cleared). */
   location?: SupportingRecordRef;
   /** Present when the call set `tags` to an array (absent when omitted or cleared). */
   tags?: readonly CreateVocabularyTagResult[];
 }
 
-const MAX_COLLECTION_TAGS = 20;
-
-const updateCollectionSpec = {
+const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
   operation: "updateCollection",
-  schema: collectionMutationSchema({
-    title: optionalText,
-    shortDescription: nullableText,
-    shortDescriptionFacets: l.optional(l.nullable(l.array(l.unknown()))),
-    description: l.optional(l.nullable(l.unknown())),
-    langs: l.optional(l.nullable(l.array(l.string()))),
-    avatar: nullableMedia,
-    banner: nullableMedia,
-    location: l.optional(l.nullable(l.unknown())),
-    tags: l.optional(l.nullable(l.array(l.unknown(), { maxLength: MAX_COLLECTION_TAGS }))),
-  }),
-};
-
-type ParsedUpdateInput = l.InferOutput<typeof updateCollectionSpec.schema>;
-
-const PATCH_FIELDS = [
-  "title",
-  "shortDescription",
-  "shortDescriptionFacets",
-  "description",
-  "langs",
-  "avatar",
-  "banner",
-  "location",
-  "tags",
-] as const;
+  schema: collection.main,
+  noun: "Collection",
+  targetField: "collection",
+  fields: collectionMetadataSchemaFields,
+});
 
 /**
  * Updates metadata on an existing `org.hypercerts.collection` record in the signed-in account's
  * repository (or an organization's with `{ repo: orgDid }`), preserving `type`, `items`,
- * `createdAt`, `signatures` and any untouched fields.
+ * `createdAt` and any untouched fields. Existing `signatures` are removed.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
  * @param input - The Collection target `{ uri, cid? }` and at least one field to update or clear
@@ -199,115 +159,41 @@ export async function updateCollection(
   input: UpdateCollectionInput,
   options?: WriteOptions,
 ): Promise<UpdateCollectionResult> {
-  const { build, parsed, rkey } = startCollection(context, updateCollectionSpec, input, options);
-  assertHasPatchField(build, parsed, PATCH_FIELDS);
-  const descriptionSlot = planNullableLongDescription(
-    build,
-    "input.description",
-    parsed.description,
-  );
-  const locationSlot = planPatchedSlot(build, "input.location", parsed.location, locationKind);
-  const tagSlots = planPatchedSlots(build, "input.tags", parsed.tags, vocabularyTagKind);
-  const refs = { descriptionSlot, locationSlot, tagSlots };
-
-  const { state, media, created, refOf, head } = await preparePatchWrites({
-    build,
-    slots: collectSlots(descriptionSlot, locationSlot, tagSlots),
-    media: {
-      avatar: [parsed.avatar, "image"],
-      banner: [parsed.banner, "largeImage"],
-    },
-    read: () => readOwnCollection(build, parsed.collection),
-    validatePreview: (initial) =>
-      assertValidPatchPreview(
-        build,
-        collection.main,
-        "Collection",
-        buildPatchedRecord(initial.current, parsed, refs, {}, undefined, true),
-      ),
-  });
-
-  const nextRecord = buildPatchedRecord(state.current, parsed, refs, media, refOf, false);
-  const updated = await submitCollectionUpdate(
-    build,
-    nextRecord,
-    rkey,
-    state.stored.ref.cid,
-    [...created.values()],
-    head,
-  );
-
-  return {
-    ...updated.ref,
-    ...compact({
-      location: locationSlot && recordRef(locationSlot, created, refOf),
-      tags: tagSlots?.map((tag) => resultOf<CreateVocabularyTagResult>(tag, created, refOf)),
-    }),
-  };
+  return runRecordPatch(context, COLLECTION_PATCH_SPEC, input, options, planCollectionPatch);
 }
 
-function buildPatchedRecord(
-  current: collection.Main,
-  parsed: ParsedUpdateInput,
-  plan: {
-    readonly descriptionSlot: ReturnType<typeof planNullableLongDescription>;
-    readonly locationSlot: ReturnType<typeof planPatchedSlot>;
-    readonly tagSlots: ReturnType<typeof planPatchedSlots>;
-  },
-  media: { readonly avatar?: unknown; readonly banner?: unknown },
-  refOf: ReferenceOf | undefined,
-  skipSlots: boolean,
-): Omit<collection.Main, "$type"> {
-  const { $type: _type, ...existing } = current;
-  const shortDescription =
-    parsed.shortDescription === undefined
-      ? current.shortDescription
-      : (parsed.shortDescription ?? undefined);
-  const shortDescriptionFacets =
-    parsed.shortDescriptionFacets !== undefined
-      ? ((parsed.shortDescriptionFacets ?? undefined) as collection.Main["shortDescriptionFacets"])
-      : parsed.shortDescription === null || shortDescription !== current.shortDescription
-        ? undefined
-        : current.shortDescriptionFacets;
-  if (shortDescriptionFacets?.length && shortDescription === undefined) {
-    throw new TypeError(
-      "updateCollection: input.shortDescriptionFacets is given, but the Collection would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.",
-    );
-  }
-  const langs = parsed.langs === undefined ? current.langs : (parsed.langs ?? undefined);
-
-  return compact({
-    ...existing,
-    title: parsed.title ?? current.title,
-    shortDescription,
-    shortDescriptionFacets,
-    description: patchedLongDescription(
-      parsed.description,
-      current.description,
-      plan.descriptionSlot,
-      refOf,
-      skipSlots,
-    ),
-    langs: langs === undefined ? undefined : [...langs],
-    avatar: resolvePatchedMedia(
-      parsed.avatar,
-      current.avatar,
-      media.avatar as collection.Main["avatar"] | undefined,
-      skipSlots,
-    ),
-    banner: resolvePatchedMedia(
-      parsed.banner,
-      current.banner,
-      media.banner as collection.Main["banner"] | undefined,
-      skipSlots,
-    ),
-    location: resolvePatchedSlot(
-      parsed.location,
-      current.location,
-      plan.locationSlot,
-      refOf,
-      skipSlots,
-    ),
-    tags: resolvePatchedSlots(parsed.tags, current.tags, plan.tagSlots, refOf, skipSlots),
-  }) as Omit<collection.Main, "$type">;
+function planCollectionPatch(build: BuildContext, parsed: ParsedCollectionMetadata) {
+  const metaSlots = planCollectionMetadataSlots(build, parsed);
+  return {
+    slots: collectSlots(metaSlots.descriptionSlot, metaSlots.locationSlot, metaSlots.tagSlots),
+    media: {
+      avatar: [parsed.avatar, "image"] as const,
+      banner: [parsed.banner, "largeImage"] as const,
+    },
+    buildRecord: (
+      current: collection.Main,
+      media: { readonly avatar?: unknown; readonly banner?: unknown },
+      _extra: undefined,
+      refOf: Parameters<typeof buildPatchedCollectionMetadata>[6],
+      skipSlots: boolean,
+    ) =>
+      buildPatchedCollectionMetadata(
+        "updateCollection",
+        "Collection",
+        current,
+        parsed,
+        metaSlots,
+        media,
+        refOf,
+        skipSlots,
+      ),
+    toResult: (
+      written: StrongRef,
+      created: Parameters<typeof summariseCollectionMetadata>[1],
+      refOf: Parameters<typeof summariseCollectionMetadata>[2],
+    ): UpdateCollectionResult => ({
+      ...written,
+      ...summariseCollectionMetadata(metaSlots, created, refOf),
+    }),
+  };
 }

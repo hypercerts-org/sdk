@@ -174,7 +174,7 @@ Each `usedTags` entry is a new work-scope tag or `{ uri }` of an existing one; s
 - A location's `location: { uri }` is a link to external data (e.g. a GeoJSON file). That is different from a whole location given as `{ uri }`, which reuses an existing location record.
 - Dates are ISO 8601 date-times (`"2024-03-01T00:00:00Z"`), not bare dates. `endDate` must not be before `startDate`.
 - A `description` is a string, a Leaflet document (it needs its `$type`, `"pub.leaflet.pages.linearDocument"`) or `{ uri }` of an existing record of any type. A `{ uri }` is read once and stored as a strong reference; the SDK never creates the document record, and a handle instead of a DID throws a `TypeError`.
-- Not supported yet: `signatures` and updates.
+- Not supported yet: `signatures`. Every update operation removes a record's existing `signatures`: each covers the exact content it signed, so none is valid for the new version, and the SDK does not sign.
 
 ## Field reference
 
@@ -232,6 +232,26 @@ Dates are ISO 8601 date-times. `createdAt` is optional on every record and defau
 ### `LocationInput` (`app.certified.location`)
 
 See [location.md](location.md#locationinput-appcertifiedlocation) for the fields and the three `location` shapes.
+
+## `updateActivity`
+
+Updates an existing `org.hypercerts.claim.activity` record in your repository (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, Leaflet `description`, CEL `workScope`, untouched fields and any unknown/open fields (existing `signatures` are removed):
+
+```ts
+import { updateActivity } from "@hypercerts-org/sdk/activity";
+
+const updated = await updateActivity(context, {
+  activity: { uri: created.uri, cid: created.cid }, // `cid` optional: fails with InvalidSwap before uploads if stale
+  title: "Reforestation — Phase 1 (revised)",
+  endDate: "2024-12-15T00:00:00Z", // checked against startDate (including stored startDate) before image upload
+  langs: null, // `null` clears optional fields; `undefined`/omitted keeps them
+});
+```
+
+- Required fields (`title`, `shortDescription`) cannot be set to `null`. At least one patchable field must be provided.
+- When `shortDescription` changes and `shortDescriptionFacets` is omitted, stale facets are dropped automatically.
+- Supporting fields: `rights` and `locations` accept new record data, `{ uri }` of an existing record, or `null` to clear; `contributors` accepts `{ identity, details?, weight? }` entries (with new record data, `{ uri }`, or `{ inline }`) or `null` to clear; `workScope` accepts a string, a CEL scope (`{ expression, usedTags, version?, createdAt? }`), or `null` to clear; `description` accepts plain text, a Leaflet document, `{ uri }` of an existing record (never new document data), or `null` to clear. When no new supporting records are created, the SDK sends a single `putRecord` + `swapRecord`; when creating new supporting records it sends one atomic `applyWrites` + `swapCommit` (or sequential CGS requests with `PartialWriteError` on `{ repo }`).
+- Updating an Activity does not rewrite Projects or Collections that reference its previous CID.
 
 ## `deleteActivity`
 

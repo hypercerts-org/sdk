@@ -3,7 +3,15 @@ import type { BuildContext } from "./build-context.js";
 import { assertPatchedMediaLimits, type MediaEntry, uploadPatchedMedia } from "./media.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import type { RecordKind } from "./record-kind.js";
+import type { StrongRef } from "./resolve-record-ref.js";
 import { prepareSlots, type ReferenceOf, type Slot, toSlot } from "./slots.js";
+
+/** Result builder callback shared by singleton and targeted record patch runners. */
+export type PatchToResult<TResult> = (
+  written: StrongRef,
+  created: ReadonlyMap<Slot, PreparedRecord>,
+  refOf: ReferenceOf,
+) => TResult;
 
 /**
  * Copies `current` (dropping `$type`), removes any field in `keys` cleared with `null`, and
@@ -104,22 +112,34 @@ export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undef
 export async function preparePatchWrites<
   TState,
   TMedia extends Readonly<Record<string, MediaEntry>>,
+  TExtra = undefined,
 >(options: {
   readonly build: BuildContext;
   readonly slots: readonly Slot[];
   readonly media: TMedia;
+  readonly extraBlobs?: boolean | undefined;
+  readonly uploadExtra?: (() => Promise<TExtra>) | undefined;
   /** Reads the target record; `afterUploads` is true when this patch's blobs are already uploaded. */
   readonly read: (stage: { readonly afterUploads: boolean }) => Promise<TState>;
   readonly validatePreview: (state: TState) => void;
 }): Promise<{
   readonly state: TState;
   readonly media: { [K in keyof TMedia]: unknown };
+  readonly extra: TExtra;
   readonly created: ReadonlyMap<Slot, PreparedRecord>;
   readonly refOf: ReferenceOf;
   readonly head: CidString | undefined;
 }> {
-  const { build, slots, media: mediaEntries, read, validatePreview } = options;
-  const uploadsBlobs = assertPatchedMediaLimits(build, mediaEntries);
+  const {
+    build,
+    slots,
+    media: mediaEntries,
+    extraBlobs,
+    uploadExtra,
+    read,
+    validatePreview,
+  } = options;
+  const uploadsBlobs = assertPatchedMediaLimits(build, mediaEntries) || extraBlobs === true;
   let state = await read({ afterUploads: false });
 
   const hasNetworkWork = slots.length > 0 || uploadsBlobs;
@@ -129,15 +149,18 @@ export async function preparePatchWrites<
     slots.length > 0
       ? await prepareSlots(build, slots, { checkKeys: true, otherWrites: 1 })
       : undefined;
-  const media = await uploadPatchedMedia(build, mediaEntries);
+  const [media, extra] = await Promise.all([
+    uploadPatchedMedia(build, mediaEntries),
+    uploadExtra ? uploadExtra() : Promise.resolve(undefined as TExtra),
+  ]);
 
   const created = prepared?.created ?? new Map<Slot, PreparedRecord>();
   const refOf: ReferenceOf = prepared?.refOf ?? missingRef;
   const head = created.size === 0 ? undefined : await build.target.readHead();
 
-  if (hasNetworkWork) state = await read({ afterUploads: uploadsBlobs });
+  if (hasNetworkWork) state = await read({ afterUploads: build.uploads.size > 0 });
 
-  return { state, media, created, refOf, head };
+  return { state, media, extra, created, refOf, head };
 }
 
 function missingRef(): never {

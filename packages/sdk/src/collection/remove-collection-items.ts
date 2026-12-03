@@ -77,7 +77,8 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  * Removing items never fetches or deletes the referenced records themselves; it matches URIs
  * against stored `itemIdentifier.uri` entries and updates only the Collection's `items` array
  * (omitting `items` when the last item is removed). Sends a single `putRecord` guarded by
- * `swapRecord`, so unrelated writes to the repository do not conflict.
+ * `swapRecord`, so unrelated writes to the repository do not conflict. Existing `signatures` are removed: each covers the exact
+ * content it signed, so none is valid for the new version, and the SDK does not sign records.
  *
  * @example
  * ```ts

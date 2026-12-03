@@ -10,6 +10,8 @@ import {
   createAttachment,
   createEvaluation,
   createMeasurement,
+  updateAttachment,
+  WriteRejectedError,
 } from "../src/context-records/index.js";
 import { readE2eEnv } from "./env.js";
 import { coordinates, unique } from "./fixtures.js";
@@ -124,6 +126,47 @@ describe("createAttachment", () => {
 
     expect(await countRecords(user.client, contexts.attachment)).toBe(before);
     expect(await countRecords(user.client, collections.location)).toBe(locations);
+  });
+});
+
+describe("updateAttachment", () => {
+  it("keeps existing uploaded blobs via { blobCid }, appends a new blob and URL, and rejects stale cid", async () => {
+    const firstBytes = new TextEncoder().encode(unique("first-doc"));
+    const secondBytes = new TextEncoder().encode(unique("second-doc"));
+    const created = await createAttachment(user.context, {
+      title: unique("E2E attachment"),
+      subjects: [{ uri: target.uri }],
+      content: [new File([firstBytes], "first.txt", { type: "text/plain" })],
+    });
+    const initial = await storedOwn(created, contexts.attachment);
+    const firstBlob = blobIn(defined((initial.content as unknown[] | undefined)?.[0]), "blob");
+    const firstCid = firstBlob.ref.toString();
+
+    const updated = await updateAttachment(user.context, {
+      attachment: { uri: created.uri, cid: created.cid },
+      title: unique("E2E attachment updated"),
+      content: [
+        { blobCid: firstCid },
+        new File([secondBytes], "second.txt", { type: "text/plain" }),
+        "https://example.org/updated",
+      ],
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    expect(updated.cid).not.toBe(created.cid);
+    const stored = await storedOwn(updated, contexts.attachment);
+    const items = defined(stored.content as unknown[] | undefined);
+    expect(items).toHaveLength(3);
+    await expectBlobServed(user.client, user.did, blobIn(items[0], "blob"), firstBytes);
+    await expectBlobServed(user.client, user.did, blobIn(items[1], "blob"), secondBytes);
+    expect(items[2]).toMatchObject({ $type: defs.uri.$type, uri: "https://example.org/updated" });
+
+    const stale = await updateAttachment(user.context, {
+      attachment: { uri: created.uri, cid: created.cid },
+      title: "Should fail",
+    }).catch((err: unknown) => err);
+    expect(stale).toBeInstanceOf(WriteRejectedError);
+    expect((stale as WriteRejectedError).code).toBe("InvalidSwap");
   });
 });
 
