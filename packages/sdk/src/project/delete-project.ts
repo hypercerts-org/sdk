@@ -47,7 +47,7 @@ async function ensureProject(
  *
  * @remarks
  * Reads the collection first to confirm its `type` is `"project"`; a collection of another type
- * (such as a list or portfolio) is refused with a `TypeError` and left untouched. Use
+ * (such as favorites or a portfolio) is refused with a `TypeError` and left untouched. Use
  * `deleteCollection` from `@hypercerts-org/sdk/collection` to delete any collection. Without
  * `project.cid`, that pre-read is not atomic with the delete (a concurrent edit changing `type` in
  * between is only blocked when `cid` is given).
@@ -93,12 +93,12 @@ async function ensureProject(
  * await deleteProject(context, { project: { uri: created.uri, cid: created.cid } });
  * ```
  *
- * @example Refusing a list or non-project Collection
+ * @example Refusing a non-project Collection
  * ```ts
  * import { deleteProject } from "@hypercerts-org/sdk/project";
  *
  * // Throws TypeError when the collection's type is not "project" (use deleteCollection instead):
- * await deleteProject(context, { project: { uri: listUri } });
+ * await deleteProject(context, { project: { uri: favoritesUri } });
  * ```
  */
 export const deleteProject = deleterOf<DeleteProjectInput>(

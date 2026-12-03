@@ -54,7 +54,14 @@ export interface RecordActionInput extends ActionOptions {
  * The record an undo operation deletes: the `{ uri, cid }` the create function returned, which can
  * be passed as it is.
  */
-export type UndoRecord = DeleteRecord;
+export interface UndoRecord extends DeleteRecord {
+  /**
+   * The URI of the record to delete, in the signed-in account's repository (or `{ repo }` for an
+   * organization). It is the URI of the like, repost or follow record, not the URI of the record or
+   * account it points at.
+   */
+  uri: string;
+}
 
 /** The input of {@link unfollowAccount}: the `app.certified.graph.follow` record to delete. */
 export interface UnfollowAccountInput {
