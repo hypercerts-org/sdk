@@ -3,9 +3,14 @@ import { cidForLex } from "@atproto/lex-cbor";
 import { describe, expect, it } from "vitest";
 import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
-import { CID, DID } from "../test-utils/fake-pds.js";
+import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods } from "../test-utils/fake-repo.js";
-import { RecordResolutionError, removeCollectionItems, WriteRejectedError } from "./index.js";
+import {
+  RecordResolutionError,
+  removeCollectionItems,
+  WriteOutcomeUnknownError,
+  WriteRejectedError,
+} from "./index.js";
 
 const COLLECTION = "org.hypercerts.collection";
 const ACTIVITY = "org.hypercerts.claim.activity";
@@ -219,6 +224,50 @@ describe("removeCollectionItems", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.method).toBe("app.certified.group.repo.putRecord");
     expect((requests[0]?.body as { swapRecord?: string } | undefined)?.swapRecord).toBe(storedCid);
+  });
+
+  it("says calling again is safe when the outcome is unknown, instead of warning of a second application", async () => {
+    const { context, requests } = fakeRepo({
+      records: { [collectionUri]: populatedStored },
+      putRecord: () => json(500, {}),
+    });
+
+    const error = await removeCollectionItems(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: itemC }],
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+    const { message } = error as WriteOutcomeUnknownError;
+    expect(message).toMatch(
+      /calling removeCollectionItems again is safe: the call reads the Collection first.*writes nothing/,
+    );
+    expect(message).not.toMatch(/second time|fixed key|duplicates/);
+    // The SDK still does not retry on its own.
+    expect(methods(requests).filter((method) => method.endsWith("putRecord"))).toHaveLength(1);
+  });
+
+  it("gives the same safe-repeat advice when the outcome of a CGS write is unknown", async () => {
+    const orgCollectionUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
+    const { context } = fakeCgs({
+      records: { [orgCollectionUri]: populatedStored },
+      answer: (request) =>
+        request.method === "app.certified.group.repo.putRecord"
+          ? json(502, { error: "UpstreamFailure", message: "upstream request failed" })
+          : undefined,
+    });
+
+    const error = await removeCollectionItems(
+      context,
+      { collection: { uri: orgCollectionUri }, items: [{ uri: itemC }] },
+      { repo: ORG },
+    ).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect((error as WriteOutcomeUnknownError).message).toMatch(
+      /calling removeCollectionItems again is safe: the call reads the Collection first/,
+    );
+    expect((error as WriteOutcomeUnknownError).message).not.toMatch(/fixed key|second time/);
   });
 
   it("handles an empty Collection (no items field) and duplicate URIs in input.items", async () => {

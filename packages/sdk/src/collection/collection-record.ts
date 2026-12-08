@@ -13,7 +13,7 @@ import {
   readRecord,
   type StoredRecord,
 } from "../internal/resolve-record-ref.js";
-import { submitWrites } from "../internal/submit-writes.js";
+import { type SubmitOptions, submitWrites } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
 
 /**
@@ -210,6 +210,8 @@ export async function readOwnCollection(
 /**
  * Prepares the updated Collection record under `rkey` and submits it together with any `creates`
  * (guarded by `swapRecord` for update-only calls, or `swapCommit` when creating records too).
+ * `retry` is passed on to {@link submitWrites}: an operation whose repeat is safe says so there, so
+ * its unknown-outcome message does not warn that a second call would apply the change again.
  */
 export async function submitCollectionUpdate(
   build: BuildContext,
@@ -218,11 +220,13 @@ export async function submitCollectionUpdate(
   swapRecord: CidString,
   creates: readonly PreparedRecord[] = [],
   swapCommit?: CidString | undefined,
+  retry?: Pick<SubmitOptions, "retrySafe" | "retrySafeReason">,
 ): Promise<PreparedRecord> {
   const updated = await prepareCollectionUpdate(build, "Collection", nextRecord, rkey);
   await submitWrites(build, creates, {
     updates: [{ record: updated, swapRecord, noun: "Collection" }],
     swapCommit,
+    ...retry,
   });
   return updated;
 }

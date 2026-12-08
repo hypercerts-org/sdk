@@ -4,7 +4,7 @@ import type { PreparedRecord } from "./prepare-record.js";
 import type { DeleteTarget, PlannedUpdate } from "./write-target.js";
 
 /** What a request writes besides the records it creates. */
-interface SubmitOptions {
+export interface SubmitOptions {
   /**
    * Existing records to replace with a new full value, written after the creates in the same
    * commit. Each is prepared with the record key it already has (see `prepareRecord`).

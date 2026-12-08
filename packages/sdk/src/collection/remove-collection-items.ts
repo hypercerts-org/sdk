@@ -13,6 +13,10 @@ import {
   submitCollectionUpdate,
 } from "./collection-record.js";
 
+// Completes "calling removeCollectionItems again is safe: ..." in the unknown-outcome message.
+const RETRY_SAFE_REASON =
+  "the call reads the Collection first, so a repeat call finds the items already removed and writes nothing";
+
 /**
  * Input for {@link removeCollectionItems}: the Collection to edit and the item URIs to remove.
  */
@@ -62,14 +66,18 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  *   written.
  * @throws {@link RecordResolutionError} The Collection cannot be read (`reason: "not_found"`,
  *   `"invalid"`, or `"unavailable"`), or the stored Collection is not a valid
- *   `org.hypercerts.collection` record (`reason: "invalid"`).
+ *   `org.hypercerts.collection` record (`reason: "invalid"`). Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `collection.cid` does not match or the Collection changed
- *   concurrently. Nothing was written; read afresh and call again.
- * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
- *   retrying.
+ *   concurrently. Nothing was written. Without a pinned `collection.cid`, call again to read
+ *   afresh; a stale `collection.cid` fails again, so call again without it, or with the
+ *   Collection's current CID.
+ * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Calling again is safe: it
+ *   reads the Collection first and writes nothing if the items are already gone. If you passed
+ *   `collection.cid` and the first attempt did succeed, the repeat fails with `"InvalidSwap"`
+ *   (the Collection has a new CID): leave `cid` out or pass the current one.
  * @throws {@link WriteResultMismatchError} The PDS reported a different URI or CID than computed.
  * @throws {@link Error} The client is not authenticated.
  *
@@ -113,7 +121,15 @@ export async function removeCollectionItems(
 
   const { items: _dropped, ...rest } = current;
   const nextRecord = nextItems.length === 0 ? rest : { ...rest, items: nextItems };
-  const updated = await submitCollectionUpdate(build, nextRecord, rkey, stored.ref.cid);
+  const updated = await submitCollectionUpdate(
+    build,
+    nextRecord,
+    rkey,
+    stored.ref.cid,
+    [],
+    undefined,
+    { retrySafe: true, retrySafeReason: RETRY_SAFE_REASON },
+  );
 
   return { ...updated.ref, removed };
 }
