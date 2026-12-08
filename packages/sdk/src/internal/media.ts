@@ -144,12 +144,12 @@ export const mediaTransform =
     mediaValue(build, field, value, kind);
 
 /**
- * Resolves a nullable patched media field (`Blob | string | null | undefined`):
+ * Resolves a patched media field ({@link MediaPatch}):
  * `undefined` keeps `current`, `null` clears it, and during a pre-upload validation preview
  * (`skipBlobs: true`) a `Blob` keeps `current` while a URL string is converted to `defs.uri`.
  */
 export function resolvePatchedMedia<T>(
-  input: Blob | string | null | undefined,
+  input: MediaPatch,
   current: T | undefined,
   resolved: T | undefined,
   skipBlobs: boolean,
@@ -162,7 +162,7 @@ export function resolvePatchedMedia<T>(
   return resolved;
 }
 
-export type MediaEntry = readonly [Blob | string | null | undefined, BlobKind];
+export type MediaEntry = readonly [MediaPatch, BlobKind];
 
 /** Checks blob limits for each patched media field offline, returning whether any is a `Blob`. */
 export function assertPatchedMediaLimits(

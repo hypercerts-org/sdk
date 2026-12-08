@@ -13,7 +13,7 @@ import {
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
-import { resolvePatchedMedia } from "../internal/media.js";
+import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import { expectedCidSchema, runSingletonPatch } from "../internal/singleton.js";
@@ -62,7 +62,7 @@ export interface UpdateOrganizationInput {
    * The full logo: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
    * a URL string stored as it is, or `null` to clear it.
    */
-  logo?: Blob | string | null | undefined;
+  logo?: MediaPatch;
   /**
    * The primary location (new {@link LocationInput}, `{ uri }` of an existing
    * `app.certified.location`), or `null` to clear it.

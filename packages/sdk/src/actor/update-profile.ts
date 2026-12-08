@@ -2,7 +2,7 @@ import { l } from "@atproto/lex";
 import * as profile from "@hypercerts-org/lexicon/app/certified/actor/profile";
 import type { SDKContext } from "../context.js";
 import { compact, nullableMedia, nullableText, strictObject } from "../internal/input.js";
-import { resolvePatchedMedia } from "../internal/media.js";
+import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
 import { applyNullableFields } from "../internal/patch.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import { expectedCidSchema, runSingletonPatch } from "../internal/singleton.js";
@@ -41,12 +41,12 @@ export interface UpdateProfileInput {
    * The avatar: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
    * a URL string stored as it is, or `null` to clear it.
    */
-  avatar?: Blob | string | null | undefined;
+  avatar?: MediaPatch;
   /**
    * The banner: an image `Blob` or `File` (JPEG, PNG or WebP, up to 10 MB) that the SDK uploads,
    * a URL string stored as it is, or `null` to clear it.
    */
-  banner?: Blob | string | null | undefined;
+  banner?: MediaPatch;
 }
 
 const updateProfileInput = strictObject({
