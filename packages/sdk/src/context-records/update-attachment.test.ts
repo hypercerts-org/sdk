@@ -178,6 +178,33 @@ describe("updateAttachment", () => {
     expect(content[2]?.$type).toBe("org.hypercerts.defs#smallBlob");
   });
 
+  it("keeps the first stored entry when two blobs share a CID, matching { blobCid } past URL entries", async () => {
+    const urlEntry = { $type: "org.hypercerts.defs#uri", uri: "https://example.org/a" };
+    const secondA: LexMap = {
+      ...storedBlobA,
+      blob: { ...(storedBlobA.blob as LexMap), mimeType: "image/png", size: 999 },
+    };
+    const storedBlobB: LexMap = {
+      $type: "org.hypercerts.defs#smallBlob",
+      blob: { $type: "blob", ref: { $link: BLOB_CID_B }, mimeType: "image/png", size: 55 },
+    };
+    const stored: LexMap = {
+      ...baseAttachment,
+      content: [urlEntry, storedBlobA, urlEntry, secondA, storedBlobB],
+    };
+    const { context, puts } = fakeRepo({ records: { [attachmentUri]: stored } });
+
+    await updateAttachment(context, {
+      attachment: { uri: attachmentUri },
+      content: [{ blobCid: BLOB_CID_B }, { blobCid: BLOB_CID_A }],
+    });
+
+    expect(puts[0]?.value.content).toEqual([
+      lexParse(JSON.stringify(storedBlobB)),
+      lexParse(JSON.stringify(storedBlobA)),
+    ]);
+  });
+
   it("distinguishes storing empty content [] from clearing with null", async () => {
     const emptyArr = fakeRepo({ records: { [attachmentUri]: baseAttachment } });
     await updateAttachment(emptyArr.context, {
