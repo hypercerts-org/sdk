@@ -57,7 +57,8 @@ interface AddActivityTarget {
  *
  * Order, so that a mistake costs as little as possible:
  * 1. the URI and the entry are checked, with no request;
- * 2. the Collection is read and checked, so a missing, invalid or full one fails before any upload;
+ * 2. the Collection is read and checked, so a missing, invalid or full one fails before any upload,
+ *    unless another writer changes it during the uploads (step 4 reads it again);
  * 3. an existing Activity is read and blobs are uploaded (see `prepareSlots`);
  * 4. with new records to create, the repository's head is read, then the Collection again, which is
  *    the read `swapCommit` guards: a write that lands between the head and the second read moves the
