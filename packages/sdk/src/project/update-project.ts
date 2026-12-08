@@ -39,9 +39,9 @@ import type { ProjectActivityInput, ProjectActivityResult } from "./build-projec
  * When `activities` is given, it replaces only the Project's Activity items while preserving any
  * non-Activity items (such as Features or child Collections) untouched. The new Activities take the
  * place of the first existing Activity, so non-Activity items keep their order and stay before or
- * after the Activities as they were (at the end when the Project had no Activities). For any existing Activity
- * `{ uri }` whose `weight` is omitted, its existing `itemWeight` in the Project (if any) is
- * preserved. Passing `type` or `items` throws `TypeError` (use `updateCollection` from
+ * after the Activities as they were. When the Project had no Activities, the new Activities go
+ * after all the other items. For any existing Activity `{ uri }` whose `weight` is omitted, its
+ * existing `itemWeight` in the Project (if any) is preserved. Passing `type` or `items` throws `TypeError` (use `updateCollection` from
  * `@hypercerts-org/sdk/collection` for arbitrary collections).
  */
 export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collection"> {
@@ -272,7 +272,7 @@ export async function updateProject(
 
 // Splits a Project's items for replacing its Activities. The new Activities go where the first
 // Activity was, so non-Activity items keep their order and their place before or after the
-// Activities (at the end when the Project had no Activities).
+// Activities. When there were no Activities, the new ones go after all the other items.
 function partitionProjectItems(items: NonNullable<collection.Main["items"]>) {
   const weightsByUri = new Map<string, string>();
   const before: NonNullable<collection.Main["items"]>[number][] = [];

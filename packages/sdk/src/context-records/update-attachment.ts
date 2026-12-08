@@ -158,7 +158,8 @@ export interface UpdateAttachmentResult extends StrongRef {
  *   records in one write, a URI that is not an `org.hypercerts.context.attachment` record or
  *   belongs to another repository, or a resulting record that fails lexicon validation. Input,
  *   scalar, `{ blobCid }` and supporting-record checks run before `content` blob uploads; nothing
- *   is written.
+ *   is written. A `{ blobCid }` that disappears from the stored Attachment while `content` is
+ *   uploading is found after the uploads, which are not rolled back.
  * @throws {@link RecordResolutionError} The Attachment, a referenced `{ uri }` record or a
  *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
  *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);
@@ -195,7 +196,9 @@ export interface UpdateAttachmentResult extends StrongRef {
  * New `Blob`/`File` entries of `content` (and a new location's `{ blob }`) are uploaded before the
  * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read before
  * the uploads and again before the write, and `attachment.cid` and every `{ blobCid }` are checked
- * both times, so a change that lands during the uploads fails after the blobs are uploaded.
+ * both times. A change that lands during the uploads therefore fails after the blobs are uploaded:
+ * with `InvalidSwap` for `attachment.cid`, and with `TypeError` for a `{ blobCid }` that the second
+ * read no longer finds in the stored `content`.
  *
  * @example
  * ```ts
