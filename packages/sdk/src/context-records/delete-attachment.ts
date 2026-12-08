@@ -53,11 +53,12 @@ export interface DeleteAttachmentInput {
  * await deleteAttachment(context, { attachment: { uri: created.uri, cid: created.cid } });
  * ```
  *
- * @example Passing the whole create result throws
+ * @example Passing the whole create result can throw
  * ```ts
  * import { deleteAttachment } from "@hypercerts-org/sdk/context";
  *
- * // Wrong: `created` has more fields than `{ uri, cid }`, so this throws TypeError.
+ * // Wrong: throws TypeError when `created` has fields besides `{ uri, cid }` (`subjects`,
+ * // `location`, `description` or `tags`, when the input had them).
  * await deleteAttachment(context, { attachment: created });
  *
  * // Right: pass only the URI and CID.

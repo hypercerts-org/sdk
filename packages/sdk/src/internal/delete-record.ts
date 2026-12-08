@@ -13,8 +13,8 @@ import { submitDelete } from "./submit-writes.js";
 
 /**
  * The record a delete operation removes: `{ uri, cid? }`. Take `uri` and `cid` from the result of
- * the create function; do not pass the whole result, which has more fields and is rejected with
- * `TypeError`.
+ * the create function; do not pass the whole result, which is rejected with `TypeError` when it has
+ * fields besides `uri` and `cid`, as most create results do.
  */
 export interface DeleteRecord {
   /**
