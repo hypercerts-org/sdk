@@ -1,5 +1,5 @@
-import type { CidString } from "@atproto/lex";
-import type { BuildContext } from "./build-context.js";
+import type { CidString, l } from "@atproto/lex";
+import { type BuildContext, invalidUpdatedRecord } from "./build-context.js";
 import { assertPatchedMediaLimits, type MediaEntry, uploadPatchedMedia } from "./media.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import type { RecordKind } from "./record-kind.js";
@@ -12,6 +12,33 @@ export type PatchToResult<TResult> = (
   created: ReadonlyMap<Slot, PreparedRecord>,
   refOf: ReferenceOf,
 ) => TResult;
+
+/** Ensures at least one patchable field in `fields` is defined on `parsed`, else throws `TypeError`. */
+export function assertHasPatchField<T extends object>(
+  build: BuildContext,
+  parsed: T,
+  fields: readonly (keyof T & string)[],
+): void {
+  if (fields.some((field) => parsed[field] !== undefined)) return;
+  throw new TypeError(
+    `${build.operation}: input must set at least one field to update (${fields.join(", ")}). Nothing was sent.`,
+  );
+}
+
+/**
+ * Validates `preview` against `schema` before network work (blob uploads or slot preparation),
+ * throwing `TypeError` if any scalar/inline field violates the lexicon.
+ */
+export function assertValidPatchPreview<S extends l.RecordSchema>(
+  build: BuildContext,
+  schema: S,
+  noun: string,
+  preview: Omit<l.InferInput<S>, "$type">,
+): void {
+  const checked = schema.safeValidate(schema.build(preview));
+  if (checked.success) return;
+  throw invalidUpdatedRecord(build, noun, schema, checked.reason);
+}
 
 /**
  * Copies `current` (dropping `$type`), removes any field in `keys` cleared with `null`, and

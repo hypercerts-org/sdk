@@ -332,6 +332,9 @@ describe("updateOrganization", () => {
     }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(WriteRejectedError);
     expect((err as WriteRejectedError).code).toBe("InvalidSwap");
+    // The logo was uploaded before this second read, and the message says it stays unreferenced.
+    expect((err as WriteRejectedError).message).toMatch(/any uploaded blobs are unreferenced/);
+    expect((err as WriteRejectedError).message).toMatch(/or without expectedCid\./);
     expect(pinned.puts).toHaveLength(0);
   });
 

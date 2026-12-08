@@ -6,19 +6,20 @@ import {
   planActivityEntry,
 } from "../activity/activity-entry.js";
 import type { SDKContext } from "../context.js";
-import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
-import { describeError } from "../internal/describe.js";
+import {
+  type BuildContext,
+  createBuildContext,
+  parseInput,
+  prepareUpdated,
+} from "../internal/build-context.js";
 import { compact, strictObject } from "../internal/input.js";
-import { type PreparedRecord, prepareRewrite } from "../internal/prepare-record.js";
+import type { PreparedRecord } from "../internal/prepare-record.js";
+import { parseOwnTargetUri } from "../internal/record-update.js";
 import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
 import { prepareSlots } from "../internal/slots.js";
 import { submitWrites } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
-import {
-  assertCollectionCapacity,
-  parseOwnCollectionUri,
-  validateStoredCollection,
-} from "./collection-record.js";
+import { assertCollectionCapacity, validateStoredCollection } from "./collection-record.js";
 
 const collectionRef = strictObject({ uri: l.string() });
 
@@ -69,7 +70,7 @@ export async function addActivity(
 ): Promise<StrongRef & { activity: ActivityEntryResult }> {
   const build = createBuildContext(context, operation, options);
   const { uri, activity: activityValue, weight } = parseAddInput(build, target.field, input);
-  const rkey = parseOwnCollectionUri(build, target.field, target.noun, uri);
+  const rkey = parseOwnTargetUri(build, target.field, collection.main.$type, target.noun, uri);
   const planned = planActivityEntry(build, "input.activity", activityValue);
   checkCollection(build, target, await readRecord(context, uri, build.operation));
 
@@ -121,19 +122,13 @@ async function appendItem(
 ): Promise<PreparedRecord> {
   const current = checkCollection(build, target, stored);
   const items = current.items ?? [];
-  try {
-    return await prepareRewrite(
-      build.did,
-      collection.main,
-      { ...current, items: [...items, item] },
-      rkey,
-    );
-  } catch (error) {
-    throw new TypeError(
-      `${build.operation}: the updated ${target.noun} is not a valid ${collection.main.$type} record: ${describeError(error)}. No record was written.`,
-      { cause: error },
-    );
-  }
+  return prepareUpdated(
+    build,
+    target.noun,
+    collection.main,
+    { ...current, items: [...items, item] },
+    rkey,
+  );
 }
 
 // The stored Collection, when it is valid, the operation accepts it, and it has room for one more

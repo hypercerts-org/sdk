@@ -30,8 +30,8 @@ import {
   validateStoredRecord,
 } from "../internal/record-update.js";
 import type { StoredRecord } from "../internal/resolve-record-ref.js";
-import type { SubmitOptions } from "../internal/submit-writes.js";
 import { type ReferenceOf, recordRef, resultOf, type Slot } from "../internal/slots.js";
+import type { SubmitOptions } from "../internal/submit-writes.js";
 import { locationKind } from "../location/create-location.js";
 import { type CreateVocabularyTagResult, vocabularyTagKind } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
@@ -55,14 +55,6 @@ export const MAX_COLLECTION_ITEMS = 1000;
  * every call: pass the Collection's current CID, or leave `cid` out.
  */
 export type CollectionTarget = RecordTarget;
-
-/** Checks before any request that `uri` names a Collection in the repository `build` writes to. */
-export const parseOwnCollectionUri = (
-  build: BuildContext,
-  field: string,
-  noun: string,
-  uri: string,
-): RecordKeyString => parseOwnTargetUri(build, field, collection.main.$type, noun, uri);
 
 /** Validates a stored `org.hypercerts.collection` record against its lexicon + optional check. */
 export const validateStoredCollection = (
@@ -128,9 +120,10 @@ export function startCollection<TParsed extends { collection: ParsedRecordTarget
   options?: WriteOptions,
 ): CollectionCall<TParsed> {
   const { build, parsed } = startCall(context, spec.operation, spec.schema, input, options);
-  const rkey = parseOwnCollectionUri(
+  const rkey = parseOwnTargetUri(
     build,
     "input.collection",
+    collection.main.$type,
     "Collection",
     parsed.collection.uri,
   );

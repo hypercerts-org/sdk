@@ -7,20 +7,21 @@ import {
   createBuildContext,
   describeWrittenRepo,
   parseInput,
+  parseOwnRecordUri,
+  prepareUpdated,
 } from "./build-context.js";
 import { recordTarget } from "./delete-record.js";
 import { describeError } from "./describe.js";
 import { strictObject } from "./input.js";
 import type { MediaEntry } from "./media.js";
-import { type PatchToResult, preparePatchWrites } from "./patch.js";
-import { type PreparedRecord, prepareRewrite } from "./prepare-record.js";
 import {
-  assertRecordUriOfType,
-  parseRecordUri,
-  readRecord,
-  type StoredRecord,
-} from "./resolve-record-ref.js";
-import { assertHasPatchField, assertValidPatchPreview } from "./singleton.js";
+  assertHasPatchField,
+  assertValidPatchPreview,
+  type PatchToResult,
+  preparePatchWrites,
+} from "./patch.js";
+import type { PreparedRecord } from "./prepare-record.js";
+import { readRecord, type StoredRecord } from "./resolve-record-ref.js";
 import type { ReferenceOf, Slot } from "./slots.js";
 import { type SubmitOptions, submitWrites } from "./submit-writes.js";
 
@@ -59,7 +60,7 @@ export interface ParsedRecordTarget {
 
 /**
  * Checks before any request that `uri` names a record of `collection` in the repository `build`
- * writes to, and returns its record key.
+ * writes to, and returns its record key. `field` names the input field in the messages.
  */
 export function parseOwnTargetUri(
   build: BuildContext,
@@ -68,20 +69,17 @@ export function parseOwnTargetUri(
   noun: string,
   uri: string,
 ): RecordKeyString {
-  const parsed = parseRecordUri(uri, build.operation);
-  assertRecordUriOfType(
-    build.operation,
-    `${field}.uri`,
+  return parseOwnRecordUri(
+    build,
     uri,
-    [collection],
-    `it must be of type ${collection}`,
-  );
-  if (parsed.did !== build.did) {
-    throw new TypeError(
-      `${build.operation}: ${field}.uri is in the repository of ${parsed.did}, but this operation writes to ${describeWrittenRepo(build)} and changes only that repository's own ${noun}s: ${uri}.`,
-    );
-  }
-  return parsed.rkey;
+    collection,
+    {
+      collection: `it must be of type ${collection}`,
+      repository: (did) =>
+        `${build.operation}: ${field}.uri is in the repository of ${did}, but this operation writes to ${describeWrittenRepo(build)} and changes only that repository's own ${noun}s: ${uri}.`,
+    },
+    `${field}.uri`,
+  ).rkey;
 }
 
 /**
@@ -111,24 +109,36 @@ export function validateStoredRecord<S extends l.RecordSchema>(
 }
 
 /**
- * Fails before writing when the caller passed an expected `cid` that does not match the stored
- * record's CID. Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`,
- * `attempted: []`). `afterUploads` is true when the check runs on the read after the uploads, so
- * blobs may already be uploaded.
+ * Fails before writing when the caller passed an expected CID that does not match the stored
+ * record's. `stored` is `undefined` for a singleton that does not exist, and `expectedCid` is
+ * `null` to require that it does not. Throws {@link WriteRejectedError} (`status: 400`,
+ * `code: "InvalidSwap"`, `attempted: []`). `afterUploads` is true when the check runs on the read
+ * after the uploads, so blobs may already be uploaded. `cidLabel` names the input the caller can
+ * leave out in the advice to call again, for example `expectedCid`.
  */
 export function assertExpectedRecordCid(
   build: BuildContext,
   noun: string,
-  stored: StoredRecord,
-  expectedCid: CidString | undefined,
+  uri: string,
+  stored: StoredRecord | undefined,
+  expectedCid: CidString | null | undefined,
   afterUploads = false,
+  cidLabel = "a CID",
 ): void {
-  if (expectedCid === undefined || stored.ref.cid === expectedCid) return;
-  const suffix = afterUploads
+  if (expectedCid === undefined) return;
+  const actualCid = stored?.ref.cid ?? null;
+  if (actualCid === expectedCid) return;
+  const reason =
+    expectedCid === null
+      ? `already exists (CID ${actualCid}), but expectedCid was null`
+      : actualCid === null
+        ? `does not exist, but expectedCid was ${expectedCid}`
+        : `no longer has the version (CID ${expectedCid}) that was given (current CID is ${actualCid})`;
+  const outcome = afterUploads
     ? "so nothing was written (any uploaded blobs are unreferenced)."
     : "so nothing was written.";
   throw new WriteRejectedError(
-    `${build.operation}: the ${noun} ${stored.ref.uri} no longer has the version (CID ${expectedCid}) that was given (current CID is ${stored.ref.cid}), ${suffix} The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without a CID.`,
+    `${build.operation}: the ${noun} ${uri} ${reason}, ${outcome} The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without ${cidLabel}.`,
     [],
     { status: 400, code: "InvalidSwap" },
   );
@@ -145,7 +155,7 @@ export async function readOwnRecord<S extends l.RecordSchema>(
 ): Promise<{ readonly stored: StoredRecord; readonly current: l.InferOutput<S> }> {
   const stored = await readRecord(build.context, target.uri, build.operation);
   const current = validateStoredRecord(build, schema, noun, stored, check);
-  assertExpectedRecordCid(build, noun, stored, target.cid, afterUploads);
+  assertExpectedRecordCid(build, noun, stored.ref.uri, stored, target.cid, afterUploads);
   return { stored, current };
 }
 
@@ -161,15 +171,7 @@ export async function submitRecordUpdate<S extends l.RecordSchema>(
   swapCommit?: CidString | undefined,
   retry?: Pick<SubmitOptions, "retrySafe" | "retrySafeReason">,
 ): Promise<PreparedRecord> {
-  let updated: PreparedRecord;
-  try {
-    updated = await prepareRewrite(build.did, schema, nextRecord, rkey);
-  } catch (error) {
-    throw new TypeError(
-      `${build.operation}: the updated ${noun} is not a valid ${schema.$type} record: ${describeError(error)}. No record was written.`,
-      { cause: error },
-    );
-  }
+  const updated = await prepareUpdated(build, noun, schema, nextRecord, rkey);
   await submitWrites(build, creates, {
     updates: [{ record: updated, swapRecord, noun }],
     swapCommit,

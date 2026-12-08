@@ -1,13 +1,7 @@
 import { l } from "@atproto/lex";
 import * as organization from "@hypercerts-org/lexicon/app/certified/actor/organization";
 import type { SDKContext } from "../context.js";
-import {
-  compact,
-  nullableMedia,
-  nullableText,
-  optionalText,
-  strictObject,
-} from "../internal/input.js";
+import { compact, nullableMedia, nullableText, strictObject } from "../internal/input.js";
 import {
   type LeafletDocument,
   patchedLongDescription,
@@ -20,7 +14,7 @@ import { expectedCidSchema, runSingletonPatch } from "../internal/singleton.js";
 import { type ExistingRecord, recordRef, type SupportingRecordRef } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import type { WriteOptions } from "../write-options.js";
-import type { OrganizationUrl } from "./build-organization.js";
+import { type OrganizationUrl, urlItem } from "./build-organization.js";
 
 /**
  * Fields to set or clear on the account's `app.certified.actor.organization` record at key `self`.
@@ -109,7 +103,6 @@ export interface UpdateOrganizationResult extends StrongRef {
 }
 
 const MAX_ADDITIONAL_LOCATIONS = 1000;
-const urlItem = strictObject({ url: l.string(), label: optionalText });
 
 const updateOrganizationInput = strictObject({
   expectedCid: expectedCidSchema,

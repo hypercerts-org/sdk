@@ -9,7 +9,7 @@ import type { ResolvedCgsConfig, SDKContext } from "../context.js";
 import type { WriteOptions } from "../write-options.js";
 import { cgsTarget } from "./cgs-target.js";
 import { describeError, describeValue } from "./describe.js";
-import { type PreparedRecord, prepareRecord } from "./prepare-record.js";
+import { type PreparedRecord, prepareRecord, prepareRewrite } from "./prepare-record.js";
 import { assertRecordUriOfType, parseRecordUri } from "./resolve-record-ref.js";
 import { hasClient, pdsTarget, type WriteTarget } from "./write-target.js";
 
@@ -162,21 +162,60 @@ export function describeWrittenRepo(build: BuildContext): string {
  *
  * Throws TypeError: what `parseRecordUri` throws, or the message `reject` gives for a record of
  * another collection (`reject.collection`, given that collection) or of another account
- * (`reject.repository`, given its DID).
+ * (`reject.repository`, given its DID). `reject.collection` may be a function that words the whole
+ * message, or the text that completes "<field> points at ..., but " (see `assertRecordUriOfType`),
+ * where `field` names the input field in that message (default `"uri"`).
  */
 export function parseOwnRecordUri(
   build: BuildContext,
   uri: string,
   collection: string,
   reject: {
-    collection: (actual: string) => string;
+    collection: string | ((actual: string) => string);
     repository: (did: string) => string;
   },
+  field = "uri",
 ) {
   const parsed = parseRecordUri(uri, build.operation);
-  assertRecordUriOfType(build.operation, "uri", uri, [collection], reject.collection);
+  assertRecordUriOfType(build.operation, field, uri, [collection], reject.collection);
   if (parsed.did !== build.did) throw new TypeError(reject.repository(parsed.did));
   return parsed;
+}
+
+/**
+ * The TypeError for an updated version of an existing record that its lexicon rejects. Says that no
+ * record was written, so every operation that changes a record words this refusal the same way.
+ */
+export function invalidUpdatedRecord(
+  build: BuildContext,
+  noun: string,
+  schema: l.RecordSchema,
+  cause: unknown,
+): TypeError {
+  return new TypeError(
+    `${build.operation}: the updated ${noun} is not a valid ${schema.$type} record: ${describeError(cause)}. No record was written.`,
+    { cause },
+  );
+}
+
+/**
+ * Validates the updated version of an existing record against its lexicon and prepares it for
+ * writing under the `rkey` it already has, without its stale `signatures` (see `prepareRewrite`).
+ *
+ * Throws TypeError (see `invalidUpdatedRecord`) when the record is not valid for its lexicon.
+ */
+export async function prepareUpdated<S extends l.RecordSchema>(
+  build: BuildContext,
+  noun: string,
+  schema: S,
+  record: Omit<l.InferInput<S>, "$type">,
+  rkey: RecordKeyString,
+): Promise<PreparedRecord> {
+  try {
+    return await prepareRewrite(build.did, schema, record, rkey);
+  } catch (error) {
+    throw invalidUpdatedRecord(build, noun, schema, error);
+  }
 }
 
 /**
