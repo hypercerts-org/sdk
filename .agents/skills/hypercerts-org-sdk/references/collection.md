@@ -113,7 +113,7 @@ Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `Write
 
 ### Uploads are outside the commit
 
-`Blob`/`File` values are uploaded before the repository is read and are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A bad URI, a bad `activity`, another account's Collection, or a missing, invalid or full Collection fails before any upload (the Collection is read once up front, then again after the latest commit for the guarded write).
+`Blob`/`File` values are uploaded before the repository is read and are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A bad URI, a bad `activity`, another account's Collection, or a missing, invalid or full Collection fails before any upload, unless another writer changes it during the uploads (the Collection is read once up front, then again after the latest commit for the guarded write).
 
 ### `AddActivityToCollectionInput`
 
