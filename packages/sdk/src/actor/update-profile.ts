@@ -80,12 +80,14 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  * @throws {@link RecordResolutionError} The existing profile or repository PDS cannot be read
  *   (`reason: "not_found"`, `"invalid"`, or `"unavailable"` — for example a missing `{ repo }`
  *   DID), or the stored profile is not a valid `app.certified.actor.profile` record
- *   (`reason: "invalid"`). Nothing is uploaded or written.
+ *   (`reason: "invalid"`). Nothing is written. If the read that failed is the one after an
+ *   `avatar` or `banner` upload, the uploaded blobs stay on the PDS, unreferenced.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `expectedCid` does not match or the profile changed (or was created)
- *   concurrently. Nothing was written; read the profile afresh and call again.
+ *   concurrently. Nothing was written. Without `expectedCid`, call again to read afresh; a stale
+ *   `expectedCid` fails again, so call again with the profile's current CID, or without it.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported a different URI or CID than computed.
@@ -95,6 +97,9 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  * URL strings in `avatar`, `banner` and `website` are stored as given and never fetched. `Blob` or
  * `File` values in `avatar` (up to 5 MB) and `banner` (up to 10 MB) are uploaded only after the
  * current profile is read, `expectedCid` is checked, and scalar fields pass lexicon validation.
+ * Uploaded blobs are not rolled back if the write fails; see {@link uploadBlob}. The profile is read
+ * again before the write and `expectedCid` is checked again, so a change that lands during the
+ * uploads fails after the blobs are uploaded.
  *
  * Uses `putRecord` guarded by `swapRecord` (the existing CID when updating, or `null` when creating
  * on the account's own PDS), so unrelated writes to the repository do not conflict. With OAuth, the

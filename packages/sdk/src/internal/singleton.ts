@@ -86,8 +86,9 @@ export async function readAndCheckSingleton<S extends l.RecordSchema>(
 }
 
 /**
- * Enforces an explicit `expectedCid` against the read singleton state before uploading blobs or
- * writing. Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`, `attempted: []`).
+ * Enforces an explicit `expectedCid` against the read singleton state before writing. The upserts
+ * read twice, before and after their uploads, so this can fail after blobs were uploaded. Throws
+ * {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`, `attempted: []`).
  */
 export function assertExpectedSingletonCid(
   build: BuildContext,
@@ -106,7 +107,7 @@ export function assertExpectedSingletonCid(
         ? `does not exist, but expectedCid was ${expectedCid}`
         : `no longer has the version (CID ${expectedCid}) that was given (current CID is ${actualCid})`;
   throw new WriteRejectedError(
-    `${build.operation}: the ${noun} ${uri} ${reason}, so nothing was written. The SDK neither retries nor merges. Read the ${noun} afresh and call again.`,
+    `${build.operation}: the ${noun} ${uri} ${reason}, so nothing was written. The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without expectedCid.`,
     [],
     { status: 400, code: "InvalidSwap" },
   );

@@ -161,15 +161,18 @@ const PATCH_FIELDS = [
  *   `expectedCid`, or a resulting record that fails lexicon validation. Input, scalar-field and
  *   supporting-record checks run before `logo` upload; nothing is written.
  * @throws {@link RecordResolutionError} The existing organization, a referenced `{ uri }` record,
- *   or a repository PDS cannot be read (`reason: "not_found"`, `"invalid"`, or `"unavailable"`),
- *   or the stored organization is not a valid `app.certified.actor.organization` record
- *   (`reason: "invalid"`).
+ *   a repository PDS or its latest commit cannot be read (`reason: "not_found"`, `"invalid"`, or
+ *   `"unavailable"`), or the stored organization is not a valid
+ *   `app.certified.actor.organization` record (`reason: "invalid"`). Nothing is written. If the read
+ *   that failed is the one after an upload (a `logo`, or the `{ blob }` of a new location), the
+ *   uploaded blobs stay on the PDS, unreferenced.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `expectedCid` does not match or the organization (or repo, when
- *   also creating new locations) changed concurrently. Nothing was written; read afresh and call
- *   again.
+ *   also creating new locations) changed concurrently. Nothing was written. Without
+ *   `expectedCid`, call again to read afresh; a stale `expectedCid` fails again, so call again with
+ *   the organization's current CID, or without it.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
@@ -181,6 +184,11 @@ const PATCH_FIELDS = [
  * `{ uri }` values in `location`, `additionalLocations` and `longDescription` are strong
  * references: each record is read to pin its current CID. URL strings in `logo` and `urls` are
  * stored as given and never fetched.
+ *
+ * A `Blob`/`File` `logo` and the `{ blob }` of a new location are uploaded before the write and
+ * are not rolled back if it fails; see {@link uploadBlob}. The organization is read again before
+ * the write and `expectedCid` is checked again, so a change that lands during the uploads fails
+ * after the blobs are uploaded.
  *
  * When no new locations are created, the call sends a single `putRecord` guarded by `swapRecord`
  * (the existing CID when updating, or `null` when creating on the account's own PDS), so unrelated

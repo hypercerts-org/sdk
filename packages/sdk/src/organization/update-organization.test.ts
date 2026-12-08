@@ -273,6 +273,32 @@ describe("updateOrganization", () => {
     expect((raceErr as WriteRejectedError).code).toBe("InvalidSwap");
   });
 
+  it("says the blobs were already uploaded when a new location's blob was uploaded and the later read fails", async () => {
+    let uploaded = false;
+    const { context, puts } = fakeRepo({
+      records: { [orgUri]: baseOrg },
+      onRequest: (method) => {
+        if (method === "com.atproto.repo.uploadBlob") uploaded = true;
+        else if (method === "com.atproto.repo.getRecord" && uploaded) {
+          throw new TypeError("fetch failed");
+        }
+      },
+    });
+
+    // No `logo`: the only upload is the blob of the new location.
+    const error = await updateOrganization(context, {
+      location: {
+        ...newLocation,
+        location: { blob: new Blob([new Uint8Array([1, 2, 3])], { type: "application/geo+json" }) },
+      },
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect((error as Error).message).toMatch(/nothing was written \(the blobs it uploaded/);
+    expect((error as Error).message).not.toMatch(/uploaded or written/);
+    expect(puts).toHaveLength(0);
+  });
+
   it("handles concurrent creation between Read 1 and Read 2 (merges when unpinned, rejects when expectedCid: null)", async () => {
     const logoBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
 

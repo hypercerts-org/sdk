@@ -135,7 +135,9 @@ export async function preparePatchWrites<
   const refOf: ReferenceOf = prepared?.refOf ?? missingRef;
   const head = created.size === 0 ? undefined : await build.target.readHead();
 
-  if (hasNetworkWork) state = await read({ afterUploads: uploadsBlobs });
+  // `prepareSlots` uploads the blobs of new supporting records too, so ask what was uploaded, not
+  // only whether the record's own media were.
+  if (hasNetworkWork) state = await read({ afterUploads: build.uploads.size > 0 });
 
   return { state, media, created, refOf, head };
 }
