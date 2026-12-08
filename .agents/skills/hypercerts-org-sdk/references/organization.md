@@ -115,7 +115,7 @@ Every field is optional.
 
 ## updateOrganization
 
-Updates (or creates at `self` if absent) `app.certified.actor.organization/self`, preserving `createdAt`, non-plain `longDescription` values (such as a `LeafletDocument` or external record ref) when omitted, and any extra fields:
+Updates (or creates at `self` if absent) `app.certified.actor.organization/self`, preserving `createdAt`, non-plain `longDescription` values (such as a `LeafletDocument` or external record ref) when omitted, and any extra fields (existing `signatures` are removed, because they do not cover the new content):
 
 ```ts
 import { updateOrganization } from "@hypercerts-org/sdk/organization";

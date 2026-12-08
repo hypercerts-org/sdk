@@ -241,7 +241,7 @@ Updates an existing `org.hypercerts.claim.activity` record in your repository (o
 import { updateActivity } from "@hypercerts-org/sdk/activity";
 
 const updated = await updateActivity(context, {
-  activity: { uri: created.uri, cid: created.cid }, // `cid` optional: fails with InvalidSwap before uploads if stale
+  activity: { uri: created.uri, cid: created.cid }, // `cid` optional: a stale one fails with InvalidSwap, also after uploads
   title: "Reforestation — Phase 1 (revised)",
   endDate: "2024-12-15T00:00:00Z", // checked against startDate (including stored startDate) before image upload
   langs: null, // `null` clears optional fields; `undefined`/omitted keeps them
@@ -250,8 +250,10 @@ const updated = await updateActivity(context, {
 
 - Required fields (`title`, `shortDescription`) cannot be set to `null`. At least one patchable field must be provided.
 - When `shortDescription` changes and `shortDescriptionFacets` is omitted, stale facets are dropped automatically.
-- Supporting fields: `rights` and `locations` accept new record data, `{ uri }` of an existing record, or `null` to clear; `contributors` accepts `{ identity, details?, weight? }` entries (with new record data, `{ uri }`, or `{ inline }`) or `null` to clear; `workScope` accepts a string, a CEL scope (`{ expression, usedTags, version?, createdAt? }`), or `null` to clear; `description` accepts plain text, a Leaflet document, `{ uri }` of an existing record (never new document data), or `null` to clear. When no new supporting records are created, the SDK sends a single `putRecord` + `swapRecord`; when creating new supporting records it sends one atomic `applyWrites` + `swapCommit` (or sequential CGS requests with `PartialWriteError` on `{ repo }`).
+- Supporting fields: `rights` accepts new record data, `{ uri }` of an existing record, or `null` to clear; `locations` is an array of new location data or `{ uri }` entries (for example `[{ uri }, newLocation]`), or `null` to clear; `contributors` accepts `{ identity, details?, weight? }` entries (with new record data, `{ uri }`, or `{ inline }`) or `null` to clear; `workScope` accepts a string, a CEL scope (`{ expression, usedTags, version?, createdAt? }`), or `null` to clear; `description` accepts plain text, a Leaflet document, `{ uri }` of an existing record (never new document data), or `null` to clear. When no new supporting records are created, the SDK sends a single `putRecord` + `swapRecord`; when creating new supporting records it sends one atomic `applyWrites` + `swapCommit` (or sequential CGS requests with `PartialWriteError` on `{ repo }`).
 - Updating an Activity does not rewrite Projects or Collections that reference its previous CID.
+- `activity.cid` is checked before the first upload and again before the write, so a change that lands during an upload fails with `InvalidSwap` after the blobs are uploaded, and uploaded blobs are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A stale `cid` fails every time: pass the current CID, or none.
+- An Activity or `{ uri }` that cannot be read, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), nothing written.
 
 ## `deleteActivity`
 

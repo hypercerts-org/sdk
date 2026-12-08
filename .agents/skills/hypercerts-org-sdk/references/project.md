@@ -100,7 +100,7 @@ Updates metadata and/or `activities` on an existing Project (`org.hypercerts.col
 import { updateProject } from "@hypercerts-org/sdk/project";
 
 const updated = await updateProject(context, {
-  project: { uri: project.uri, cid: project.cid }, // `cid` optional: fails with InvalidSwap before uploads if stale
+  project: { uri: project.uri, cid: project.cid }, // `cid` optional: a stale one fails with InvalidSwap, also after uploads
   title: "Phobjikha valley restoration — 2026",
   shortDescription: null, // clears summary and stale shortDescriptionFacets
   activities: [
@@ -111,9 +111,11 @@ const updated = await updateProject(context, {
 ```
 
 - Verifies the stored Collection has `type: "project"`; refuses favorites or other Collection types with `TypeError` advising `updateCollection`. Passing `type` or `items` also throws `TypeError`.
-- When `activities` is given, it replaces **only** `org.hypercerts.claim.activity` items while preserving any non-Activity items (Features, nested Collections) untouched after them. Combined count must stay ≤ 1,000. Passing `activities: []` drops all Activity items (and omits `items` if no non-Activity items remain).
+- When `activities` is given, it replaces **only** `org.hypercerts.claim.activity` items and keeps non-Activity items (Features, nested Collections) in their order: the new Activities take the place of the first existing Activity, so non-Activity items that were before it stay before it and the rest stay after it (they stay at the end when the Project had no Activities). Combined count must stay ≤ 1,000. An entry without `weight` keeps the weight an Activity already in the Project has; `weight: null` removes it. Passing `activities: []` drops all Activity items (and omits `items` if no non-Activity items remain).
 - Omitted fields keep their existing values (including `type`, `createdAt`, Leaflet `description` and untouched `items`); existing `signatures` are removed, because they do not cover the new content; `null` clears optional metadata fields (`shortDescription`, `shortDescriptionFacets`, `description`, `langs`, `avatar`, `banner`, `location`, `tags`).
 - Sends `putRecord` + `swapRecord` when no new records are created, or one atomic `applyWrites` + `swapCommit` when creating new Activities, location or tags (sequential CGS requests with `PartialWriteError` on `{ repo }`).
+- `project.cid` is checked before the first upload and again before the write, so a change that lands during an upload fails with `InvalidSwap` after the blobs are uploaded, and uploaded blobs are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A stale `cid` fails every time: pass the current CID, or none.
+- A Project or `{ uri }` that cannot be read, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), nothing written.
 
 ## addActivityToProject
 

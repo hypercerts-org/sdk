@@ -153,7 +153,7 @@ Updates an existing `org.hypercerts.context.attachment` record in your repo (or 
 import { updateAttachment } from "@hypercerts-org/sdk/context";
 
 const updated = await updateAttachment(context, {
-  attachment: { uri: attachment.uri, cid: attachment.cid }, // `cid` optional: fails with InvalidSwap before uploads if stale
+  attachment: { uri: attachment.uri, cid: attachment.cid }, // `cid` optional: a stale one fails with InvalidSwap, also after uploads
   title: "Field survey, June 2026 (final)",
   content: [
     { blobCid: existingBlobCid }, // keeps an existing smallBlob from the stored Attachment without re-uploading
@@ -167,6 +167,8 @@ const updated = await updateAttachment(context, {
 - Every `{ blobCid }` entry in `content` must match a `smallBlob` already present in the stored Attachment's `content` (checked before any new `Blob`s are uploaded; an unknown CID throws `TypeError`).
 - `title` is required on the record and cannot be `null`. Clearing or changing `shortDescription` without passing `shortDescriptionFacets` removes stale facets automatically; passing non-empty facets when the Attachment would have no `shortDescription` throws `TypeError`.
 - Sends `putRecord` + `swapRecord` when no new `location` or `tags` are created, or one atomic `applyWrites` + `swapCommit` when creating them (sequential CGS requests with `PartialWriteError` on `{ repo }`).
+- `attachment.cid` and every `{ blobCid }` are checked before the first upload and again before the write, so a change that lands during an upload fails with `InvalidSwap` after the blobs are uploaded, and uploaded blobs are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A stale `cid` fails every time: pass the current CID, or none.
+- An Attachment or `{ uri }` that cannot be read, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), nothing written.
 
 ## `deleteAttachment`
 
