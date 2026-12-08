@@ -242,12 +242,7 @@ export async function updateOrganization(
       buildRecord: (current, media, refOf, skipSlots) =>
         compact({
           ...patch.applyNullableFields(current, parsed, SCALAR_FIELDS),
-          urls:
-            parsed.urls === undefined
-              ? current?.urls
-              : parsed.urls === null
-                ? undefined
-                : parsed.urls.map((item) => compact({ url: item.url, label: item.label })),
+          urls: patchedUrls(parsed.urls, current?.urls),
           logo: resolvePatchedMedia(
             parsed.logo,
             current?.logo,
@@ -289,6 +284,16 @@ export async function updateOrganization(
       }),
     };
   });
+}
+
+// `undefined` keeps the stored URLs, `null` removes them, and a list replaces them.
+function patchedUrls(
+  input: readonly OrganizationUrl[] | null | undefined,
+  current: organization.Main["urls"],
+) {
+  if (input === undefined) return current;
+  if (input === null) return undefined;
+  return input.map((item) => compact({ url: item.url, label: item.label }));
 }
 
 const ORGANIZATION_SPEC = {
