@@ -102,7 +102,8 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * record.
  * @throws {@link RecordResolutionError} For organization writes through CGS, if the organization's
  * PDS cannot be found or the SDK cannot check whether the organization already has a profile.
- * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written.
+ * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written, but the
+ * check comes after the avatar and banner are uploaded, so those blobs stay uploaded.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods, refTo } from "../test-utils/fake-repo.js";
 import {
@@ -20,6 +21,10 @@ const tag = (category: string, key: string) => ({
 });
 
 describe("createVocabularyTag", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("creates one tag at <category>.<key> with putRecord, only if absent, and reports the result", async () => {
     const { context, requests, puts } = fakeRepo();
 
@@ -162,6 +167,32 @@ describe("createVocabularyTag", () => {
     );
 
     expect(methods(requests).every((method) => method === "com.atproto.repo.getRecord")).toBe(true);
+  });
+
+  it("checks a single tag's key through CGS only after uploading its referenceDocument", async () => {
+    const { context, calls, of } = fakeCgs({
+      answerOrgPds: (url) =>
+        url.pathname.endsWith("com.atproto.repo.getRecord")
+          ? json(500, { error: "InternalServerError" })
+          : undefined,
+    });
+
+    const error = await createVocabularyTag(
+      context,
+      {
+        ...tag("land-cover", "mangrove"),
+        referenceDocument: new Blob(["doc"], { type: "application/pdf" }),
+      },
+      { repo: ORG },
+    ).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error.message).toMatch(/cannot check whether .* already exists/);
+    expect(calls.filter((call) => /uploadBlob|getRecord/.test(call))).toEqual([
+      "cgs app.certified.group.repo.uploadBlob",
+      "org com.atproto.repo.getRecord",
+    ]);
+    expect(of("createRecord")).toHaveLength(0);
   });
 
   it.each([

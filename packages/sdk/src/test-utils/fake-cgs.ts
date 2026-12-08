@@ -47,6 +47,11 @@ export interface FakeCgsOptions {
    * CGS requests from 0, across all methods.
    */
   answer?: (request: CgsRequest, index: number) => Response | undefined;
+  /**
+   * Replaces the fake organization PDS's answer to a read. Return undefined to let the fake answer;
+   * `calls` records the read either way.
+   */
+  answerOrgPds?: (url: URL) => Response | undefined;
   /** Makes the account's PDS refuse `getServiceAuth` when this returns a response; `index` counts token requests from 0. */
   refuseServiceAuth?: (index: number) => Response | undefined;
   /**
@@ -225,6 +230,8 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
 
   function orgPds(url: URL): Response {
     calls.push(`org ${url.pathname.slice(6)}`);
+    const replaced = options.answerOrgPds?.(url);
+    if (replaced !== undefined) return replaced;
     if (url.pathname.endsWith("com.atproto.sync.getLatestCommit")) {
       return json(200, { cid: HEAD, rev: "3k2a4b5c6d7e8" });
     }
