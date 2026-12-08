@@ -88,16 +88,20 @@ const addCollectionItemsSpec = {
  *   vocabulary tag keys, more than 200 records in one write, a Collection URI of another lexicon or
  *   repository, or a resulting record that fails lexicon validation. Input and write-limit checks
  *   run before uploads; nothing is written.
- * @throws {@link RecordResolutionError} The Collection, a referenced `{ uri }` item, or a
- *   repository cannot be read (`reason: "not_found"`, `"invalid"`, or `"unavailable"`), or the
- *   stored Collection is not a valid `org.hypercerts.collection` record (`reason: "invalid"`).
+ * @throws {@link RecordResolutionError} The Collection, a referenced `{ uri }` item or a
+ *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
+ *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);
+ *   or the stored Collection is not a valid `org.hypercerts.collection` record (`reason:
+ *   "invalid"`). Nothing was written.
  * @throws {@link RecordAlreadyExistsError} A new supporting record (such as a vocabulary tag) has a
  *   key that is already taken. Nothing is uploaded or written.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `collection.cid` does not match or the Collection (or repo, when
- *   creating inline items) changed concurrently. Nothing was written; read afresh and call again.
+ *   creating inline items) changed concurrently. Nothing was written. Without a pinned
+ *   `collection.cid`, call again to read afresh; a stale `collection.cid` fails again, so call
+ *   again without it, or with the Collection's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
@@ -120,6 +124,11 @@ const addCollectionItemsSpec = {
  * (`{ repo: orgDid }`), writes are sent one record per request without `swapCommit` (though
  * `swapRecord` still guards the Collection update itself, and a mid-batch failure throws
  * {@link PartialWriteError}).
+ *
+ * Files of new inline items are uploaded before the write and are not rolled back if it fails; see
+ * {@link uploadBlob}. The Collection is read before the uploads and again before the write, and
+ * `collection.cid` and the 1,000-item limit are checked both times, so a change that lands during
+ * the uploads fails after the blobs are uploaded.
  *
  * @example
  * ```ts

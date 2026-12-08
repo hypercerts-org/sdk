@@ -28,8 +28,11 @@ export const MAX_COLLECTION_ITEMS = 1000;
  * @remarks
  * Pass `{ uri: created.uri, cid: created.cid }` rather than the whole result of
  * {@link createCollection}, which carries extra fields the strict input check rejects. When `cid`
- * is given, the SDK verifies the stored Collection still has that CID before uploading blobs or
- * writing, failing with {@link WriteRejectedError} (`code: "InvalidSwap"`) if it changed.
+ * is given, the SDK verifies the stored Collection still has that CID before uploading blobs and
+ * again before writing, failing with {@link WriteRejectedError} (`code: "InvalidSwap"`) if it
+ * changed. A change that lands during the uploads is therefore found after the blobs are uploaded;
+ * uploaded blobs are not rolled back (see {@link uploadBlob}). A stale `cid` fails the same way on
+ * every call: pass the Collection's current CID, or leave `cid` out.
  */
 export interface CollectionTarget {
   /**
@@ -42,6 +45,7 @@ export interface CollectionTarget {
    * The CID the Collection must still have for the change to apply. When given, a mismatch fails
    * with {@link WriteRejectedError} (`code: "InvalidSwap"`) and nothing is written. Absent: the
    * SDK reads the current version and guards the write against concurrent changes since that read.
+   * Calling again with a `cid` that is already stale fails again; use the current CID or none.
    */
   cid?: string | undefined;
 }
@@ -101,9 +105,10 @@ export function validateStoredCollection(
 }
 
 /**
- * Fails before any upload or write when the caller passed an expected `cid` that does not match
- * the stored Collection's CID. Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`)
- * with an empty `attempted` list, matching the PDS refusal when `swapRecord` is stale.
+ * Fails before writing when the caller passed an expected `cid` that does not match the stored
+ * Collection's CID. Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`) with an
+ * empty `attempted` list, matching the PDS refusal when `swapRecord` is stale. The operations read
+ * the Collection again after their uploads, so this can run after blobs were uploaded.
  */
 export function assertExpectedCid(
   build: BuildContext,
@@ -113,15 +118,16 @@ export function assertExpectedCid(
 ): void {
   if (expectedCid === undefined || stored.ref.cid === expectedCid) return;
   throw new WriteRejectedError(
-    `${build.operation}: the ${noun} ${stored.ref.uri} no longer has the version (CID ${expectedCid}) that was given (current CID is ${stored.ref.cid}), so nothing was written. The SDK neither retries nor merges. Read the ${noun} afresh and call again.`,
+    `${build.operation}: the ${noun} ${stored.ref.uri} no longer has the version (CID ${expectedCid}) that was given (current CID is ${stored.ref.cid}), so nothing was written. The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without a CID.`,
     [],
     { status: 400, code: "InvalidSwap" },
   );
 }
 
 /**
- * Fails before uploading or writing when appending `addingCount` items would exceed the lexicon's
- * 1,000-item limit.
+ * Fails before writing when appending `addingCount` items would exceed the lexicon's 1,000-item
+ * limit. The operations check on their first read, before any upload, and again on their second
+ * read, after uploads, so blobs may already be uploaded when the second check fails.
  */
 export function assertCollectionCapacity(
   build: BuildContext,
