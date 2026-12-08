@@ -179,6 +179,7 @@ describe("updateProfile", () => {
 
   it("enforces expectedCid (stale, null when exists, cid when absent) before uploading blobs", async () => {
     const avatarBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const storedCid = await cidOf(baseProfile);
 
     // Stale CID
     const stale = fakeRepo({ records: { [profileUri]: baseProfile } });
@@ -189,6 +190,9 @@ describe("updateProfile", () => {
     expect(staleErr).toBeInstanceOf(WriteRejectedError);
     expect((staleErr as WriteRejectedError).code).toBe("InvalidSwap");
     expect((staleErr as WriteRejectedError).attempted).toEqual([]);
+    expect((staleErr as WriteRejectedError).message).toContain(
+      `no longer has the version (CID ${OTHER_CID}) that was given (current CID is ${storedCid}), so nothing was written`,
+    );
     expect(methods(stale.requests)).toEqual(["com.atproto.repo.getRecord"]);
 
     // expectedCid: null when profile already exists
@@ -198,6 +202,9 @@ describe("updateProfile", () => {
     }).catch((err: unknown) => err);
     expect(existsErr).toBeInstanceOf(WriteRejectedError);
     expect((existsErr as WriteRejectedError).code).toBe("InvalidSwap");
+    expect((existsErr as WriteRejectedError).message).toContain(
+      `already exists (CID ${storedCid}), but expectedCid was null, so nothing was written`,
+    );
 
     // expectedCid: CID when profile does not exist
     const absent = fakeRepo();
@@ -207,6 +214,9 @@ describe("updateProfile", () => {
     }).catch((err: unknown) => err);
     expect(absentErr).toBeInstanceOf(WriteRejectedError);
     expect((absentErr as WriteRejectedError).code).toBe("InvalidSwap");
+    expect((absentErr as WriteRejectedError).message).toContain(
+      `does not exist, but expectedCid was ${CID}, so nothing was written`,
+    );
     expect(methods(absent.requests)).toEqual(["com.atproto.repo.getRecord"]);
   });
 
