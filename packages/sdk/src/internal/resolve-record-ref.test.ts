@@ -302,11 +302,10 @@ describe("resolveRecordRef", () => {
       expect(error).toBeInstanceOf(RecordResolutionError);
       return { target: error.target, reason: error.reason };
     };
-    // safeFetchWrap from @atproto-labs/fetch-node rejects a blocked address this way.
+    // How safeFetchWrap from @atproto-labs/fetch-node 0.4 rejects a forbidden protocol or port: a
+    // 400 that will not change on retry.
     const blocked = () =>
-      new TypeError("fetch failed", {
-        cause: Object.assign(new Error("Invalid hostname"), { statusCode: 400 }),
-      });
+      Object.assign(new Error('Forbidden protocol "http:"'), { statusCode: 400 });
 
     // Refused by the client's own PDS.
     const unauthorized = fakePds(() => json(401, { error: "AuthenticationRequired" })).context;
@@ -326,8 +325,17 @@ describe("resolveRecordRef", () => {
       });
     const uri = ownerUri("3k2a4b5c6d7e8");
     expect(await reasonFor(ownerPds(blocked), uri)).toEqual({ target: uri, reason: "invalid" });
-    const offline = () => new TypeError("fetch failed");
-    expect(await reasonFor(ownerPds(offline), uri)).toEqual({ target: uri, reason: "unavailable" });
+    // A blocked private address carries no status, so it cannot be told from a network error.
+    const privateAddress = () =>
+      new TypeError("fetch failed", {
+        cause: new Error(
+          "Blocked by url policy (https://127.0.0.1): Hostname is a non-unicast address",
+        ),
+      });
+    expect(await reasonFor(ownerPds(privateAddress), uri)).toEqual({
+      target: uri,
+      reason: "unavailable",
+    });
 
     // The owner's DID document: tombstoned (410), or its host blocked. The DID stays the target.
     const didLookup = (fetch: typeof globalThis.fetch) =>
@@ -338,6 +346,35 @@ describe("resolveRecordRef", () => {
       throw blocked();
     });
     expect(await reasonFor(blockedDid, uri)).toEqual({ target: OWNER, reason: "invalid" });
+  });
+
+  it("treats a failed DNS lookup as unavailable even though the fetch library reports it as a 400", async () => {
+    // @atproto-labs/fetch turns Node's ENOTFOUND into a 400 "Invalid hostname" and keeps the
+    // original error in the cause chain.
+    const dnsFailure = () =>
+      Object.assign(new Error("Invalid hostname"), {
+        statusCode: 400,
+        cause: new TypeError("fetch failed", {
+          cause: Object.assign(new Error("getaddrinfo ENOTFOUND owner-pds.test"), {
+            code: "ENOTFOUND",
+          }),
+        }),
+      });
+    const unauthorized = fakePds(() => json(401, { error: "AuthenticationRequired" })).context;
+    const context = createSDKContext({
+      client: unauthorized.client,
+      fetch: async (input) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.startsWith("https://plc.directory/")) return json(200, ownerDocument());
+        throw dnsFailure();
+      },
+    });
+    const uri = ownerUri("3k2a4b5c6d7e8");
+
+    const error = await resolveRecordRef(context, uri, OPERATION).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: uri, reason: "unavailable" });
   });
 
   it("uses context.fetch for did:web lookups and binds globalThis when context.fetch is omitted", async () => {

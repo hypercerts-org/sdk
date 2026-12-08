@@ -53,7 +53,8 @@ export const rightsKind: RecordKind<RightsInput> = recordKind(
  * @throws {@link TypeError} If `input` has an unknown field or a value the lexicon does not
  * allow, for example a `rightsName` over 100 characters. Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects the record.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
- * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
+ * was not sent; blobs uploaded earlier in the call stay uploaded.
  * @throws {@link Error} If the client is not authenticated, or the attachment upload fails.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:

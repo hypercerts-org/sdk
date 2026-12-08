@@ -64,7 +64,7 @@ export function serviceAuth(
         return { headers: { authorization: `Bearer ${body.token}` } };
       } catch (error) {
         throw new ServiceAuthError(
-          `${operation}: cannot get a service-auth token for ${lxm} from the account's PDS (${describeError(error)}), so nothing was sent to the Certified Group Service. With OAuth, the session needs the scope ${scopeFor(cgs.did, lxm)} (one such scope per CGS method: createRecord, putRecord, deleteRecord and uploadBlob).`,
+          `${operation}: cannot get a service-auth token for ${lxm} from the account's PDS (${describeError(error)}), so the ${lxm} request was not sent to the Certified Group Service (blobs uploaded earlier in this call stay uploaded). With OAuth, the session needs the scope ${scopeFor(cgs.did, lxm)} (one such scope per CGS method: createRecord, putRecord, deleteRecord and uploadBlob).`,
           lxm,
           { cause: error },
         );

@@ -155,7 +155,14 @@ export interface CreateSDKContextOptions {
    * Server-side applications should pass an SSRF-safe `fetch` (for example `safeFetchWrap` from
    * `@atproto-labs/fetch-node`) with a timeout and redirect policy: any account can publish an
    * arbitrary `#atproto_pds` URL in its DID document, and operations that pin a strong reference
-   * read from that PDS. Requests through `client` use the client's own transport.
+   * read from that PDS. Requests through `client` use the client's own transport, and a
+   * `didResolver` you pass does its own lookups without this `fetch`.
+   *
+   * Requests to the Certified Group Service also go through this `fetch`. `safeFetchWrap` blocks
+   * `http:`, custom ports and private or loopback addresses, so with a CGS at such an address (a
+   * local `http://localhost:3000`, or one on a private network) every CGS write fails as
+   * `WriteOutcomeUnknownError` although nothing was sent. Pass a `fetch` that lets the CGS
+   * host through, or omit `fetch` in that environment.
    */
   fetch?: typeof globalThis.fetch;
 }

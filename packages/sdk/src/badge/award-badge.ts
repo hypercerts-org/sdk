@@ -154,7 +154,8 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * @throws {@link RecordResolutionError} If the subject or existing definition cannot be read, or
  * the definition is not a valid `app.certified.badge.definition`. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS, if the account's PDS
- * refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * refuses or fails to issue a service-auth token. The request that needed the token was not sent;
+ * blobs uploaded earlier in the call stay uploaded.
  * @throws {@link Error} If the client is not authenticated or the icon upload fails. Nothing was
  * written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).

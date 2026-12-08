@@ -30,11 +30,12 @@ import {
  * not a tag's data or `{ uri }` (or combines `uri` with other fields, or points at another type of
  * record), more new records than one write holds, or a value the lexicon does not allow. Nothing
  * was written. Blobs may already have been uploaded when a lexicon rule rejects a record.
- * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
- * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
- * can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read.
+ * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written. New tags
+ * get generated keys, so no key is checked.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
- * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
+ * was not sent; blobs uploaded earlier in the call stay uploaded.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:

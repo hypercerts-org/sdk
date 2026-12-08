@@ -196,10 +196,12 @@ export class PartialWriteError extends WriteError {
  * signed-in account's PDS before sending a write to the Certified Group Service.
  *
  * @remarks
- * Nothing was sent to CGS for the request that needed this token. When it occurs during a
- * multi-record organization write after earlier records already landed, it is attached as
- * {@link PartialWriteError.failure}. `lxm` names the CGS XRPC method that needed the token (for
- * example `"app.certified.group.repo.createRecord"`), and `cause` holds the PDS client's error.
+ * The request that needed this token was not sent to CGS. Blobs uploaded earlier in the call stay
+ * uploaded (an operation uploads its Blobs before it asks for the token to write the records).
+ * When it occurs during a multi-record organization write after earlier records already landed,
+ * it is attached as {@link PartialWriteError.failure}. `lxm` names the CGS XRPC method that needed
+ * the token (for example `"app.certified.group.repo.createRecord"`), and `cause` holds the PDS
+ * client's error.
  */
 export class ServiceAuthError extends Error {
   override readonly name: string = "ServiceAuthError";
@@ -231,10 +233,13 @@ export class PermissionError extends Error {
  * - `"not_found"`: the record or DID document does not exist, or the DID is gone (HTTP 404 or 410);
  * - `"invalid"`: retrying will not help. The record or DID document is malformed or does not match
  *   what the operation requires, or the request was refused for good: an HTTP 4xx other than 408,
- *   425 or 429 (for example 401 or 403), or an address the application's `fetch` blocked with a
- *   4xx status (as `safeFetchWrap` does for a forbidden protocol, port or IP address);
- * - `"unavailable"`: the failure may be temporary: a network error, a timeout, a 5xx, a rate limit
- *   (429), or a failure that carries no HTTP status.
+ *   425 or 429 (for example 401 or 403), or a request the application's `fetch` refused with a 4xx
+ *   status (as `safeFetchWrap` does for a forbidden protocol or port);
+ * - `"unavailable"`: the failure may be temporary: a network error (including a failed DNS lookup),
+ *   a timeout, a 5xx, a rate limit (429), or a failure that carries no HTTP status. This includes
+ *   an address the application's `fetch` blocked without a status: `safeFetchWrap` rejects a
+ *   private or loopback IP address the way a network error looks, so the SDK cannot tell the two
+ *   apart and a retry fails again.
  */
 export type RecordResolutionReason = "not_found" | "invalid" | "unavailable";
 

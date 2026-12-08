@@ -53,7 +53,7 @@ export const context = createSDKContext({
 });
 ```
 
-`didResolver` accepts any object with `resolve(did)` that returns a DID document or `{ didDoc }`. `fetch` is used for the SDK's own HTTP requests (other accounts' PDSes when resolving `{ uri }` strong references, the default DID resolver, and CGS).
+`didResolver` accepts any object with `resolve(did)` that returns a DID document or `{ didDoc }`. `fetch` is used for the SDK's own HTTP requests (other accounts' PDSes when resolving `{ uri }` strong references, the default DID resolver, and CGS). A `didResolver` you pass does its own lookups, so `fetch` does not protect them. CGS requests go through `fetch` too, and `safeFetchWrap` blocks `http:`, custom ports and private or loopback addresses: with a local or private CGS (`http://localhost:3000`, `10.0.0.5`), every CGS write fails as `WriteOutcomeUnknownError` although nothing was sent. Use a `fetch` that lets your CGS host through, or leave `fetch` out in that environment.
 
 ## 3. Import from subpaths
 
@@ -142,9 +142,9 @@ Every `WriteError` has `attempted`: the URI and CID of every record in the reque
 | Error                      | Meaning                                                                                        | What to do                                    |
 | -------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | `TypeError`                | Bad input. The message names the field (e.g. `contributors[1].weight`). Nothing written.       | Fix the input.                                |
-| `ServiceAuthError`         | PDS failed/refused `getServiceAuth` before sending to CGS (`lxm`, `cause`). Nothing written.   | Prompt re-auth / check OAuth `rpc:` scopes.   |
+| `ServiceAuthError`         | PDS failed/refused `getServiceAuth`, so the CGS request for `lxm` was not sent (`lxm`, `cause`). Blobs uploaded earlier in the call stay uploaded. | Prompt re-auth / check OAuth `rpc:` scopes.   |
 | `PermissionError`          | Pre-write protocol permission check failed (not allowed issuer / not recipient). Nothing written. | Surface as forbidden; do not retry.        |
-| `RecordResolutionError`    | A read before the write failed: a referenced `{ uri }`, its owner's PDS, the repo's latest commit, or whether a chosen key is free (`target`, `reason`: `"not_found" \| "invalid" \| "unavailable"`). Nothing written. | Retry only if `"unavailable"` (network, timeout, 5xx, 429). `"not_found"`/`"invalid"` (incl. 401/403 and addresses your `fetch` blocked) fail again: fix or report. |
+| `RecordResolutionError`    | A read before the write failed: a referenced `{ uri }`, its owner's PDS, the repo's latest commit, or whether a chosen key is free (`target`, `reason`: `"not_found" \| "invalid" \| "unavailable"`). Nothing written. | Retry only if `"unavailable"` (network incl. a failed DNS lookup, timeout, 5xx, 429). `"not_found"`/`"invalid"` (incl. 401/403 and a protocol or port your `fetch` refused with a 4xx) fail again: fix or report. A private address `safeFetchWrap` blocked is `"unavailable"` (it looks like a network error), so a retry fails again. |
 | `Error`                    | Not authenticated, a blob upload failed, or a Collection/Project is full. Nothing written.     | Fix auth or retry upload.                     |
 | `WriteRejectedError`       | PDS answered 4xx. Nothing created or changed. `status`, `code`.                                | Safe to fix and retry. `InvalidSwap`: see [Concurrent changes](#concurrent-changes-invalidswap); undo functions throw it with `InvalidSwap` when you passed a `cid` the record no longer has; it was not deleted. |
 | `RecordAlreadyExistsError` | A key you chose is taken (a `WriteRejectedError`). `uri` names the record. Nothing written.    | Use it as `{ uri }`, or choose another key.   |

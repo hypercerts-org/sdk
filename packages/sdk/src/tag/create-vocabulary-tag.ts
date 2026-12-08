@@ -39,11 +39,13 @@ import {
  * allow. Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects a
  * record.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
- * or the SDK cannot check whether the key of a new nested tag is free ("cannot check whether …
- * already exists"). `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was
- * written.
+ * or the SDK cannot check whether a new tag's key is free ("cannot check whether … already
+ * exists"): when the call also creates nested tags, every new tag's key is read first; a single
+ * tag's key is read only for organization writes through CGS (`{ repo }`). `reason` says whether
+ * retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
- * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
+ * was not sent; blobs uploaded earlier in the call stay uploaded.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
  * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written and the
  * existing tag is unchanged.
