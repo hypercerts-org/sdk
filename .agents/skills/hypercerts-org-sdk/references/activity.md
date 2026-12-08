@@ -244,5 +244,6 @@ await deleteActivity(context, { activity: { uri, cid } }); // `cid` optional: gu
 ```
 
 - Deletes only the Activity record; supporting records and Projects/Collections pointing at it are untouched.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createActivity`: `{ activity: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
 - Idempotent if the record is already gone (including CGS 403-on-absent verification); safe to repeat after `WriteOutcomeUnknownError`.
 - Passing a URI of another collection or another repository throws `TypeError` before anything is sent.

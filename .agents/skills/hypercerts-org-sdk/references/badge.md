@@ -110,6 +110,7 @@ await deleteBadgeAward(context, { award: { uri, cid } }); // `cid` optional: gua
 ```
 
 - Deletes only the award record; the badge definition, subject, and recipient's responses are untouched.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `awardBadge`: `{ award: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
 - Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
 ## Pitfalls

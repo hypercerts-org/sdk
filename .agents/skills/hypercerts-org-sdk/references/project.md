@@ -141,4 +141,5 @@ await deleteProject(context, { project: { uri, cid } }); // `cid` optional: guar
 
 - Reads the Collection first and verifies `type === "project"`; refuses favorites or other collection types with `TypeError` (use `deleteCollection` from `@hypercerts-org/sdk/collection` for those).
 - Deletes only the Project record; Activities and supporting records are untouched.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createProject`: `{ project: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
 - Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.

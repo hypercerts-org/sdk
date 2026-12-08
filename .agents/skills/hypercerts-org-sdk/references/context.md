@@ -155,6 +155,7 @@ await deleteAttachment(context, { attachment: { uri, cid } }); // `cid` optional
 ```
 
 - Deletes only the Attachment record; subjects, locations, and replies/reactions are untouched.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createAttachment`: `{ attachment: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
 - Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
 ## Pitfalls
