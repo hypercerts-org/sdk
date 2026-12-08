@@ -345,34 +345,59 @@ function buildPatchedContent(
   if (incoming === undefined) return current;
   if (incoming === null) return undefined;
 
-  const existingBlobs = new Map<string, StoredContentEntry>();
-  for (const entry of current ?? []) {
-    if (entry.$type === defs.smallBlob.$type && "blob" in entry) {
-      const cid = "ref" in entry.blob ? entry.blob.ref.toString() : entry.blob.cid;
-      if (!existingBlobs.has(cid)) existingBlobs.set(cid, entry);
-    }
-  }
-
+  const resolution: ContentResolution = {
+    storedBlobs: indexStoredBlobs(current),
+    uploaded,
+    skipBlobs,
+    afterUploads,
+  };
   const out: StoredContentEntry[] = [];
+  // Input order is the order of the stored `content`.
   for (const [i, item] of incoming.entries()) {
-    if (typeof item === "string") {
-      out.push(defs.uri.build({ uri: item as UriString }));
-    } else if (isBlob(item)) {
-      if (!skipBlobs) {
-        const ref = uploaded?.get(i);
-        if (ref !== undefined) out.push(ref);
-      }
-    } else {
-      const kept = existingBlobs.get(item.blobCid);
-      if (kept === undefined) {
-        throw new TypeError(
-          `updateAttachment: input.content[${i}].blobCid (${item.blobCid}) is not present in the stored Attachment's content. Pass a new Blob to upload or omit it. Nothing was written${afterUploads ? " (any uploaded blobs are unreferenced)" : ""}.`,
-        );
-      }
-      out.push(kept);
-    }
+    const entry = resolveContentItem(item, i, resolution);
+    if (entry !== undefined) out.push(entry);
   }
   return out;
+}
+
+// The stored blob entries by CID. When two entries hold the same CID, the first one wins.
+function indexStoredBlobs(
+  current: attachment.Main["content"] | undefined,
+): Map<string, StoredContentEntry> {
+  const byCid = new Map<string, StoredContentEntry>();
+  for (const entry of current ?? []) {
+    if (entry.$type !== defs.smallBlob.$type || !("blob" in entry)) continue;
+    const cid = "ref" in entry.blob ? entry.blob.ref.toString() : entry.blob.cid;
+    if (!byCid.has(cid)) byCid.set(cid, entry);
+  }
+  return byCid;
+}
+
+interface ContentResolution {
+  readonly storedBlobs: ReadonlyMap<string, StoredContentEntry>;
+  readonly uploaded: ReadonlyMap<number, l.$Typed<defs.SmallBlob>> | undefined;
+  /** The pre-upload preview: a Blob has not been uploaded yet, so it has no entry. */
+  readonly skipBlobs: boolean;
+  /** Whether blobs were already uploaded, for the message of a failure. */
+  readonly afterUploads: boolean;
+}
+
+// The stored entry for item `i` of the new `content`: a URL, the blob uploaded for a Blob (none
+// while previewing), or the stored blob a `{ blobCid }` keeps.
+function resolveContentItem(
+  item: UpdateAttachmentContentItem,
+  i: number,
+  { storedBlobs, uploaded, skipBlobs, afterUploads }: ContentResolution,
+): StoredContentEntry | undefined {
+  if (typeof item === "string") return defs.uri.build({ uri: item as UriString });
+  if (isBlob(item)) return skipBlobs ? undefined : uploaded?.get(i);
+  const kept = storedBlobs.get(item.blobCid);
+  if (kept === undefined) {
+    throw new TypeError(
+      `updateAttachment: input.content[${i}].blobCid (${item.blobCid}) is not present in the stored Attachment's content. Pass a new Blob to upload or omit it. Nothing was written${afterUploads ? " (any uploaded blobs are unreferenced)" : ""}.`,
+    );
+  }
+  return kept;
 }
 
 const MAX_SUBJECTS = 100;
