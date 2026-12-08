@@ -128,12 +128,7 @@ export function assertExpectedRecordCid(
   if (expectedCid === undefined) return;
   const actualCid = stored?.ref.cid ?? null;
   if (actualCid === expectedCid) return;
-  const reason =
-    expectedCid === null
-      ? `already exists (CID ${actualCid}), but expectedCid was null`
-      : actualCid === null
-        ? `does not exist, but expectedCid was ${expectedCid}`
-        : `no longer has the version (CID ${expectedCid}) that was given (current CID is ${actualCid})`;
+  const reason = cidMismatchReason(expectedCid, actualCid);
   const outcome = afterUploads
     ? "so nothing was written (any uploaded blobs are unreferenced)."
     : "so nothing was written.";
@@ -142,6 +137,13 @@ export function assertExpectedRecordCid(
     [],
     { status: 400, code: "InvalidSwap" },
   );
+}
+
+// What is wrong with the stored version, as the end of "the <noun> <uri> ...".
+function cidMismatchReason(expectedCid: CidString | null, actualCid: CidString | null): string {
+  if (expectedCid === null) return `already exists (CID ${actualCid}), but expectedCid was null`;
+  if (actualCid === null) return `does not exist, but expectedCid was ${expectedCid}`;
+  return `no longer has the version (CID ${expectedCid}) that was given (current CID is ${actualCid})`;
 }
 
 /** Reads an existing own record, validates it against `schema` + `check`, and enforces `target.cid`. */
