@@ -71,8 +71,10 @@ export interface CreateOrganizationResult extends StrongRef {
  * The account already has an organization record, so `createOrganization` did not write one.
  *
  * @remarks
- * Nothing was uploaded or written: the existing organization is untouched. `uri` is the existing
- * record and `attempted` is empty, because the SDK found the record before sending anything.
+ * Nothing was written: the existing organization is untouched. `uri` is the existing record and
+ * `attempted` is empty, because this call wrote nothing. The first read usually finds the record,
+ * before anything is uploaded; if another writer creates it while the call is running, it is found
+ * after the uploads, and the uploaded blobs are not rolled back.
  * Extends {@link RecordAlreadyExistsError}, which extends {@link WriteRejectedError}, so code that
  * handles either also handles this; `status` is `400` and `code` is `InvalidSwap`, as the PDS
  * reports a taken key.
@@ -126,10 +128,10 @@ const inputSchema = strictObject({
  *
  * The order is: validate the input, read the latest commit, read the profile and the organization,
  * read the existing records the input points at, upload blobs, write. An invalid input, an existing
- * organization, a missing profile without `profileIfMissing`, a read that fails, or too many records
- * stops before any upload. Blobs (a `Blob` or `File` logo, a new location's `{ blob }`, and the
- * profile's images when the profile is created) are uploaded before the write and are not rolled
- * back if it fails; see {@link uploadBlob}.
+ * organization found by the first read, a missing profile without `profileIfMissing`, a read that
+ * fails, or too many records stops before any upload. Blobs (a `Blob` or `File` logo, a new
+ * location's `{ blob }`, and the profile's images when the profile is created) are uploaded before
+ * the write and are not rolled back if it fails; see {@link uploadBlob}.
  *
  * The OAuth session needs `create` on `app.certified.actor.organization`, and on
  * `app.certified.actor.profile` and `app.certified.location` when this call creates them. Unlike
@@ -165,7 +167,8 @@ const inputSchema = strictObject({
  * was not sent; blobs uploaded earlier in the call stay uploaded.
  * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
  * @throws {@link OrganizationAlreadyExistsError} If the account already has an organization.
- * Nothing was uploaded or written.
+ * Nothing was written. If another writer created it while the call was running, blobs uploaded
+ * earlier in the call are not rolled back.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx). With `code`
  * `"InvalidSwap"` the repository changed after it was read; call again. If the change was another
  * writer creating the organization, {@link OrganizationAlreadyExistsError} is thrown instead.
@@ -221,7 +224,7 @@ const inputSchema = strictObject({
  *   await createOrganization(context, { organization: { legalName: "Acme" } });
  * } catch (error) {
  *   if (!(error instanceof OrganizationAlreadyExistsError)) throw error;
- *   // Nothing was uploaded or written. Use updateOrganization to change an existing organization.
+ *   // Nothing was written. Use updateOrganization to change an existing organization.
  *   console.log(error.uri);
  * }
  * ```
@@ -383,7 +386,7 @@ async function explainLostRace(build: BuildContext, error: unknown): Promise<unk
 
 function organizationExists(uri: string): OrganizationAlreadyExistsError {
   return new OrganizationAlreadyExistsError(
-    `${OPERATION}: the account already has an organization (${uri}), so nothing was uploaded or written and the existing one is unchanged. ${OPERATION} only creates an organization; it never overwrites one. Use updateOrganization to change an existing organization.`,
+    `${OPERATION}: the account already has an organization (${uri}), so nothing was written and the existing one is unchanged. ${OPERATION} only creates an organization; it never overwrites one. Use updateOrganization to change an existing organization.`,
     uri,
     [],
   );

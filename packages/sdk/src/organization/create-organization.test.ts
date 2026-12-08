@@ -387,6 +387,28 @@ describe("createOrganization when the write does not go through", () => {
     expect(creates).toEqual([]);
   });
 
+  it("does not say nothing was uploaded when the organization appears after the logo was uploaded", async () => {
+    const existing: Record<string, string> = { ...withProfile };
+    const { context, requests } = fakeRepo({
+      existing,
+      onRequest: (method, state) => {
+        if (method === WRITE) {
+          state.head = OTHER_HEAD;
+          existing[ORGANIZATION_URI] = CID;
+        }
+      },
+    });
+
+    const error = await createOrganization(context, { organization: { logo: png() } }).catch(
+      (e) => e,
+    );
+
+    expect(error).toBeInstanceOf(OrganizationAlreadyExistsError);
+    expect(methods(requests)).toContain(UPLOAD);
+    expect(error.message).toMatch(/so nothing was written and the existing one is unchanged/);
+    expect(error.message).not.toMatch(/uploaded/);
+  });
+
   it("lists every record it tried to create when the outcome is unknown, and says calling again is safe", async () => {
     const { context } = fakeRepo({ applyWrites: () => json(500, {}) });
 
