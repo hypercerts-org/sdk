@@ -41,7 +41,8 @@ import {
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new tag's key is free ("cannot check whether … already
  * exists"): when the call also creates nested tags, every new tag's key is read first; a single
- * tag's key is read only for organization writes through CGS (`{ repo }`). `reason` says whether
+ * tag's key is read only for organization writes through CGS (`{ repo }`), and only after the
+ * tag's `referenceDocument` is uploaded, so that blob stays uploaded. `reason` says whether
  * retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
