@@ -86,7 +86,7 @@ For organization writes through CGS this does not hold: the records are written 
 
 ## Uploads are outside the commit
 
-A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization` creates the profile) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). An invalid input, an existing organization (in `createOrganization`), a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload. In `createOrganization`, a lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads; `updateOrganization` validates scalar fields and prepares supporting slots before uploading `logo`.
+A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization` creates the profile) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). In `createOrganization`, an invalid input, an existing organization, a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload, and a lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads. `updateOrganization` validates scalar fields and prepares supporting slots before uploading `logo`, but reads the organization again after the uploads, so a failed read or a changed record (with `expectedCid`) can fail after blobs are uploaded; see [`updateOrganization`](#updateorganization).
 
 ## Pitfalls (`createOrganization`)
 
@@ -132,10 +132,14 @@ const updated = await updateOrganization(context, {
 
 - Only modifies `app.certified.actor.organization/self` — it never updates `app.certified.actor.profile/self` (use `updateProfile` for display name, avatar, banner, website and short description).
 - At least one patchable field is required (`{}` or `{ expectedCid }` alone throws `TypeError`).
-- `expectedCid`: pass a CID string to guard against concurrent edits, `null` to assert no organization exists yet, or omit (`undefined`) to guard against changes between read and write.
+- `expectedCid`: pass a CID string to guard against concurrent edits, `null` to assert no organization exists yet, or omit (`undefined`) to guard against changes between read and write. It is checked before the first upload and again before the write, so a change that lands during the uploads fails with `InvalidSwap` after the blobs are uploaded. A stale `expectedCid` fails every time: call again with the current CID, or without it.
+- `{ uri }` in `location`, `additionalLocations` and `longDescription` are strong references: each record is read and its CID pinned. URL strings in `logo` and `urls` are stored as given.
 - Scalar fields and supporting slots (`{ uri }` reads, new locations) are validated/prepared before uploading a `logo` blob.
 - Uses `putRecord` + `swapRecord` when no new locations are created, or atomic `applyWrites` + `swapCommit` when creating new locations (on CGS, writes go record by record with `swapRecord` on updates and no `swapCommit`; mid-batch failures throw `PartialWriteError`).
 - With OAuth, the session needs both `create` and `update` on `app.certified.actor.organization` (plus `create` on `app.certified.location` when creating new locations).
+- An organization or `{ uri }` that cannot be read, a stored organization that is not valid, or an unreadable latest commit (when creating new locations) throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`); only `"unavailable"` is worth retrying. Nothing is written; if the read that fails is the one after a `logo` or new-location blob upload, the uploaded blobs stay on the PDS unreferenced.
+- A `logo` `Blob`/`File` and a new location's `{ blob }` are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+- After `WriteOutcomeUnknownError`, `attempted` lists the new locations (if any) and, last, the organization; through CGS it lists only the request whose outcome is unknown. **Do not call again blindly**: a repeat reads the organization again and applies your patch to it, so it applies the change a second time if the first attempt succeeded, and creates the new locations again under new keys. Read the organization with `getRecord` first; pass locations that exist as `{ uri }`.
 
 ### `UpdateOrganizationInput`
 

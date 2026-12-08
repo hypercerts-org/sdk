@@ -84,13 +84,13 @@ try {
 ## Errors
 
 - `ProfileAlreadyExistsError` (`createProfile` only): the account already has a profile; nothing changed. It extends `WriteRejectedError` (`status` 400, `code` `InvalidSwap`), so check for it first.
-- The other `Write*` errors behave as described in "Handle failures" in [SKILL.md](../SKILL.md). For `createProfile`, retrying after `WriteOutcomeUnknownError` cannot create a duplicate; for `updateProfile`, check `attempted` first (see below).
+- The other `Write*` errors behave as described in "Handle failures" in [SKILL.md](../SKILL.md). For `createProfile`, retrying after `WriteOutcomeUnknownError` cannot create a duplicate; for `updateProfile`, check the profile first (see [`updateProfile`](#updateprofile)).
 
 ## Pitfalls (`createProfile`)
 
 - Two simultaneous `createProfile` calls can't overwrite each other: one creates, the other throws `ProfileAlreadyExistsError`. This relies on `swapRecord: null` and was verified against the reference PDS only.
 - For `createProfile`, an avatar or banner `Blob` is uploaded before the write and is not rolled back if it fails, including because the profile already exists; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
-- For `createProfile`, an image that is not JPEG, PNG or WebP throws `TypeError` before anything is uploaded; other lexicon errors (such as more than three `langs`) are found only after the images are uploaded. (`updateProfile` validates scalar fields and `expectedCid` before uploading blobs.)
+- For `createProfile`, an image that is not JPEG, PNG or WebP throws `TypeError` before anything is uploaded; other lexicon errors (such as more than three `langs`) are found only after the images are uploaded. (`updateProfile` validates scalar fields and checks `expectedCid` before uploading blobs, and checks `expectedCid` again before the write.)
 
 ## `ProfileInput` (`app.certified.actor.profile`)
 
@@ -124,9 +124,12 @@ const updated = await updateProfile(context, {
 ```
 
 - At least one patchable field is required (`{}` or `{ expectedCid }` alone throws `TypeError`).
-- `expectedCid`: pass a CID string to guard against concurrent edits, `null` to assert no profile exists yet, or omit (`undefined`) to guard against changes between read and write. A mismatch throws `WriteRejectedError` (`code: "InvalidSwap"`, `attempted: []`) before any blob upload.
+- `expectedCid`: pass a CID string to guard against concurrent edits, `null` to assert no profile exists yet, or omit (`undefined`) to guard against changes between read and write. A mismatch throws `WriteRejectedError` (`code: "InvalidSwap"`, `attempted: []`). `expectedCid` is checked before the first upload and again before the write, so a change that lands during the upload fails after the blobs are uploaded. A stale `expectedCid` fails every time: call again with the current CID, or without it.
 - Scalar fields and blob limits are validated before uploading `avatar`/`banner`.
 - Uses `putRecord` + `swapRecord` (existing CID or `null` on create); a concurrent first-time creation throws a retryable `WriteRejectedError` (`code: "InvalidSwap"`), not `RecordAlreadyExistsError`.
+- A profile that cannot be read, or is not a valid `app.certified.actor.profile` record, throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), never taken as absent. Nothing is written; if the read that fails is the one after an `avatar`/`banner` upload, the uploaded blobs stay on the PDS unreferenced.
+- An `avatar`/`banner` `Blob`/`File` is uploaded before the write and is not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+- After `WriteOutcomeUnknownError`, `attempted` lists the profile. **Do not call again blindly**: a repeat reads the profile again and applies your patch to it, so it applies the change a second time if the first attempt succeeded. Read the profile with `getRecord` first.
 
 ### `UpdateProfileInput`
 
