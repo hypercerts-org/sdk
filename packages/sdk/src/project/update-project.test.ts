@@ -470,31 +470,37 @@ describe("updateProject", () => {
     expect((partialErr as PartialWriteError).written).toHaveLength(1);
   });
 
-  it("gives an omitted weight the first stored weight of an Activity the Project lists twice", async () => {
-    const twice: LexMap = {
-      ...baseProject,
-      items: [
-        { itemIdentifier: { uri: activityAUri, cid: CID }, itemWeight: "3" },
-        { itemIdentifier: { uri: activityAUri, cid: CID }, itemWeight: "9" },
-      ],
-    };
-    const { context, puts } = fakeRepo({
-      records: { [projectUri]: twice },
-      existing: { [activityAUri]: CID },
-    });
+  it.each([
+    ["two weights", ["3", "9"], ["3", "3", "7"]],
+    ["no weight, then a weight", [undefined, "9"], ["9", "9", "7"]],
+  ])(
+    "gives an omitted weight the first stored weight of an Activity the Project lists twice: %s",
+    async (_, stored, expected) => {
+      const twice: LexMap = {
+        ...baseProject,
+        items: stored.map((itemWeight) => ({
+          itemIdentifier: { uri: activityAUri, cid: CID },
+          ...(itemWeight === undefined ? {} : { itemWeight }),
+        })),
+      };
+      const { context, puts } = fakeRepo({
+        records: { [projectUri]: twice },
+        existing: { [activityAUri]: CID },
+      });
 
-    await updateProject(context, {
-      project: { uri: projectUri },
-      activities: [
-        { activity: { uri: activityAUri } },
-        { activity: { uri: activityAUri } },
-        { activity: { uri: activityAUri }, weight: "9" },
-      ],
-    });
+      await updateProject(context, {
+        project: { uri: projectUri },
+        activities: [
+          { activity: { uri: activityAUri } },
+          { activity: { uri: activityAUri } },
+          { activity: { uri: activityAUri }, weight: "7" },
+        ],
+      });
 
-    const items = puts[0]?.value.items as LexMap[];
-    expect(items.map((item) => item.itemWeight)).toEqual(["3", "3", "9"]);
-  });
+      const items = puts[0]?.value.items as LexMap[];
+      expect(items.map((item) => item.itemWeight)).toEqual(expected);
+    },
+  );
 
   it("rejects activities: null, handles duplicate Activity URIs with weights, returns description { uri }, and re-checks type after uploads", async () => {
     const docUri = `at://${DID}/pub.leaflet.document/3doc000000000`;

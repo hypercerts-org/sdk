@@ -55,9 +55,9 @@ export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collect
    * Each entry is `{ activity, weight? }` where `activity` is a new Activity or `{ uri }` of an
    * existing Activity. Passing `[]` removes all Activity items while keeping non-Activity items;
    * `null` is not accepted. Omitting `weight` on an Activity already in the Project keeps its
-   * existing `itemWeight`; `weight: null` removes it. When the same Activity appears more than once,
-   * in the Project or in `activities`, an omitted `weight` takes the weight of its first stored
-   * occurrence for every entry; pass `weight` to set each one.
+   * existing `itemWeight`; `weight: null` removes it. When the Project stores the same Activity more
+   * than once, an omitted `weight` takes the first stored weight the Activity has (an occurrence
+   * without a weight is skipped), for every entry; pass `weight` to set each one.
    */
   activities?: readonly UpdateProjectActivityInput[] | undefined;
 }
@@ -179,10 +179,9 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * Project's `type` are checked both times, so a change that lands during the uploads fails after
  * the blobs are uploaded.
  *
- * When `activities` lists an Activity that the Project holds more than once, with different
- * weights, an entry that omits `weight` takes the weight of the Activity's first stored
- * occurrence, so every such entry gets that same weight. Pass `weight` on each entry to set them
- * apart.
+ * When the Project stores an Activity more than once, an entry that omits `weight` takes the first
+ * stored weight the Activity has (an occurrence without a weight is skipped), so every such entry
+ * gets that same weight. Pass `weight` on each entry to set them apart.
  *
  * @example
  * ```ts
