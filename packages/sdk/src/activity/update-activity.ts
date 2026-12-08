@@ -17,7 +17,7 @@ import {
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
-import { resolvePatchedMedia } from "../internal/media.js";
+import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
 import {
   createRecordPatchSpec,
@@ -93,7 +93,7 @@ export interface UpdateActivityInput {
    * A new image: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
    * a URL string stored as it is, or `null` to clear it.
    */
-  image?: Blob | string | null | undefined;
+  image?: MediaPatch;
   /**
    * A new work scope (free-form string or structured {@link CelWorkScopeInput}), or `null` to clear
    * it.
