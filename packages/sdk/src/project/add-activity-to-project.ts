@@ -57,7 +57,8 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * @throws {@link RecordResolutionError} If the Project, the repository's latest commit or an
  * existing record the input points at cannot be read, or the Project is not a valid collection
  * record (`"invalid"`). `reason` says whether retrying can help (`"unavailable"`) or not. Nothing
- * was written.
+ * was written, but the repository's latest commit and the second read of the Project come after a
+ * new Activity's uploads, so blobs uploaded earlier in the call stay uploaded.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
