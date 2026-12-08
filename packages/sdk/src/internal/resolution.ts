@@ -20,7 +20,7 @@ function* causeChain(error: unknown): Generator<object> {
 // status that matters deepest: the XRPC client wraps a fetch failure without a status, and the DID
 // resolver reports any failed request as 400 while its cause holds the real one (502 for a refused
 // connection, 400 for a protocol or port an SSRF-safe fetch blocked).
-function innermostStatus(error: unknown): number | undefined {
+export function innermostStatus(error: unknown): number | undefined {
   let status: number | undefined;
   for (const current of causeChain(error)) {
     const value = property(current, "statusCode") ?? property(current, "status");

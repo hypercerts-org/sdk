@@ -462,6 +462,68 @@ describe("resolveRecordRef", () => {
     expect(down).toBeInstanceOf(RecordResolutionError);
     expect(down).toMatchObject({ target: OWNER, reason: "unavailable" });
   });
+
+  it.each([
+    ["statusCode 410", Object.assign(new Error("gone"), { statusCode: 410 }), "not_found"],
+    ["status 404", Object.assign(new Error("missing"), { status: 404 }), "not_found"],
+    [
+      "a 404 wrapped in a cause",
+      new Error("lookup failed", { cause: Object.assign(new Error("missing"), { status: 404 }) }),
+      "not_found",
+    ],
+    [
+      "a 410 under an outer 400, as the default resolver wraps a failed request",
+      Object.assign(new Error("lookup failed"), {
+        status: 400,
+        cause: Object.assign(new Error("gone"), { statusCode: 410 }),
+      }),
+      "not_found",
+    ],
+    ["statusCode 401", Object.assign(new Error("denied"), { statusCode: 401 }), "invalid"],
+    ["status 403", Object.assign(new Error("denied"), { status: 403 }), "invalid"],
+    ["statusCode 429", Object.assign(new Error("slow down"), { statusCode: 429 }), "unavailable"],
+    [
+      "a DNS failure under an outer 400",
+      Object.assign(new Error("Invalid hostname"), {
+        statusCode: 400,
+        cause: Object.assign(new Error("getaddrinfo ENOTFOUND plc.test"), { code: "ENOTFOUND" }),
+      }),
+      "unavailable",
+    ],
+  ])("classifies a custom didResolver failure with %s", async (_, failure, reason) => {
+    const context = createSDKContext({
+      client: fakePds(() => json(500, {})).context.client,
+      didResolver: {
+        resolve: async () => {
+          throw failure;
+        },
+      },
+    });
+
+    const error = await resolvePds(context, OWNER).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: OWNER, reason });
+  });
+
+  it.each([
+    [404, "not_found"],
+    [410, "not_found"],
+    [401, "invalid"],
+    [403, "invalid"],
+    [429, "unavailable"],
+    [500, "unavailable"],
+  ])("classifies the default resolver's HTTP %i as %s", async (status, reason) => {
+    const context = createSDKContext({
+      client: fakePds(() => json(500, {})).context.client,
+      fetch: async () => json(status, { message: "x" }),
+    });
+
+    const error = await resolvePds(context, OWNER).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: OWNER, reason });
+  });
 });
 
 describe("tryParseRecordUri", () => {
