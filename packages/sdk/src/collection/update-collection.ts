@@ -77,7 +77,7 @@ export interface UpdateCollectionInput {
 
 /**
  * The result of {@link updateCollection}: the updated Collection's URI and new CID, plus any
- * `location` or `tags` set by the call.
+ * `description`, `location` or `tags` set by the call.
  */
 export interface UpdateCollectionResult extends StrongRef {
   /** Present when the call set `description` to `{ uri }` (`created: false`). */
@@ -106,7 +106,8 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  *   (`null` clears an optional field; omitted fields stay as they are).
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
  *   organization's repository through the Certified Group Service.
- * @returns The Collection's URI and new CID, plus `location` and `tags` when set by the call.
+ * @returns The Collection's URI and new CID, plus `description`, `location` and `tags` when set by
+ *   the call.
  *
  * @throws {@link TypeError} Invalid input, no fields to update, invalid blob size/type, more than
  *   20 tags, duplicate new tag keys, a URI that is not an `org.hypercerts.collection` record or

@@ -148,15 +148,19 @@ export interface UpdateActivityResult extends StrongRef {
  *   `org.hypercerts.claim.activity` record or belongs to another repository, or a resulting record
  *   that fails lexicon validation. Input, scalar and supporting-record checks run before `image`
  *   upload; nothing is written.
- * @throws {@link RecordResolutionError} The Activity, a referenced `{ uri }` record, or a
- *   repository cannot be read (`reason: "not_found"`, `"invalid"`, or `"unavailable"`), or the
+ * @throws {@link RecordResolutionError} The Activity, a referenced `{ uri }` record or a repository
+ *   cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot read the
+ *   repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`); or the
  *   stored Activity is not a valid `org.hypercerts.claim.activity` record (`reason: "invalid"`).
+ *   Nothing was written. If the read that failed is the one after an upload, the uploaded blobs
+ *   stay on the PDS, unreferenced.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `activity.cid` does not match or the Activity (or repo, when also
- *   creating supporting records) changed concurrently. Nothing was written; read afresh and call
- *   again.
+ *   creating supporting records) changed concurrently. Nothing was written. Without a pinned
+ *   `activity.cid`, call again to read afresh; a stale `activity.cid` fails again, so call again
+ *   without it, or with the Activity's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
@@ -176,6 +180,12 @@ export interface UpdateActivityResult extends StrongRef {
  * through CGS (`{ repo: orgDid }`), writes go one record per request without `swapCommit` (though
  * `swapRecord` still guards the Activity update, and a mid-batch failure throws
  * {@link PartialWriteError}).
+ *
+ * A `Blob`/`File` `image` and the files of new supporting records (for example a new location's
+ * `{ blob }`) are uploaded before the write and are not rolled back if it fails; see
+ * {@link uploadBlob}. The Activity is read before the uploads and again before the write, and
+ * `activity.cid` is checked both times, so a change that lands during the uploads fails after the
+ * blobs are uploaded.
  *
  * Updating an Activity does not rewrite any Project or Collection that references its previous CID.
  *

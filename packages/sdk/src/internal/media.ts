@@ -105,7 +105,7 @@ export function assertFileAllowed(
 ): void {
   if (file.type === "") {
     throw new TypeError(
-      `${build.operation}: ${field} has no MIME type and cannot be ${purpose}. Wrap it in a Blob or File with a type, for example \`new Blob([file], { type: "image/png" })\`. Nothing was uploaded.`,
+      `${build.operation}: ${field} has no MIME type and cannot be ${purpose}. Wrap it in a Blob or File with a type, for example \`new Blob([file], { type: "image/png" })\`. Nothing was written.`,
     );
   }
   const ref: PlaceholderBlobRef = {

@@ -159,18 +159,21 @@ export interface UpdateAttachmentResult extends StrongRef {
  *   belongs to another repository, or a resulting record that fails lexicon validation. Input,
  *   scalar, `{ blobCid }` and supporting-record checks run before `content` blob uploads; nothing
  *   is written.
- * @throws {@link RecordResolutionError} The Attachment, a referenced `{ uri }` record, or a
- *   repository cannot be read (`reason: "not_found"`, `"invalid"`, or `"unavailable"`), or the
- *   stored Attachment is not a valid `org.hypercerts.context.attachment` record
- *   (`reason: "invalid"`).
+ * @throws {@link RecordResolutionError} The Attachment, a referenced `{ uri }` record or a
+ *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
+ *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);
+ *   or the stored Attachment is not a valid `org.hypercerts.context.attachment` record
+ *   (`reason: "invalid"`). Nothing was written. If the read that failed is the one after an
+ *   upload, the uploaded blobs stay on the PDS, unreferenced.
  * @throws {@link RecordAlreadyExistsError} A new vocabulary tag's `<category>.<key>` is already
  *   taken. Nothing is uploaded or written.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `attachment.cid` does not match or the Attachment (or repo, when
- *   also creating a new location or tags) changed concurrently. Nothing was written; read afresh
- *   and call again.
+ *   also creating a new location or tags) changed concurrently. Nothing was written. Without a
+ *   pinned `attachment.cid`, call again to read afresh; a stale `attachment.cid` fails again, so
+ *   call again without it, or with the Attachment's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
@@ -188,6 +191,11 @@ export interface UpdateAttachmentResult extends StrongRef {
  * atomic `applyWrites` + `swapCommit` when creating them (on CGS, writes go one record per request
  * without `swapCommit`, with `swapRecord` on the Attachment update and {@link PartialWriteError} on
  * mid-batch failure).
+ *
+ * New `Blob`/`File` entries of `content` (and a new location's `{ blob }`) are uploaded before the
+ * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read before
+ * the uploads and again before the write, and `attachment.cid` and every `{ blobCid }` are checked
+ * both times, so a change that lands during the uploads fails after the blobs are uploaded.
  *
  * @example
  * ```ts

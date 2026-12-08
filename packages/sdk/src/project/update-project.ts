@@ -73,8 +73,8 @@ export interface UpdateProjectActivityInput extends Omit<ProjectActivityInput, "
 }
 
 /**
- * The result of {@link updateProject}: the updated Project's URI and new CID, plus any `location`,
- * `tags` or `activities` set by the call.
+ * The result of {@link updateProject}: the updated Project's URI and new CID, plus any
+ * `description`, `location`, `tags` or `activities` set by the call.
  */
 export interface UpdateProjectResult extends UpdateCollectionResult {
   /** Present when the call set `activities` to an array, in input order. */
@@ -129,7 +129,8 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * @param input - The Project target `{ uri, cid? }` and at least one field to update or clear.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Project in an
  *   organization's repository through the Certified Group Service.
- * @returns The Project's URI and new CID, plus `location`, `tags` and `activities` when set.
+ * @returns The Project's URI and new CID, plus `description`, `location`, `tags` and `activities`
+ *   when set.
  *
  * @throws {@link TypeError} Invalid input, `type` or `items` passed, no fields to update, invalid
  *   blob size/type, more than 20 tags or 1,000 activities, more than 200 records in one write,
@@ -137,16 +138,21 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *   written to, a Collection whose `type` is not `"project"`, or a resulting record that fails
  *   lexicon validation. Input and supporting-record checks run before `avatar`/`banner` uploads;
  *   nothing is written.
- * @throws {@link RecordResolutionError} The Project, a referenced `{ uri }` record, or a
- *   repository cannot be read (`reason: "not_found"`, `"invalid"`, or `"unavailable"`), or the
- *   stored Project is not a valid `org.hypercerts.collection` record (`reason: "invalid"`).
+ * @throws {@link RecordResolutionError} The Project, a referenced `{ uri }` record or a repository
+ *   cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot read the
+ *   repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`); or the
+ *   stored Project is not a valid `org.hypercerts.collection` record (`reason: "invalid"`). Nothing
+ *   was written. If the read that failed is the one after the uploads, the uploaded blobs stay on
+ *   the PDS, unreferenced.
  * @throws {@link RecordAlreadyExistsError} A new vocabulary tag's `<category>.<key>` is already
  *   taken. Nothing is uploaded or written.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `project.cid` does not match or the Project (or repo, when also
- *   creating new records) changed concurrently. Nothing was written; read afresh and call again.
+ *   creating new records) changed concurrently. Nothing was written. Without a pinned
+ *   `project.cid`, call again to read afresh; a stale `project.cid` fails again, so call again
+ *   without it, or with the Project's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
@@ -164,6 +170,12 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * `applyWrites` + `swapCommit` when creating new Activities, locations or tags (on CGS, writes go
  * one record per request without `swapCommit`, with `swapRecord` on the Project update and
  * {@link PartialWriteError} on mid-batch failure).
+ *
+ * `Blob`/`File` values (`avatar`, `banner`, and the files of new Activities, locations and tags)
+ * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}. The
+ * Project is read before the uploads and again before the write, and `project.cid` and the
+ * Project's `type` are checked both times, so a change that lands during the uploads fails after
+ * the blobs are uploaded.
  *
  * @example
  * ```ts
