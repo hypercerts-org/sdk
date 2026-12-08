@@ -239,7 +239,7 @@ export async function updateCollection(
   const head = created.size === 0 ? undefined : await build.target.readHead();
 
   if (hasNetworkWork) {
-    state = await readOwnCollection(build, parsed.collection);
+    state = await readOwnCollection(build, parsed.collection, build.uploads.size > 0);
   }
 
   const nextRecord = buildPatchedRecord(state.current, parsed, plan, uploaded, refOf);

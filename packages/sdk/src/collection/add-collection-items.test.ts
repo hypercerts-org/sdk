@@ -118,6 +118,36 @@ describe("addCollectionItems", () => {
     expect(writtenItems[1]?.itemIdentifier.uri).toBe(profileUri);
   });
 
+  it("says uploaded blobs are unreferenced when collection.cid goes stale during an inline item's upload", async () => {
+    const records: Record<string, LexMap> = { [collectionUri]: baseStored };
+    const { context, puts } = fakeRepo({
+      records,
+      onRequest: (method) => {
+        if (method === "com.atproto.repo.uploadBlob") {
+          records[collectionUri] = { ...baseStored, title: "Edited concurrently" };
+        }
+      },
+    });
+
+    const error = await addCollectionItems(context, {
+      collection: { uri: collectionUri, cid: await cidOf(baseStored) },
+      items: [
+        {
+          activity: {
+            title: "With a picture",
+            shortDescription: "Inline",
+            image: new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
+          },
+        },
+      ],
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect((error as WriteRejectedError).code).toBe("InvalidSwap");
+    expect((error as WriteRejectedError).message).toMatch(/any uploaded blobs are unreferenced/);
+    expect(puts).toHaveLength(0);
+  });
+
   it("returns added: 0 without writing when every item is already in the Collection", async () => {
     const populated: LexMap = {
       ...baseStored,

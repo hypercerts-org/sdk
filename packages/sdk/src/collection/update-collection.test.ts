@@ -533,6 +533,10 @@ describe("updateCollection", () => {
     }).catch((err: unknown) => err);
     expect(pinnedError).toBeInstanceOf(WriteRejectedError);
     expect((pinnedError as WriteRejectedError).code).toBe("InvalidSwap");
+    // The avatar was uploaded before this second read, and the message says it stays unreferenced.
+    expect((pinnedError as WriteRejectedError).message).toMatch(
+      /any uploaded blobs are unreferenced/,
+    );
     expect(pinned.puts).toHaveLength(0);
 
     // Without pinned `collection.cid`: Read 2 picks up concurrent title edit while applying avatar.

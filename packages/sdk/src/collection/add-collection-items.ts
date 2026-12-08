@@ -183,7 +183,7 @@ export async function addCollectionItems(
   );
 
   const head = created.size === 0 ? undefined : await build.target.readHead();
-  const second = await readOwnCollection(build, parsed.collection);
+  const second = await readOwnCollection(build, parsed.collection, build.uploads.size > 0);
 
   // Re-check deduplication and capacity against the fresh Collection in case another write
   // landed while slots were prepared (when `collection.cid` was not pinned).
