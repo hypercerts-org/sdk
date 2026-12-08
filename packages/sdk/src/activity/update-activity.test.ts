@@ -20,6 +20,8 @@ const WORK_SCOPE_TAG = "org.hypercerts.workscope.tag";
 const CONTRIBUTOR_ID = "org.hypercerts.claim.contributorInformation";
 const CONTRIBUTION_DETAILS = "org.hypercerts.claim.contribution";
 
+const STRONG_REF = "com.atproto.repo.strongRef";
+
 const OTHER_CID = "bafkreigzfgfbbunqonmdpxcl3bo2yza3b46o6j5epzovhjkpf47vwl6p7i";
 const activityUri = `at://${DID}/${ACTIVITY}/3k2a4b5c6d7e8`;
 const existingRightsUri = `at://${DID}/${RIGHTS}/3k2a4b5c6d7e9`;
@@ -296,6 +298,45 @@ describe("updateActivity", () => {
       identity: { inline: "did:plc:carol" },
       details: { inline: "Advisor" },
     });
+
+    // What is stored points at the records this call created, and keeps the inline contributor.
+    const createdRef = (collection: string) => {
+      const write = creates[0]?.find((created) => created.collection === collection);
+      return { uri: `at://${DID}/${collection}/${write?.rkey}`, cid: write?.cid };
+    };
+    const stored = updates[0]?.[0]?.value;
+    expect(stored?.workScope).toEqual({
+      $type: "org.hypercerts.workscope.cel",
+      expression: "scope.hasAll(['wetland'])",
+      version: "v1",
+      usedTags: [createdRef(WORK_SCOPE_TAG)],
+      createdAt: expect.any(String),
+    });
+    expect(stored?.contributors).toEqual([
+      {
+        contributorIdentity: { $type: STRONG_REF, ...createdRef(CONTRIBUTOR_ID) },
+        contributionDetails: { $type: STRONG_REF, ...createdRef(CONTRIBUTION_DETAILS) },
+        contributionWeight: "2",
+      },
+      {
+        contributorIdentity: {
+          $type: `${ACTIVITY}#contributorIdentity`,
+          identity: "did:plc:carol",
+        },
+        contributionDetails: { $type: `${ACTIVITY}#contributorRole`, role: "Advisor" },
+      },
+    ]);
+  });
+
+  it("stores a text workScope as a free-form scope and replaces the stored CEL scope", async () => {
+    const { context, puts } = fakeRepo({ records: { [activityUri]: baseStored } });
+
+    await updateActivity(context, { activity: { uri: activityUri }, workScope: "Plant trees" });
+
+    expect(puts[0]?.value.workScope).toEqual({
+      $type: `${ACTIVITY}#workScopeString`,
+      scope: "Plant trees",
+    });
   });
 
   it("reuses existing { uri } references via putRecord without readHead", async () => {
@@ -329,6 +370,19 @@ describe("updateActivity", () => {
 
     expect(methods(requests)).not.toContain("com.atproto.sync.getLatestCommit");
     expect(puts).toHaveLength(1);
+    expect(puts[0]?.value.workScope).toEqual({
+      $type: "org.hypercerts.workscope.cel",
+      expression: "scope.hasAll(['restoration'])",
+      version: "v1",
+      usedTags: [{ uri: existingScopeTagUri, cid: CID }],
+      createdAt: expect.any(String),
+    });
+    expect(puts[0]?.value.contributors).toEqual([
+      {
+        contributorIdentity: { $type: STRONG_REF, uri: existingContributorUri, cid: CID },
+        contributionDetails: { $type: STRONG_REF, uri: existingDetailsUri, cid: CID },
+      },
+    ]);
     expect(result.rights).toEqual({ uri: existingRightsUri, cid: CID, created: false });
     expect(result.locations).toEqual([{ uri: existingLocationUri, cid: CID, created: false }]);
     expect(result.workScope?.usedTags).toEqual([
