@@ -254,6 +254,23 @@ export async function updateCollection(
   };
 }
 
+// Facets index into `shortDescription`, so they survive only when neither changed: given facets
+// are taken as they are, and any change to or removal of the summary drops the stored ones.
+function patchedFacets(
+  current: collection.Main,
+  parsed: ParsedUpdateInput,
+  shortDescription: string | undefined,
+): collection.Main["shortDescriptionFacets"] {
+  if (parsed.shortDescriptionFacets !== undefined) {
+    return (parsed.shortDescriptionFacets ??
+      undefined) as collection.Main["shortDescriptionFacets"];
+  }
+  if (parsed.shortDescription === null || shortDescription !== current.shortDescription) {
+    return undefined;
+  }
+  return current.shortDescriptionFacets;
+}
+
 function buildPatchedRecord(
   current: collection.Main,
   parsed: ParsedUpdateInput,
@@ -271,12 +288,7 @@ function buildPatchedRecord(
     parsed.shortDescription === undefined
       ? current.shortDescription
       : (parsed.shortDescription ?? undefined);
-  const shortDescriptionFacets =
-    parsed.shortDescriptionFacets !== undefined
-      ? ((parsed.shortDescriptionFacets ?? undefined) as collection.Main["shortDescriptionFacets"])
-      : parsed.shortDescription === null || shortDescription !== current.shortDescription
-        ? undefined
-        : current.shortDescriptionFacets;
+  const shortDescriptionFacets = patchedFacets(current, parsed, shortDescription);
   if (shortDescriptionFacets?.length && shortDescription === undefined) {
     throw new TypeError(
       "updateCollection: input.shortDescriptionFacets is given, but the Collection would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.",
