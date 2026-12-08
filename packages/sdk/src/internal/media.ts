@@ -10,6 +10,9 @@ import { describeError } from "./describe.js";
  */
 type BlobKind = "image" | "largeImage" | "blob";
 
+/** A patched media field: `Blob` to upload, URL string to store, `null` to clear, `undefined` to keep. */
+export type MediaPatch = Blob | string | null | undefined;
+
 /**
  * Turns a field that accepts a URL or a file into the lexicon value for it: a string becomes
  * `org.hypercerts.defs#uri` as it is, a `Blob` is uploaded and wrapped as `smallImage`,

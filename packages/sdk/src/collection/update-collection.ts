@@ -10,7 +10,7 @@ import {
   longDescriptionValue,
   planLongDescription,
 } from "../internal/long-description.js";
-import { assertWithinLimits, mediaValue } from "../internal/media.js";
+import { assertWithinLimits, type MediaPatch, mediaValue } from "../internal/media.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {
   type ExistingRecord,
@@ -75,12 +75,12 @@ export interface UpdateCollectionInput {
    * A new avatar: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
    * a URL string stored as it is, or `null` to clear it.
    */
-  avatar?: Blob | string | null | undefined;
+  avatar?: MediaPatch;
   /**
    * A new banner: an image `Blob` or `File` (JPEG, PNG or WebP, up to 10 MB) that the SDK uploads,
    * a URL string stored as it is, or `null` to clear it.
    */
-  banner?: Blob | string | null | undefined;
+  banner?: MediaPatch;
   /** A new location, `{ uri }` of an existing location, or `null` to clear it. */
   location?: LocationInput | ExistingRecord | null | undefined;
   /**
@@ -454,7 +454,7 @@ function previewDescription(
 }
 
 function resolvePatchedMedia<T>(
-  input: Blob | string | null | undefined,
+  input: MediaPatch,
   current: T | undefined,
   resolved: T | null | undefined,
   skipBlobs: boolean,
