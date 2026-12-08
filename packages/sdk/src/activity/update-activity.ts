@@ -26,13 +26,19 @@ import {
   runRecordPatch,
 } from "../internal/record-update.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
-import { type ExistingRecord, recordRef, type SupportingRecordRef } from "../internal/slots.js";
+import {
+  type ExistingRecord,
+  type ReferenceOf,
+  recordRef,
+  type SupportingRecordRef,
+} from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import type { CreateWorkScopeTagResult } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   type CelWorkScopeInput,
   type ContributorInput,
+  type ContributorPlan,
   type ContributorResult,
   contributorEntry,
   contributorShape,
@@ -40,6 +46,7 @@ import {
   planWorkScope,
   summariseContributor,
   summariseWorkScope,
+  type WorkScopePlan,
   workScopeValue,
 } from "./create-activity.js";
 import { type RightsInput, rightsKind } from "./create-rights.js";
@@ -266,36 +273,20 @@ export async function updateActivity(
           parsed,
         );
 
-        const workScope =
-          parsed.workScope === null
-            ? undefined
-            : parsed.workScope === undefined
-              ? current.workScope
-              : workScopePlan?.kind === "text"
-                ? activity.workScopeString.build({ scope: workScopePlan.scope })
-                : workScopePlan === undefined
-                  ? current.workScope
-                  : skipSlots
-                    ? cel.main.build({
-                        expression: workScopePlan.expression,
-                        usedTags: [],
-                        version: workScopePlan.version,
-                        createdAt: workScopePlan.createdAt as l.DatetimeString,
-                      })
-                    : refOf && workScopeValue(workScopePlan, refOf);
-
-        const contributors =
-          parsed.contributors === null
-            ? undefined
-            : parsed.contributors === undefined || contributorPlans === undefined
-              ? current.contributors
-              : skipSlots
-                ? previewInlineContributors(contributorPlans)
-                : contributorPlans.length === 0
-                  ? []
-                  : refOf
-                    ? contributorPlans.map((c) => contributorEntry(c, refOf))
-                    : current.contributors;
+        const workScope = patchedWorkScope(
+          parsed.workScope,
+          current.workScope,
+          workScopePlan,
+          refOf,
+          skipSlots,
+        );
+        const contributors = patchedContributors(
+          parsed.contributors,
+          current.contributors,
+          contributorPlans,
+          refOf,
+          skipSlots,
+        );
 
         return compact({
           ...scalars,
@@ -349,6 +340,47 @@ export async function updateActivity(
 
 const MAX_LOCATIONS = 1000;
 const SCALAR_FIELDS = ["langs", "startDate", "endDate"] as const;
+
+// The `workScope` of the updated record: `null` removes it, `undefined` keeps it, and a new one is
+// built from its plan. Before the uploads (`skipSlots`) the tags it points at are not resolved yet,
+// so the preview carries none.
+function patchedWorkScope(
+  input: unknown,
+  current: activity.Main["workScope"],
+  plan: WorkScopePlan | undefined,
+  refOf: ReferenceOf | undefined,
+  skipSlots: boolean,
+) {
+  if (input === null) return undefined;
+  if (input === undefined || plan === undefined) return current;
+  if (plan.kind === "text") return activity.workScopeString.build({ scope: plan.scope });
+  if (skipSlots) {
+    return cel.main.build({
+      expression: plan.expression,
+      usedTags: [],
+      version: plan.version,
+      createdAt: plan.createdAt as l.DatetimeString,
+    });
+  }
+  return refOf && workScopeValue(plan, refOf);
+}
+
+// The `contributors` of the updated record: `null` removes them, `undefined` keeps them, and a new
+// list is built from its plans. Before the uploads (`skipSlots`) only the inline parts can be
+// built, as a preview to validate.
+function patchedContributors(
+  input: unknown,
+  current: activity.Main["contributors"],
+  plans: readonly ContributorPlan[] | undefined,
+  refOf: ReferenceOf | undefined,
+  skipSlots: boolean,
+) {
+  if (input === null) return undefined;
+  if (input === undefined || plans === undefined) return current;
+  if (skipSlots) return previewInlineContributors(plans);
+  if (plans.length === 0) return [];
+  return refOf ? plans.map((plan) => contributorEntry(plan, refOf)) : current;
+}
 
 function previewInlineContributors(
   plans: readonly {
