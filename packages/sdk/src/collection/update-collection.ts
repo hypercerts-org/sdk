@@ -356,24 +356,15 @@ function buildPatchedRecord(
     banner: uploaded.banner,
     skipBlobs: false,
   });
-  const description =
-    parsed.description === undefined
-      ? current.description
-      : parsed.description === null
-        ? undefined
-        : longDescriptionValue(parsed.description, plan.descriptionSlot, refOf);
-  const location =
-    parsed.location === undefined
-      ? current.location
-      : parsed.location === null
-        ? undefined
-        : plan.locationSlot && refOf(plan.locationSlot);
-  const tags =
-    parsed.tags === undefined
-      ? current.tags
-      : parsed.tags === null
-        ? undefined
-        : plan.tagSlots?.map(refOf);
+  const description = patchedField(parsed.description, current.description, (input) =>
+    longDescriptionValue(input, plan.descriptionSlot, refOf),
+  );
+  const location = patchedField(
+    parsed.location,
+    current.location,
+    () => plan.locationSlot && refOf(plan.locationSlot),
+  );
+  const tags = patchedField(parsed.tags, current.tags, () => plan.tagSlots?.map(refOf));
 
   return compact({ ...base, description, location, tags }) as Omit<collection.Main, "$type">;
 }
@@ -392,12 +383,7 @@ function applyScalarFields(
     parsed.shortDescription === undefined
       ? current.shortDescription
       : (parsed.shortDescription ?? undefined);
-  const shortDescriptionFacets =
-    parsed.shortDescriptionFacets !== undefined
-      ? ((parsed.shortDescriptionFacets ?? undefined) as collection.Main["shortDescriptionFacets"])
-      : parsed.shortDescription === null || shortDescription !== current.shortDescription
-        ? undefined
-        : current.shortDescriptionFacets;
+  const shortDescriptionFacets = patchedFacets(current, parsed, shortDescription);
   if (shortDescriptionFacets?.length && shortDescription === undefined) {
     throw new TypeError(
       `updateCollection: input.shortDescriptionFacets is given, but the Collection would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.`,
@@ -410,15 +396,7 @@ function applyScalarFields(
 
   // When running the pre-upload preview, inline non-URI descriptions (strings and Leaflet docs)
   // are validated too; `{ uri }` descriptions wait for slot resolution.
-  const description =
-    media.skipBlobs &&
-    parsed.description !== undefined &&
-    parsed.description !== null &&
-    (typeof parsed.description === "string" || "$type" in (parsed.description as object))
-      ? longDescriptionValue(parsed.description, undefined, missingRef)
-      : parsed.description === null
-        ? undefined
-        : current.description;
+  const description = previewDescription(parsed.description, current.description, media.skipBlobs);
 
   return compact({
     ...existing,
@@ -430,6 +408,49 @@ function applyScalarFields(
     avatar,
     banner,
   }) as Omit<collection.Main, "$type">;
+}
+
+// What a field of the update becomes: `undefined` keeps the stored value, `null` removes it, and
+// anything else is whatever `compute` makes of it.
+function patchedField<TInput, TStored>(
+  input: TInput | null | undefined,
+  current: TStored | undefined,
+  compute: (input: TInput) => TStored | undefined,
+): TStored | undefined {
+  if (input === undefined) return current;
+  if (input === null) return undefined;
+  return compute(input);
+}
+
+// Facets index into `shortDescription`, so they survive only when neither changed: given facets
+// are taken as they are, and any change to or removal of the summary drops the stored ones.
+function patchedFacets(
+  current: collection.Main,
+  parsed: ParsedUpdateInput,
+  shortDescription: string | undefined,
+): collection.Main["shortDescriptionFacets"] {
+  if (parsed.shortDescriptionFacets !== undefined) {
+    return (parsed.shortDescriptionFacets ??
+      undefined) as collection.Main["shortDescriptionFacets"];
+  }
+  if (parsed.shortDescription === null || shortDescription !== current.shortDescription) {
+    return undefined;
+  }
+  return current.shortDescriptionFacets;
+}
+
+// The description for the pre-upload check: an inline one (a string or a Leaflet document) is
+// built so it is validated too, while a `{ uri }` waits for slot resolution and keeps the stored
+// value for now.
+function previewDescription(
+  input: ParsedUpdateInput["description"],
+  current: collection.Main["description"],
+  skipBlobs: boolean,
+): collection.Main["description"] {
+  if (input === null) return undefined;
+  const inline = input !== undefined && (typeof input === "string" || "$type" in (input as object));
+  if (skipBlobs && inline) return longDescriptionValue(input, undefined, missingRef);
+  return current;
 }
 
 function resolvePatchedMedia<T>(
