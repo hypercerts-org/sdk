@@ -235,9 +235,7 @@ export async function updateProject(
           current,
           parsed,
           metaSlots,
-          media,
-          refOf,
-          skipSlots,
+          { media, refOf, skipSlots },
         );
         if (plannedActivities === undefined) return base;
 

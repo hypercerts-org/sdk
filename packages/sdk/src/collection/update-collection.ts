@@ -15,6 +15,7 @@ import {
   type CollectionTarget,
   collectionMetadataSchemaFields,
   type ParsedCollectionMetadata,
+  type PatchResolution,
   planCollectionMetadataSlots,
   summariseCollectionMetadata,
 } from "./collection-record.js";
@@ -184,19 +185,14 @@ function planCollectionPatch(build: BuildContext, parsed: ParsedCollectionMetada
       current: collection.Main,
       media: { readonly avatar?: unknown; readonly banner?: unknown },
       _extra: undefined,
-      refOf: Parameters<typeof buildPatchedCollectionMetadata>[6],
+      refOf: PatchResolution["refOf"],
       skipSlots: boolean,
     ) =>
-      buildPatchedCollectionMetadata(
-        "updateCollection",
-        "Collection",
-        current,
-        parsed,
-        metaSlots,
+      buildPatchedCollectionMetadata("updateCollection", "Collection", current, parsed, metaSlots, {
         media,
         refOf,
         skipSlots,
-      ),
+      }),
     toResult: (
       written: StrongRef,
       created: Parameters<typeof summariseCollectionMetadata>[1],

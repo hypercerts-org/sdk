@@ -122,15 +122,10 @@ export async function removeCollectionItems(
 
   const { items: _dropped, ...rest } = current;
   const nextRecord = nextItems.length === 0 ? rest : { ...rest, items: nextItems };
-  const updated = await submitCollectionUpdate(
-    build,
-    nextRecord,
-    rkey,
-    stored.ref.cid,
-    [],
-    undefined,
-    { retrySafe: true, retrySafeReason: RETRY_SAFE_REASON },
-  );
+  const updated = await submitCollectionUpdate(build, nextRecord, rkey, stored.ref.cid, {
+    retrySafe: true,
+    retrySafeReason: RETRY_SAFE_REASON,
+  });
 
   return { ...updated.ref, removed };
 }

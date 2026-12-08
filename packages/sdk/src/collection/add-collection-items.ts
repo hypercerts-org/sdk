@@ -212,8 +212,7 @@ export async function addCollectionItems(
     { ...second.current, items: [...existingItems, ...appended] },
     rkey,
     second.stored.ref.cid,
-    [...created.values()],
-    head,
+    { creates: [...created.values()], swapCommit: head },
   );
 
   return {

@@ -24,6 +24,7 @@ import {
   type ParsedRecordTarget,
   parseOwnTargetUri,
   type RecordTarget,
+  type RecordUpdateOptions,
   readOwnRecord,
   resolveShortDescription,
   submitRecordUpdate,
@@ -31,7 +32,6 @@ import {
 } from "../internal/record-update.js";
 import type { StoredRecord } from "../internal/resolve-record-ref.js";
 import { type ReferenceOf, recordRef, resultOf, type Slot } from "../internal/slots.js";
-import type { SubmitOptions } from "../internal/submit-writes.js";
 import { locationKind } from "../location/create-location.js";
 import { type CreateVocabularyTagResult, vocabularyTagKind } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
@@ -141,8 +141,8 @@ export const readOwnCollection = (
 ) => readOwnRecord(build, collection.main, "Collection", target, undefined, afterUploads);
 
 /**
- * Prepares the updated Collection record under `rkey` and submits it with any `creates`. `retry` is
- * passed on to the write: an operation whose repeat is safe says so there, so its unknown-outcome
+ * Prepares the updated Collection record under `rkey` and submits it with the `creates` in
+ * `options`. An operation whose repeat is safe says so there (`retrySafe`), so its unknown-outcome
  * message does not warn that a second call would apply the change again.
  */
 export const submitCollectionUpdate = (
@@ -150,21 +150,9 @@ export const submitCollectionUpdate = (
   nextRecord: Omit<collection.Main, "$type">,
   rkey: RecordKeyString,
   swapRecord: CidString,
-  creates: readonly PreparedRecord[] = [],
-  swapCommit?: CidString | undefined,
-  retry?: Pick<SubmitOptions, "retrySafe" | "retrySafeReason">,
+  options?: RecordUpdateOptions,
 ): Promise<PreparedRecord> =>
-  submitRecordUpdate(
-    build,
-    collection.main,
-    "Collection",
-    nextRecord,
-    rkey,
-    swapRecord,
-    creates,
-    swapCommit,
-    retry,
-  );
+  submitRecordUpdate(build, collection.main, "Collection", nextRecord, rkey, swapRecord, options);
 
 const MAX_COLLECTION_TAGS = 20;
 
@@ -192,6 +180,16 @@ export function planCollectionMetadataSlots(build: BuildContext, parsed: ParsedC
   };
 }
 
+/** What a patch's uploads and slots resolved to, as `runRecordPatch` hands them to `buildRecord`. */
+export interface PatchResolution {
+  /** What each media field was uploaded as; unused for a field that is not a `Blob`. */
+  readonly media: { readonly avatar?: unknown; readonly banner?: unknown };
+  /** The reference of each slot once resolved; `undefined` in the preview before any are. */
+  readonly refOf: ReferenceOf | undefined;
+  /** True in the preview before uploads, where an unresolved slot or blob keeps the stored value. */
+  readonly skipSlots: boolean;
+}
+
 /** Applies Collection/Project metadata patch fields onto `current`, preserving untouched fields. */
 export function buildPatchedCollectionMetadata(
   operation: string,
@@ -203,9 +201,7 @@ export function buildPatchedCollectionMetadata(
     readonly locationSlot: Slot | undefined;
     readonly tagSlots: readonly Slot[] | undefined;
   },
-  media: { readonly avatar?: unknown; readonly banner?: unknown },
-  refOf: ReferenceOf | undefined,
-  skipSlots: boolean,
+  { media, refOf, skipSlots }: PatchResolution,
 ): Omit<collection.Main, "$type"> {
   const { $type: _type, ...existing } = current;
   const { shortDescription, shortDescriptionFacets } = resolveShortDescription(

@@ -161,6 +161,18 @@ export async function readOwnRecord<S extends l.RecordSchema>(
   return { stored, current };
 }
 
+/**
+ * What an update writes with the updated record, and how its repeat is advised.
+ * `retrySafe` and `retrySafeReason` change only the advice in the unknown-outcome message: an
+ * operation whose repeat is safe says so, so the message does not warn that a second call would
+ * apply the change again.
+ */
+export interface RecordUpdateOptions
+  extends Pick<SubmitOptions, "swapCommit" | "retrySafe" | "retrySafeReason"> {
+  /** Records created in the same request, written before the update. */
+  readonly creates?: readonly PreparedRecord[];
+}
+
 /** Validates and prepares an updated record under its existing `rkey`, then submits it. */
 export async function submitRecordUpdate<S extends l.RecordSchema>(
   build: BuildContext,
@@ -169,15 +181,12 @@ export async function submitRecordUpdate<S extends l.RecordSchema>(
   nextRecord: Omit<l.InferInput<S>, "$type">,
   rkey: RecordKeyString,
   swapRecord: CidString,
-  creates: readonly PreparedRecord[] = [],
-  swapCommit?: CidString | undefined,
-  retry?: Pick<SubmitOptions, "retrySafe" | "retrySafeReason">,
+  { creates = [], ...submitOptions }: RecordUpdateOptions = {},
 ): Promise<PreparedRecord> {
   const updated = await prepareUpdated(build, noun, schema, nextRecord, rkey);
   await submitWrites(build, creates, {
     updates: [{ record: updated, swapRecord, noun }],
-    swapCommit,
-    ...retry,
+    ...submitOptions,
   });
   return updated;
 }
@@ -368,8 +377,7 @@ export async function runRecordPatch<
     nextRecord,
     rkey,
     state.stored.ref.cid,
-    [...created.values()],
-    head,
+    { creates: [...created.values()], swapCommit: head },
   );
   return planned.toResult(updated.ref, created, refOf);
 }
