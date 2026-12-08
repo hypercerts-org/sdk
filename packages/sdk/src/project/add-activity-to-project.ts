@@ -6,6 +6,7 @@ import type {
 import type { SDKContext } from "../context.js";
 import type { ExistingRecord } from "../internal/slots.js";
 import type { WriteOptions } from "../write-options.js";
+import { assertIsProject } from "./assert-is-project.js";
 
 const OPERATION = "addActivityToProject";
 
@@ -95,13 +96,11 @@ export async function addActivityToProject(
     {
       field: "project",
       noun: "Project",
-      check: ({ type }, uri) => {
-        if (type === "project") return;
-        const actual = type === undefined ? "has no type" : `has type ${JSON.stringify(type)}`;
-        throw new TypeError(
-          `${OPERATION}: project.uri points at a Collection that ${actual}, but a Project has type "project": ${uri}. To add to any Collection, use addActivityToCollection from @hypercerts-org/sdk/collection.`,
-        );
-      },
+      check: ({ type }, uri) =>
+        assertIsProject(OPERATION, uri, type, {
+          verb: "add to",
+          operation: "addActivityToCollection",
+        }),
     },
     input,
     options,

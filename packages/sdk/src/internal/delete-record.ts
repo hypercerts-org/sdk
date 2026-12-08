@@ -12,8 +12,9 @@ import { tryParseRecordUri } from "./resolve-record-ref.js";
 import { submitDelete } from "./submit-writes.js";
 
 /**
- * The record a delete operation removes: `{ uri, cid? }`, matching the `{ uri, cid }` returned
- * when the record was created.
+ * The record a delete operation removes: `{ uri, cid? }`. Take `uri` and `cid` from the result of
+ * the create function; do not pass the whole result, which has more fields and is rejected with
+ * `TypeError`.
  */
 export interface DeleteRecord {
   /**

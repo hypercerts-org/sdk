@@ -3,6 +3,7 @@ import type { SDKContext } from "../context.js";
 import { RecordResolutionError } from "../errors.js";
 import { type DeleteRecord, deleterOf } from "../internal/delete-record.js";
 import { readRecord } from "../internal/resolve-record-ref.js";
+import { assertIsProject } from "./assert-is-project.js";
 
 const OPERATION = "deleteProject";
 
@@ -33,12 +34,11 @@ async function ensureProject(
     }
     throw error;
   }
-  const rawType = stored.value.type;
-  if (rawType === "project") return "delete";
-  const actual = rawType === undefined ? "has no type" : `has type ${JSON.stringify(rawType)}`;
-  throw new TypeError(
-    `${OPERATION}: project.uri points at a Collection that ${actual}, but a Project has type "project": ${uri}. To delete any Collection, use deleteCollection from @hypercerts-org/sdk/collection.`,
-  );
+  assertIsProject(OPERATION, uri, stored.value.type, {
+    verb: "delete",
+    operation: "deleteCollection",
+  });
+  return "delete";
 }
 
 /**

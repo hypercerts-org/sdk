@@ -17,8 +17,7 @@ export interface DeleteCollectionInput {
  *
  * @remarks
  * Deletes only the Collection record itself. Items it pointed at (activities, features, nested
- * collections, accounts, endorsements) and supporting records (locations, tags) are left
- * untouched. To guard against accidentally deleting a non-project collection, use `deleteProject`
+ * collections) and supporting records (locations, tags) are left untouched. To guard against accidentally deleting a non-project collection, use `deleteProject`
  * from `@hypercerts-org/sdk/project`.
  *
  * With `collection.cid`, the PDS deletes the record only if it still has that CID (`swapRecord`),
@@ -51,6 +50,17 @@ export interface DeleteCollectionInput {
  * import { deleteCollection } from "@hypercerts-org/sdk/collection";
  *
  * // `context` comes from createSDKContext; `created` came from createCollection.
+ * await deleteCollection(context, { collection: { uri: created.uri, cid: created.cid } });
+ * ```
+ *
+ * @example Passing the whole create result throws
+ * ```ts
+ * import { deleteCollection } from "@hypercerts-org/sdk/collection";
+ *
+ * // Wrong: `created` has more fields than `{ uri, cid }`, so this throws TypeError.
+ * await deleteCollection(context, { collection: created });
+ *
+ * // Right: pass only the URI and CID.
  * await deleteCollection(context, { collection: { uri: created.uri, cid: created.cid } });
  * ```
  */

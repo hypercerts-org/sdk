@@ -51,6 +51,17 @@ export interface DeleteActivityInput {
  * // `context` comes from createSDKContext; `created` came from createActivity.
  * await deleteActivity(context, { activity: { uri: created.uri, cid: created.cid } });
  * ```
+ *
+ * @example Passing the whole create result throws
+ * ```ts
+ * import { deleteActivity } from "@hypercerts-org/sdk/activity";
+ *
+ * // Wrong: `created` has more fields than `{ uri, cid }`, so this throws TypeError.
+ * await deleteActivity(context, { activity: created });
+ *
+ * // Right: pass only the URI and CID.
+ * await deleteActivity(context, { activity: { uri: created.uri, cid: created.cid } });
+ * ```
  */
 export const deleteActivity = deleterOf<DeleteActivityInput>(
   "deleteActivity",

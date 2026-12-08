@@ -52,6 +52,17 @@ export interface DeleteAttachmentInput {
  * // `context` comes from createSDKContext; `created` came from createAttachment.
  * await deleteAttachment(context, { attachment: { uri: created.uri, cid: created.cid } });
  * ```
+ *
+ * @example Passing the whole create result throws
+ * ```ts
+ * import { deleteAttachment } from "@hypercerts-org/sdk/context";
+ *
+ * // Wrong: `created` has more fields than `{ uri, cid }`, so this throws TypeError.
+ * await deleteAttachment(context, { attachment: created });
+ *
+ * // Right: pass only the URI and CID.
+ * await deleteAttachment(context, { attachment: { uri: created.uri, cid: created.cid } });
+ * ```
  */
 export const deleteAttachment = deleterOf<DeleteAttachmentInput>(
   "deleteAttachment",
