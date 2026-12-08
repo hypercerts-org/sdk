@@ -60,11 +60,11 @@ try {
   await createOrganization(context, input);
 } catch (error) {
   if (!(error instanceof OrganizationAlreadyExistsError)) throw error;
-  // Nothing was uploaded or written. `error.uri` is the existing record; use updateOrganization to change it.
+  // Nothing was written. `error.uri` is the existing record; use updateOrganization to change it.
 }
 ```
 
-`OrganizationAlreadyExistsError` extends `RecordAlreadyExistsError`, which extends `WriteRejectedError` (`status` 400, `code` `"InvalidSwap"`), so check for it first. It is thrown before any upload.
+`OrganizationAlreadyExistsError` extends `RecordAlreadyExistsError`, which extends `WriteRejectedError` (`status` 400, `code` `"InvalidSwap"`), so check for it first. It is usually thrown before any upload. If another writer creates the organization while the call is running, it is thrown after the uploads, which are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
 
 A failed read of the profile or the organization (network error, 5xx, 403) throws `RecordResolutionError`; only `reason: "unavailable"` is worth retrying. It is never taken as "absent".
 
@@ -86,7 +86,7 @@ For organization writes through CGS this does not hold: the records are written 
 
 ## Uploads are outside the commit
 
-A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization` creates the profile) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). In `createOrganization`, an invalid input, an existing organization, a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload, and a lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads. `updateOrganization` validates scalar fields and prepares supporting slots before uploading `logo`, but reads the organization again after the uploads, so a failed read or a changed record (with `expectedCid`) can fail after blobs are uploaded; see [`updateOrganization`](#updateorganization).
+A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization` creates the profile) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). In `createOrganization`, an invalid input, an organization found by the first read, a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload, and a lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads. `updateOrganization` validates scalar fields and prepares supporting slots before uploading `logo`, but reads the organization again after the uploads, so a failed read or a changed record (with `expectedCid`) can fail after blobs are uploaded; see [`updateOrganization`](#updateorganization).
 
 ## Pitfalls (`createOrganization`)
 
