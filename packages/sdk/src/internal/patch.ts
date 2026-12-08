@@ -61,6 +61,17 @@ export function applyNullableFields<T extends Record<string, unknown>>(
   return out;
 }
 
+/**
+ * Plans a field only when the update sets it: an omitted (`undefined`) field keeps the stored value
+ * and `null` removes it, so neither needs a plan.
+ */
+export function planWhenSet<TInput, TPlan>(
+  input: TInput | null | undefined,
+  plan: (input: TInput) => TPlan,
+): TPlan | undefined {
+  return input === undefined || input === null ? undefined : plan(input);
+}
+
 /** Plans one nullable reference field (`undefined`/`null` → `undefined`). */
 export function planPatchedSlot<T extends { createdAt?: string | undefined }>(
   build: BuildContext,
@@ -68,9 +79,7 @@ export function planPatchedSlot<T extends { createdAt?: string | undefined }>(
   value: unknown,
   kind: RecordKind<T>,
 ): Slot | undefined {
-  return value === undefined || value === null
-    ? undefined
-    : toSlot(build, field, value, kind, false);
+  return planWhenSet(value, (set) => toSlot(build, field, set, kind, false));
 }
 
 /** Plans a nullable array reference field (`undefined`/`null` → `undefined`). */
@@ -80,9 +89,9 @@ export function planPatchedSlots<T extends { createdAt?: string | undefined }>(
   values: readonly unknown[] | null | undefined,
   kind: RecordKind<T>,
 ): readonly Slot[] | undefined {
-  return values === undefined || values === null
-    ? undefined
-    : values.map((item, i) => toSlot(build, `${field}[${i}]`, item, kind, false));
+  return planWhenSet(values, (set) =>
+    set.map((item, i) => toSlot(build, `${field}[${i}]`, item, kind, false)),
+  );
 }
 
 /** Resolves a nullable single-slot reference field for either pre-upload preview or final build. */

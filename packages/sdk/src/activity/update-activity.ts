@@ -227,7 +227,7 @@ export async function updateActivity(
       "input.description",
       parsed.description,
     );
-    const workScopePlan = planWhenSet(parsed.workScope, (value) =>
+    const workScopePlan = patch.planWhenSet(parsed.workScope, (value) =>
       planWorkScope(build, value, "input."),
     );
     const rightsSlot = patch.planPatchedSlot(build, "input.rights", parsed.rights, rightsKind);
@@ -237,7 +237,7 @@ export async function updateActivity(
       parsed.locations,
       locationKind,
     );
-    const contributorPlans = planWhenSet(parsed.contributors, (value) =>
+    const contributorPlans = patch.planWhenSet(parsed.contributors, (value) =>
       planContributors(build, value, "input."),
     );
 
@@ -338,14 +338,6 @@ export async function updateActivity(
 
 const MAX_LOCATIONS = 1000;
 const SCALAR_FIELDS = ["langs", "startDate", "endDate"] as const;
-
-// Plans a field only when the update sets it: omitted and `null` (remove) need no plan.
-function planWhenSet<TInput, TPlan>(
-  input: TInput | null | undefined,
-  plan: (input: TInput) => TPlan,
-): TPlan | undefined {
-  return input === undefined || input === null ? undefined : plan(input);
-}
 
 // The `workScope` of the updated record: `null` removes it, `undefined` keeps it, and a new one is
 // built from its plan. Before the uploads (`skipSlots`) the tags it points at are not resolved yet,

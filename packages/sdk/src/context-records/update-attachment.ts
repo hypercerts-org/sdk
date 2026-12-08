@@ -233,10 +233,9 @@ export async function updateAttachment(
       }
     }
 
-    const subjectSlots =
-      parsed.subjects === undefined || parsed.subjects === null
-        ? undefined
-        : parsed.subjects.map((subj, i) => toExistingSlot(build, `input.subjects[${i}]`, subj));
+    const subjectSlots = patch.planWhenSet(parsed.subjects, (subjects) =>
+      subjects.map((subject, i) => toExistingSlot(build, `input.subjects[${i}]`, subject)),
+    );
     const descriptionSlot = planNullableLongDescription(
       build,
       "input.description",
