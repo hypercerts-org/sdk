@@ -144,8 +144,8 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *   cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot read the
  *   repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`); or the
  *   stored Project is not a valid `org.hypercerts.collection` record (`reason: "invalid"`). Nothing
- *   was written. If the read that failed is the one after the uploads, the uploaded blobs stay on
- *   the PDS, unreferenced.
+ *   was written. If the read that failed is the one after the uploads, the uploaded blobs are not
+ *   rolled back.
  * @throws {@link RecordAlreadyExistsError} A new vocabulary tag's `<category>.<key>` is already
  *   taken. Nothing is uploaded or written.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS

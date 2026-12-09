@@ -160,7 +160,7 @@ export interface UpdateActivityResult extends StrongRef {
  *   repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`); or the
  *   stored Activity is not a valid `org.hypercerts.claim.activity` record (`reason: "invalid"`).
  *   Nothing was written. If the read that failed is the one after an upload, the uploaded blobs
- *   stay on the PDS, unreferenced.
+ *   are not rolled back.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including

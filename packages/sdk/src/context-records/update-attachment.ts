@@ -165,7 +165,7 @@ export interface UpdateAttachmentResult extends StrongRef {
  *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);
  *   or the stored Attachment is not a valid `org.hypercerts.context.attachment` record
  *   (`reason: "invalid"`). Nothing was written. If the read that failed is the one after an
- *   upload, the uploaded blobs stay on the PDS, unreferenced.
+ *   upload, the uploaded blobs are not rolled back.
  * @throws {@link RecordAlreadyExistsError} A new vocabulary tag's `<category>.<key>` is already
  *   taken. Nothing is uploaded or written.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
@@ -393,7 +393,7 @@ function resolveContentItem(
   const kept = storedBlobs.get(item.blobCid);
   if (kept === undefined) {
     throw new TypeError(
-      `updateAttachment: input.content[${i}].blobCid (${item.blobCid}) is not present in the stored Attachment's content. Pass a new Blob to upload or omit it. Nothing was written${afterUploads ? " (any uploaded blobs are unreferenced)" : ""}.`,
+      `updateAttachment: input.content[${i}].blobCid (${item.blobCid}) is not present in the stored Attachment's content. Pass a new Blob to upload or omit it. Nothing was written${afterUploads ? " (blobs uploaded earlier in this call are not rolled back)" : ""}.`,
     );
   }
   return kept;

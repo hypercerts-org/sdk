@@ -484,7 +484,7 @@ describe("updateAttachment", () => {
       }),
     ).rejects.toThrow(/could not upload input\.content\[1\]/);
 
-    // Concurrent removal of kept { blobCid } between Read 1 & Read 2 notes unreferenced blobs
+    // Concurrent removal of kept { blobCid } between Read 1 & Read 2 notes that uploads are not rolled back
     const raceRecords: Record<string, LexMap> = { [attachmentUri]: baseAttachment };
     const race = fakeRepo({
       records: raceRecords,
@@ -499,7 +499,7 @@ describe("updateAttachment", () => {
         attachment: { uri: attachmentUri },
         content: [{ blobCid: BLOB_CID_A }, valid],
       }),
-    ).rejects.toThrow(/any uploaded blobs are unreferenced/);
+    ).rejects.toThrow(/blobs uploaded earlier in this call are not rolled back/);
     expect(race.puts).toHaveLength(0);
   });
 });

@@ -130,7 +130,7 @@ export function assertExpectedRecordCid(
   if (actualCid === expectedCid) return;
   const reason = cidMismatchReason(expectedCid, actualCid);
   const outcome = afterUploads
-    ? "so nothing was written (any uploaded blobs are unreferenced)."
+    ? "so nothing was written (blobs uploaded earlier in this call are not rolled back)."
     : "so nothing was written.";
   throw new WriteRejectedError(
     `${build.operation}: the ${noun} ${uri} ${reason}, ${outcome} The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without ${cidLabel}.`,
