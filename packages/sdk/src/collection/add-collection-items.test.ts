@@ -118,7 +118,7 @@ describe("addCollectionItems", () => {
     expect(writtenItems[1]?.itemIdentifier.uri).toBe(profileUri);
   });
 
-  it("says uploaded blobs are unreferenced when collection.cid goes stale during an inline item's upload", async () => {
+  it("says uploads are not rolled back when collection.cid goes stale during an inline item's upload", async () => {
     const records: Record<string, LexMap> = { [collectionUri]: baseStored };
     const { context, puts } = fakeRepo({
       records,
@@ -144,7 +144,9 @@ describe("addCollectionItems", () => {
 
     expect(error).toBeInstanceOf(WriteRejectedError);
     expect((error as WriteRejectedError).code).toBe("InvalidSwap");
-    expect((error as WriteRejectedError).message).toMatch(/any uploaded blobs are unreferenced/);
+    expect((error as WriteRejectedError).message).toMatch(
+      /blobs uploaded earlier in this call are not rolled back/,
+    );
     expect(puts).toHaveLength(0);
   });
 

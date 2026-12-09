@@ -533,9 +533,9 @@ describe("updateCollection", () => {
     }).catch((err: unknown) => err);
     expect(pinnedError).toBeInstanceOf(WriteRejectedError);
     expect((pinnedError as WriteRejectedError).code).toBe("InvalidSwap");
-    // The avatar was uploaded before this second read, and the message says it stays unreferenced.
+    // The avatar was uploaded before this second read, and the message says uploads are not rolled back.
     expect((pinnedError as WriteRejectedError).message).toMatch(
-      /any uploaded blobs are unreferenced/,
+      /blobs uploaded earlier in this call are not rolled back/,
     );
     expect(pinned.puts).toHaveLength(0);
 

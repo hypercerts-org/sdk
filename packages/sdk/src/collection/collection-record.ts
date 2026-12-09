@@ -109,7 +109,7 @@ export function validateStoredCollection(
  * Collection's CID. Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`) with an
  * empty `attempted` list, matching the PDS refusal when `swapRecord` is stale. The operations read
  * the Collection again after their uploads, so this can run after blobs were uploaded;
- * `afterUploads` is true for that read, and the message then says the blobs are unreferenced.
+ * `afterUploads` is true for that read, and the message then says the uploads are not rolled back.
  */
 export function assertExpectedCid(
   build: BuildContext,
@@ -120,7 +120,7 @@ export function assertExpectedCid(
 ): void {
   if (expectedCid === undefined || stored.ref.cid === expectedCid) return;
   const outcome = afterUploads
-    ? "so nothing was written (any uploaded blobs are unreferenced)."
+    ? "so nothing was written (blobs uploaded earlier in this call are not rolled back)."
     : "so nothing was written.";
   throw new WriteRejectedError(
     `${build.operation}: the ${noun} ${stored.ref.uri} no longer has the version (CID ${expectedCid}) that was given (current CID is ${stored.ref.cid}), ${outcome} The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without a CID.`,
