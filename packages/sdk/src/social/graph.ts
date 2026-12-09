@@ -2,6 +2,7 @@ import { asAtUriString } from "@atproto/lex";
 import * as defs from "@hypercerts-org/lexicon/app/certified/defs";
 import * as entityFollow from "@hypercerts-org/lexicon/app/certified/graph/entityFollow";
 import * as follow from "@hypercerts-org/lexicon/app/certified/graph/follow";
+import { deleterOf } from "../internal/delete-record.js";
 import {
   accountCreateInput,
   type FollowAccountInput,
@@ -10,24 +11,23 @@ import {
   type SocialAction,
   type UnfollowAccountInput,
   type UnfollowEntityInput,
+  undoCollectionHint,
 } from "./action.js";
-import { createAction, undoAction } from "./run-action.js";
+import { createAction } from "./run-action.js";
 
-const followAccountAction: SocialAction<FollowAccountInput, "follow"> = {
-  names: { create: "followAccount", undo: "unfollowAccount" },
+const followAccountAction: SocialAction<FollowAccountInput> = {
+  names: { create: "followAccount" },
   schema: follow.main,
   createInput: accountCreateInput,
   subject: (_context, { subject }) => subject.did,
-  undoField: "follow",
 };
 
-const followEntityAction: SocialAction<RecordActionInput, "follow"> = {
-  names: { create: "followEntity", undo: "unfollowEntity" },
+const followEntityAction: SocialAction<RecordActionInput> = {
+  names: { create: "followEntity" },
   schema: entityFollow.main,
   createInput: recordCreateInput,
   // The URI only: no CID, so the follow keeps pointing at the record when it is updated.
   subject: (_context, { subject }) => defs.recordSubject.build({ uri: asAtUriString(subject.uri) }),
-  undoField: "follow",
 };
 
 /**
@@ -152,7 +152,12 @@ export const followAccount = createAction(followAccountAction);
  * await unfollowAccount(context, { follow: { uri: "did:plc:abc123" } });
  * ```
  */
-export const unfollowAccount = undoAction(followAccountAction);
+export const unfollowAccount = deleterOf<UnfollowAccountInput>(
+  "unfollowAccount",
+  follow.main.$type,
+  "follow",
+  { collectionHint: undoCollectionHint(follow.main.$type) },
+);
 
 /**
  * Follows a record's identity: creates an `app.certified.graph.entityFollow` record in the
@@ -276,4 +281,9 @@ export const followEntity = createAction(followEntityAction);
  * });
  * ```
  */
-export const unfollowEntity = undoAction(followEntityAction);
+export const unfollowEntity = deleterOf<UnfollowEntityInput>(
+  "unfollowEntity",
+  entityFollow.main.$type,
+  "follow",
+  { collectionHint: undoCollectionHint(entityFollow.main.$type) },
+);

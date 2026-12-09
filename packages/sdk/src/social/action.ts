@@ -1,6 +1,6 @@
 import { isDidString, l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import { type DeleteRecord, type RecordDeleter, recordUri } from "../internal/delete-record.js";
+import { type DeleteRecord, recordUri } from "../internal/delete-record.js";
 import { strictObject } from "../internal/input.js";
 import { resolveRecordRef } from "../internal/resolve-record-ref.js";
 
@@ -87,33 +87,29 @@ export interface UnrepostInput {
   repost: UndoRecord;
 }
 
-/** The names of the field that holds the record an undo input deletes. */
-export type UndoField = "follow" | "like" | "repost";
-
-/** An undo input: the record to delete under the action's field. */
-export type UndoInput<TField extends UndoField> = { [K in TField]: UndoRecord };
-
-/** A function that deletes one of the account's own social records, as {@link unlike} does. */
-export type UndoFunction<TInput> = RecordDeleter<TInput>;
+/**
+ * The hint the undo functions add to their wrong-collection `TypeError`: the record to pass is the
+ * one the account created, not the record or account it points at.
+ */
+export function undoCollectionHint(collection: string): string {
+  return `Pass the URI of the ${collection} record the account created (for example the \`uri\` its create function returned), not the URI of its subject.`;
+}
 
 /**
- * What differs between the four social actions. The shared create and undo logic is driven by one
- * of these (see `createAction` and `undoAction`).
+ * What differs between the four social actions. The shared create logic is driven by one of these
+ * (see `createAction`).
  *
- * `TCreate` is the input of the create function and `TField` the field of the undo
- * function's input that holds the record to delete.
+ * `TCreate` is the input of the create function.
  */
-export interface SocialAction<TCreate extends ActionOptions, TField extends UndoField> {
-  /** The public functions' names, for error messages. */
-  readonly names: { readonly create: string; readonly undo: string };
+export interface SocialAction<TCreate extends ActionOptions> {
+  /** The public function's name, for error messages. */
+  readonly names: { readonly create: string };
   /** The lexicon's record schema; its NSID is the only collection the action touches. */
   readonly schema: l.RecordSchema;
   /** Validates the input of the create function. */
   readonly createInput: l.Schema<TCreate>;
   /** The value stored in the record's `subject` for the input's subject. */
   readonly subject: (context: SDKContext, input: TCreate) => unknown;
-  /** The field of the undo function's input that holds the record to delete. */
-  readonly undoField: TField;
 }
 
 const accountDid = l.custom<string>(
@@ -141,16 +137,14 @@ export const recordCreateInput = strictObject({ subject: recordSubjectInput, ...
  * The action of a record whose `subject` is a strong reference to the subject: a like or a repost.
  * Creating one pins the version of the subject current at the time.
  */
-export function recordRefAction<TField extends UndoField>(
-  names: SocialAction<RecordActionInput, TField>["names"],
+export function recordRefAction(
+  names: SocialAction<RecordActionInput>["names"],
   schema: l.RecordSchema,
-  undoField: TField,
-): SocialAction<RecordActionInput, TField> {
+): SocialAction<RecordActionInput> {
   return {
     names,
     schema,
     createInput: recordCreateInput,
     subject: (context, { subject }) => resolveRecordRef(context, subject.uri, names.create),
-    undoField,
   };
 }
