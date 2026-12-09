@@ -81,7 +81,7 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *   (`reason: "not_found"`, `"invalid"`, or `"unavailable"` — for example a missing `{ repo }`
  *   DID), or the stored profile is not a valid `app.certified.actor.profile` record
  *   (`reason: "invalid"`). Nothing is written. If the read that failed is the one after an
- *   `avatar` or `banner` upload, the uploaded blobs stay on the PDS, unreferenced.
+ *   `avatar` or `banner` upload, the uploaded blobs are not rolled back.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including

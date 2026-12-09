@@ -165,7 +165,7 @@ const PATCH_FIELDS = [
  *   `"unavailable"`), or the stored organization is not a valid
  *   `app.certified.actor.organization` record (`reason: "invalid"`). Nothing is written. If the read
  *   that failed is the one after an upload (a `logo`, or the `{ blob }` of a new location), the
- *   uploaded blobs stay on the PDS, unreferenced.
+ *   uploaded blobs are not rolled back.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
