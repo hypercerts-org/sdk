@@ -7,7 +7,8 @@ import {
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
-import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
+import type { MediaPatch } from "../internal/media.js";
+import { resolvePatchedMedia } from "../internal/media.js";
 import {
   collectSlots,
   planPatchedSlot,
