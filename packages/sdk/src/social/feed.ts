@@ -1,14 +1,16 @@
 import * as likeRecord from "@hypercerts-org/lexicon/app/certified/feed/like";
 import * as repostRecord from "@hypercerts-org/lexicon/app/certified/feed/repost";
-import { recordRefAction } from "./action.js";
-import { createAction, undoAction } from "./run-action.js";
+import { deleterOf } from "../internal/delete-record.js";
+import {
+  recordRefAction,
+  type UnlikeInput,
+  type UnrepostInput,
+  undoCollectionHint,
+} from "./action.js";
+import { createAction } from "./run-action.js";
 
-const likeAction = recordRefAction({ create: "like", undo: "unlike" }, likeRecord.main, "like");
-const repostAction = recordRefAction(
-  { create: "repost", undo: "unrepost" },
-  repostRecord.main,
-  "repost",
-);
+const likeAction = recordRefAction({ create: "like" }, likeRecord.main);
+const repostAction = recordRefAction({ create: "repost" }, repostRecord.main);
 
 /**
  * Likes a record: creates an `app.certified.feed.like` record in the authenticated account's repo.
@@ -136,7 +138,9 @@ export const like = createAction(likeAction);
  * });
  * ```
  */
-export const unlike = undoAction(likeAction);
+export const unlike = deleterOf<UnlikeInput>("unlike", likeRecord.main.$type, "like", {
+  collectionHint: undoCollectionHint(likeRecord.main.$type),
+});
 
 /**
  * Reposts a record: creates an `app.certified.feed.repost` record in the authenticated account's
@@ -261,4 +265,6 @@ export const repost = createAction(repostAction);
  * });
  * ```
  */
-export const unrepost = undoAction(repostAction);
+export const unrepost = deleterOf<UnrepostInput>("unrepost", repostRecord.main.$type, "repost", {
+  collectionHint: undoCollectionHint(repostRecord.main.$type),
+});

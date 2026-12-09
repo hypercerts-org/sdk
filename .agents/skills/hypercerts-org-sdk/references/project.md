@@ -4,7 +4,7 @@ Read [../SKILL.md](../SKILL.md) first for setup and error handling, [activity.md
 
 Create a project with `createProject`. An Activity on its own may not show up or work in other apps in the ecosystem; apps expect a project (a collection with type `project` that holds its activities). That is why `createProject` exists.
 
-Two operations: `createProject` creates a **new** Project with its Activities; `addActivityToProject` adds an Activity (new or existing) to a Project that **already exists**. For Features, child Collections or another `type`, use `createCollection`.
+Three operations: `createProject` creates a **new** Project with its Activities; `addActivityToProject` adds an Activity (new or existing) to a Project that **already exists**; `deleteProject` deletes an existing Project (verifying `type: "project"`). For Features, child Collections or another `type`, use `createCollection` / `deleteCollection`.
 
 ## createProject
 
@@ -128,3 +128,18 @@ await addActivityToProject(context, {
 | `project`    | `{ uri }`                 | Required. `at://<your did>/org.hypercerts.collection/<rkey>` of a Collection with `type: "project"`.  |
 | `activity`   | `ActivityInput \| { uri }` | Required. The data of a new Activity or `{ uri }` of an existing one. See [activity.md](activity.md).   |
 | `weight`     | `string`                  | Optional. Positive decimal string, at most 100 characters.                                             |
+
+## `deleteProject`
+
+Deletes a Project (`org.hypercerts.collection` with `type: "project"`) from the repository written to (your own, or `{ repo }` through CGS):
+
+```ts
+import { deleteProject } from "@hypercerts-org/sdk/project";
+
+await deleteProject(context, { project: { uri, cid } }); // `cid` optional: guards with swapRecord
+```
+
+- Reads the Collection first and verifies `type === "project"`; refuses favorites or other collection types with `TypeError` (use `deleteCollection` from `@hypercerts-org/sdk/collection` for those).
+- Deletes only the Project record; Activities and supporting records are untouched.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createProject`: `{ project: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
+- Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.

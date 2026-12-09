@@ -1,8 +1,8 @@
-import { type CidString, isCidString, isDidString, l } from "@atproto/lex";
+import { isDidString, l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
+import { type DeleteRecord, recordUri } from "../internal/delete-record.js";
 import { strictObject } from "../internal/input.js";
-import { resolveRecordRef, tryParseRecordUri } from "../internal/resolve-record-ref.js";
-import type { WriteOptions } from "../write-options.js";
+import { resolveRecordRef } from "../internal/resolve-record-ref.js";
 
 /** A record the action refers to, as `{ uri }`. */
 export interface RecordSubject {
@@ -54,19 +54,13 @@ export interface RecordActionInput extends ActionOptions {
  * The record an undo operation deletes: the `{ uri, cid }` the create function returned, which can
  * be passed as it is.
  */
-export interface UndoRecord {
+export interface UndoRecord extends DeleteRecord {
   /**
-   * The URI of the record to delete, in the signed-in account's repository. It is the URI of the
-   * like, repost or follow record, not the URI of the record or account it points at.
+   * The URI of the record to delete, in the signed-in account's repository (or `{ repo }` for an
+   * organization). It is the URI of the like, repost or follow record, not the URI of the record or
+   * account it points at.
    */
   uri: string;
-  /**
-   * The CID of the record to delete, as returned with its URI (by the create function, or by the
-   * Hypercerts API or an indexer). When given, the PDS deletes the record only if it still has this
-   * CID, so a record that was replaced in the meantime is not deleted. Absent: the record is deleted
-   * whatever its version. A string that is not a CID is rejected.
-   */
-  cid?: string | undefined;
 }
 
 /** The input of {@link unfollowAccount}: the `app.certified.graph.follow` record to delete. */
@@ -93,52 +87,34 @@ export interface UnrepostInput {
   repost: UndoRecord;
 }
 
-/** The names of the field that holds the record an undo input deletes. */
-export type UndoField = "follow" | "like" | "repost";
-
-/** An undo input: the record to delete under the action's field. */
-export type UndoInput<TField extends UndoField> = { [K in TField]: UndoRecord };
-
-/** A function that deletes one of the account's own social records, as {@link unlike} does. */
-export type UndoFunction<TInput> = (
-  context: SDKContext,
-  input: TInput,
-  options?: WriteOptions,
-) => Promise<void>;
-
-/** What an undo input is after validation: the same, with the `cid` known to be a CID. */
-type ValidatedUndoInput<TField extends UndoField> = {
-  [K in TField]: { uri: string; cid?: CidString | undefined };
-};
+/**
+ * The hint the undo functions add to their wrong-collection `TypeError`: the record to pass is the
+ * one the account created, not the record or account it points at.
+ */
+export function undoCollectionHint(collection: string): string {
+  return `Pass the URI of the ${collection} record the account created (for example the \`uri\` its create function returned), not the URI of its subject.`;
+}
 
 /**
- * What differs between the four social actions. The shared create and undo logic is driven by one
- * of these (see `createAction` and `undoAction`).
+ * What differs between the four social actions. The shared create logic is driven by one of these
+ * (see `createAction`).
  *
- * `TCreate` is the input of the create function and `TField` the field of the undo
- * function's input that holds the record to delete.
+ * `TCreate` is the input of the create function.
  */
-export interface SocialAction<TCreate extends ActionOptions, TField extends UndoField> {
-  /** The public functions' names, for error messages. */
-  readonly names: { readonly create: string; readonly undo: string };
+export interface SocialAction<TCreate extends ActionOptions> {
+  /** The public function's name, for error messages. */
+  readonly names: { readonly create: string };
   /** The lexicon's record schema; its NSID is the only collection the action touches. */
   readonly schema: l.RecordSchema;
   /** Validates the input of the create function. */
   readonly createInput: l.Schema<TCreate>;
   /** The value stored in the record's `subject` for the input's subject. */
   readonly subject: (context: SDKContext, input: TCreate) => unknown;
-  /** The field of the undo function's input that holds the record to delete. */
-  readonly undoField: TField;
 }
 
 const accountDid = l.custom<string>(
   isDidString,
   "must be an account DID such as did:plc:abc123, not a handle, a record URI or an object",
-);
-
-const recordUri = l.custom<string>(
-  isRecordUri,
-  "must be a full record URI, at://<did>/<collection>/<rkey>, with a DID (not a handle) as the authority; a bare DID or a URI without a collection and record key is not accepted",
 );
 
 const recordSubjectInput = strictObject({ uri: recordUri });
@@ -157,41 +133,18 @@ export const accountCreateInput = strictObject({
 /** Validates the input of an action whose subject is a record: `{ subject: { uri } }`. */
 export const recordCreateInput = strictObject({ subject: recordSubjectInput, ...options });
 
-const cid = l.optional(
-  l.custom<CidString>(
-    isCidString,
-    "must be a CID string such as bafyreie7fzwthi3rp3ucmnj2ibf2iymndlxlnb4226jwxtuo2x2gqfesju, as returned with the record's URI",
-  ),
-);
-
-// The undo inputs only check that the URI is a record URI. That it is in the right collection and
-// repository is checked by `undoAction`, which knows the signed-in account.
-
-/** Validates the input of an undo function: `{ [field]: { uri, cid? } }`. */
-export function undoInputSchema<TField extends UndoField>(
-  field: TField,
-): l.Schema<ValidatedUndoInput<TField>> {
-  return strictObject({ [field]: strictObject({ uri: recordUri, cid }) }) as never;
-}
-
-function isRecordUri(value: unknown): value is string {
-  return typeof value === "string" && tryParseRecordUri(value) !== undefined;
-}
-
 /**
  * The action of a record whose `subject` is a strong reference to the subject: a like or a repost.
  * Creating one pins the version of the subject current at the time.
  */
-export function recordRefAction<TField extends UndoField>(
-  names: SocialAction<RecordActionInput, TField>["names"],
+export function recordRefAction(
+  names: SocialAction<RecordActionInput>["names"],
   schema: l.RecordSchema,
-  undoField: TField,
-): SocialAction<RecordActionInput, TField> {
+): SocialAction<RecordActionInput> {
   return {
     names,
     schema,
     createInput: recordCreateInput,
     subject: (context, { subject }) => resolveRecordRef(context, subject.uri, names.create),
-    undoField,
   };
 }

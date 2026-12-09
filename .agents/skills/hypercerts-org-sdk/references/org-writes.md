@@ -73,7 +73,7 @@ Records get URIs in the organization's repo. A `{ uri }` you reference can be an
 - **Not atomic.** One request per record, creates first (supporting records before the records that point at them), updates last. If a write fails after at least one record landed, the call throws `PartialWriteError`; if none landed it throws that write's own error (`WriteRejectedError`, `WriteOutcomeUnknownError`, ...).
 - **`swapCommit` is never sent.** `createOrganization` and a new Activity in `addActivityToCollection` / `addActivityToProject` lose that repository-wide guard. The Collection or Project update is still guarded by its own version (`swapRecord`), and `createOrganization` still reports a concurrent creation, because its keys are fixed.
 - **Taken keys** (a chosen key such as a vocabulary tag's) are detected by reading the organization's PDS before the write (and again after an unknown outcome), so they still throw `RecordAlreadyExistsError`. Two calls racing for the same key can both pass the check.
-- **Undo functions** (`unlike`, ...) take the organization's own record and are safe to repeat: a second delete that CGS refuses to a non-admin counts as done when the record is gone.
+- **Delete and undo functions** (`deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`, `deleteAttachment`, `unlike`, ...) take the organization's own record and are safe to repeat: a second delete that CGS refuses to a non-admin counts as done when the record is gone.
 - Blobs go to the organization's repo, so its records never point at blobs the repo does not have.
 
 ## `PartialWriteError`

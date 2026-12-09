@@ -2,7 +2,7 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup and error handling, [activity.md](activity.md) for an `activity` item, [feature.md](feature.md) for a `feature` item and [tag.md](tag.md) / [location.md](location.md) for tags and locations. Every example assumes `context` from `createSDKContext`.
 
-Two operations: `createCollection` creates a **new** Collection with its items; `addActivityToCollection` adds an Activity (new or existing) to a Collection that **already exists**.
+Three operations: `createCollection` creates a **new** Collection with its items; `addActivityToCollection` adds an Activity (new or existing) to a Collection that **already exists**; `deleteCollection` deletes an existing Collection.
 
 For `type: "project"`, prefer `createProject` ([project.md](project.md)): `createCollection` can create a Project with Activities (and Features or child Collections) but also one with no Activity at all, while `createProject` guarantees it has at least one Activity. Use `createCollection` when a Project needs Features or child Collections. To publish work, create a project with `createProject`: an Activity on its own may not show up or work in other apps in the ecosystem, and apps expect a project that holds its activities.
 
@@ -122,3 +122,18 @@ Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `Write
 | `collection`    | `{ uri }`                     | Required. `at://<your did>/org.hypercerts.collection/<rkey>`. Must already exist and hold under 1000 items.  |
 | `activity`      | `ActivityInput \| { uri }`    | Required. A new Activity (the input of `createActivity`, see [activity.md](activity.md)) or `{ uri }` of an existing one. |
 | `weight`        | `string`                      | Optional. Positive decimal string, at most 100 characters. Left out of the item when omitted.                 |
+
+## `deleteCollection`
+
+Deletes any Collection (`org.hypercerts.collection` — favorites, portfolio, program, or project) from the repository written to (your own, or `{ repo }` through CGS):
+
+```ts
+import { deleteCollection } from "@hypercerts-org/sdk/collection";
+
+await deleteCollection(context, { collection: { uri, cid } }); // `cid` optional: guards with swapRecord
+```
+
+- Deletes only the Collection record; items and supporting records are untouched.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createCollection`: `{ collection: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
+- Idempotent if the record is already gone (including CGS 403-on-absent verification); safe to repeat after `WriteOutcomeUnknownError`.
+- Use `deleteProject` from `@hypercerts-org/sdk/project` if you want to guard against deleting non-project collections.

@@ -174,7 +174,7 @@ Each `usedTags` entry is a new work-scope tag or `{ uri }` of an existing one; s
 - A location's `location: { uri }` is a link to external data (e.g. a GeoJSON file). That is different from a whole location given as `{ uri }`, which reuses an existing location record.
 - Dates are ISO 8601 date-times (`"2024-03-01T00:00:00Z"`), not bare dates. `endDate` must not be before `startDate`.
 - A `description` is a string, a Leaflet document (it needs its `$type`, `"pub.leaflet.pages.linearDocument"`) or `{ uri }` of an existing record of any type. A `{ uri }` is read once and stored as a strong reference; the SDK never creates the document record, and a handle instead of a DID throws a `TypeError`.
-- Not supported yet: `signatures`, updates and deletes.
+- Not supported yet: `signatures` and updates.
 
 ## Field reference
 
@@ -232,3 +232,18 @@ Dates are ISO 8601 date-times. `createdAt` is optional on every record and defau
 ### `LocationInput` (`app.certified.location`)
 
 See [location.md](location.md#locationinput-appcertifiedlocation) for the fields and the three `location` shapes.
+
+## `deleteActivity`
+
+Deletes an Activity record (`org.hypercerts.claim.activity`) from the repository written to (your own, or `{ repo }` through CGS):
+
+```ts
+import { deleteActivity } from "@hypercerts-org/sdk/activity";
+
+await deleteActivity(context, { activity: { uri, cid } }); // `cid` optional: guards with swapRecord
+```
+
+- Deletes only the Activity record; supporting records and Projects/Collections pointing at it are untouched.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createActivity`: `{ activity: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
+- Idempotent if the record is already gone (including CGS 403-on-absent verification); safe to repeat after `WriteOutcomeUnknownError`.
+- Passing a URI of another collection or another repository throws `TypeError` before anything is sent.

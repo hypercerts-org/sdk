@@ -125,9 +125,9 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  *
  * `createdAt` defaults to the time of the call and `validFrom` to `createdAt`. A `validUntil` earlier
  * than `validFrom` (or, without `validFrom`, than `createdAt`) is refused. `validUntil` marks the
- * award as expired from then on; it does not revoke anything, and the SDK has no operation that
- * revokes or changes an award. The recipient accepts or rejects the award with
- * {@link respondToBadgeAward}; awarding does not do it for them.
+ * award as expired from then on; it does not revoke anything. To revoke an award, delete it with
+ * {@link deleteBadgeAward}; the SDK has no operation that changes an award. The recipient accepts
+ * or rejects the award with {@link respondToBadgeAward}; awarding does not do it for them.
  *
  * Nothing is deduplicated: awarding the same badge to the same subject twice creates two awards.
  * The order is: validate the input, read the subject record, read an existing definition or upload

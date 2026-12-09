@@ -37,8 +37,20 @@ const actions = [
   },
 ];
 
-describe.each(actions)("$name", ({ collection, undo, field }) => {
+describe.each(actions)("$name", ({ name, collection, undo, field }) => {
   const uri = `at://${DID}/${collection}/${RKEY}`;
+
+  it("refuses the URI of the subject, names itself and says which record to pass, and sends nothing", async () => {
+    const { context, requests } = fakeRepo();
+
+    const error = await undo(context, { [field]: { uri: ACTIVITY_URI } }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error.message).toBe(
+      `${name}: ${ACTIVITY_URI} is a org.hypercerts.claim.activity record, not a ${collection} record. Pass the URI of the ${collection} record the account created (for example the \`uri\` its create function returned), not the URI of its subject. Nothing was sent.`,
+    );
+    expect(requests).toHaveLength(0);
+  });
 
   it.each([
     ["with the CID guard when `cid` is given", { cid: CID }, CID],
