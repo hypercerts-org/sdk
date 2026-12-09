@@ -73,7 +73,8 @@ export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collect
 export interface UpdateProjectActivityInput extends Omit<ProjectActivityInput, "weight"> {
   /**
    * A positive decimal as a string, such as `"2"` or `"0.5"`, kept as written. Up to 100 chars.
-   * Omitted: an Activity already in the Project keeps its weight. `null`: no weight.
+   * Omitted: an Activity already in the Project under the same URI keeps its weight. `null`: no
+   * weight.
    */
   weight?: string | null | undefined;
 }
@@ -186,6 +187,11 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * When the Project stores an Activity more than once, an entry that omits `weight` takes the first
  * stored weight the Activity has (an occurrence without a weight is skipped), so every such entry
  * gets that same weight. Pass `weight` on each entry to set them apart.
+ *
+ * An omitted `weight` is matched by exact URI. The SDK does not resolve handles, so a stored item
+ * that names the Activity with a handle (`at://alice.example.com/...`) is replaced like any other
+ * Activity item, but its weight is not carried over to the entry that names the same Activity with
+ * its DID. When you replace such an item, pass `weight` explicitly.
  *
  * @example
  * ```ts
