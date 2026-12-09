@@ -32,6 +32,12 @@ const OPERATION = "createProject";
  * @returns The new Project's URI and CID, and what was created or reused. See
  * {@link CreateProjectResult}.
  * @throws {@link TypeError} If the input is not valid. Nothing was written.
+ * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
+ * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
+ * can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
+ * was not sent; blobs uploaded earlier in the call stay uploaded.
  * @throws {@link WriteRejectedError} If the PDS rejected the write. Nothing was created.
  * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:

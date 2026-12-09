@@ -10,7 +10,9 @@ import { submitCreateOnly, submitWrites } from "./submit-writes.js";
  * The public creator of a record kind, named `operation` in error messages: creates one record and
  * every new record it points at. Validates `input`, reads what the call depends on, builds the
  * records and writes them. Nothing is written unless the whole input is valid, and nothing is
- * uploaded when an existing record cannot be read or a chosen record key is taken.
+ * uploaded when an existing record cannot be read or the chosen key of one of several new records
+ * is taken. The key of a single create-only record (below) is checked when it is written, after
+ * its blobs are uploaded.
  *
  * Backs the standalone creators, which therefore share their builders with
  * `createActivity`. Returns the new record's reference with `created: true`, and the result of
@@ -19,7 +21,8 @@ import { submitCreateOnly, submitWrites } from "./submit-writes.js";
  *
  * A record that is the only one the call creates and has a key the input decided (a profile's
  * `self`, a vocabulary tag's `<category>.<key>`) is written with `submitCreateOnly`, so an existing
- * record is reported instead of overwritten, even when two calls race. Everything else is written
+ * record is reported instead of overwritten, even when two calls race. Through CGS that write first
+ * reads the key, which can throw RecordResolutionError after the uploads. Everything else is written
  * with `submitWrites` in one request, after checking that no new record's chosen key is taken.
  *
  * The creator throws TypeError for invalid input or more records than one write holds, and what

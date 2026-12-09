@@ -6,6 +6,7 @@ import {
   planActivityEntry,
 } from "../activity/activity-entry.js";
 import type { SDKContext } from "../context.js";
+import { RecordResolutionError } from "../errors.js";
 import {
   type BuildContext,
   createBuildContext,
@@ -56,7 +57,8 @@ interface AddActivityTarget {
  *
  * Order, so that a mistake costs as little as possible:
  * 1. the URI and the entry are checked, with no request;
- * 2. the Collection is read and checked, so a missing, invalid or full one fails before any upload;
+ * 2. the Collection is read and checked, so a missing, invalid or full one fails before any upload,
+ *    unless another writer changes it during the uploads (step 4 reads it again);
  * 3. an existing Activity is read and blobs are uploaded (see `prepareSlots`);
  * 4. with new records to create, the repository's head is read, then the Collection again, which is
  *    the read `swapCommit` guards: a write that lands between the head and the second read moves the
@@ -179,8 +181,9 @@ function checkCollection(
   const { noun } = target;
   const current = collection.main.safeValidate(stored.value);
   if (!current.success) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${build.operation}: the ${noun} ${uri} is not a valid ${collection.main.$type} record (${describeError(current.reason)}), so the SDK does not change it. No record was written.`,
+      { target: uri, reason: "invalid" },
       { cause: current.reason },
     );
   }

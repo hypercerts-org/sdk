@@ -44,7 +44,7 @@ collection.items[3]; // { uri, cid, type: "activity", created: false }
 
 ### Order of work and failures
 
-Validate all input and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad item, a wrong record type, too many records or an unreadable `{ uri }` fails (`TypeError` or `Error`) before any upload. A file the image limits reject, or a record the lexicon rejects (a title that is too long), is only found when that record is built, so files of other records may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+Validate all input and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad item, a wrong record type, or too many records fails with `TypeError`, and an unreadable `{ uri }` with `RecordResolutionError`, before any upload. A file the image limits reject, or a record the lexicon rejects (a title that is too long), is only found when that record is built, so files of other records may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
 
 Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteOutcomeUnknownError`, `attempted` lists every new record, children before the records that point at them, the Collection **last**. The write is all-or-nothing, so check the Collection with `getRecord`; if it exists, everything does. **Do not retry blindly**: it would create every record again under new keys.
 
@@ -99,7 +99,7 @@ await addActivityToCollection(context, {
 - `activity` is the Activity's own data or `{ uri }`, not wrapped in another `{ activity }`, and `uri` is never mixed with Activity fields. `weight` goes next to `activity`, not inside it, and is a positive decimal string of at most 100 characters.
 - `activity: { uri }` must be an Activity (a Feature or a Collection is a `TypeError`) with a DID. It is read once for its CID, which the item stores (a strong reference), and never changed. It may belong to another account if public; the PDS is found with the context's `didResolver` ([SKILL.md](../SKILL.md#2-create-the-context-once)).
 - The item is appended last. Everything else in the Collection (`createdAt`, existing items, unknown fields, `signatures`) is kept as it was. `signatures` is not re-signed: after the append, an earlier signature no longer matches the content.
-- A Collection that holds 1000 items is full: `Error`, nothing written. A Collection that does not exist or is not a valid `org.hypercerts.collection` record: `Error`, nothing written.
+- A Collection that holds 1000 items is full: `Error`, nothing written. A Collection that does not exist or is not a valid `org.hypercerts.collection` record: `RecordResolutionError` (`reason` `"not_found"` or `"invalid"`), nothing written. The repository's latest commit and the second read of the Collection come after a new Activity's uploads, so a `RecordResolutionError` from either leaves those blobs uploaded.
 - Nothing is deduplicated: a second call creates a second Activity and a second item, and the same `{ uri }` twice gives two items.
 - Not supported: adding a Feature or a child Collection to an existing Collection, and adding to another account's Collection. To create a whole new Collection, use `createCollection`.
 - The result is a flat strong reference to the **updated Collection** (`uri` unchanged, `cid` of its new version) plus `activity`, which is `created: true` with the nested results of `createActivity`, or `created: false` for a `{ uri }`. The Collection is the main record because the call changes it; the Activity may only be reused.
@@ -113,7 +113,7 @@ Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `Write
 
 ### Uploads are outside the commit
 
-`Blob`/`File` values are uploaded before the repository is read and are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A bad URI, a bad `activity`, another account's Collection, or a missing, invalid or full Collection fails before any upload (the Collection is read once up front, then again after the latest commit for the guarded write).
+`Blob`/`File` values are uploaded before the repository is read and are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A bad URI, a bad `activity`, another account's Collection, or a missing, invalid or full Collection fails before any upload, unless another writer changes it during the uploads (the Collection is read once up front, then again after the latest commit for the guarded write).
 
 ### `AddActivityToCollectionInput`
 

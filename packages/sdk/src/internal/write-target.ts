@@ -18,6 +18,7 @@ import {
 } from "../errors.js";
 import { describeError, isRecordNotFound, property } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
+import { resolutionFailure } from "./resolution.js";
 import { parseRecordUri, type StrongRef } from "./resolve-record-ref.js";
 import { uploadVia } from "./upload-via.js";
 
@@ -209,9 +210,10 @@ export async function readHead(client: Client, did: DidString, operation: string
     });
     return body.cid;
   } catch (error) {
-    throw new Error(
+    throw resolutionFailure(
       `${operation}: cannot read the latest commit of ${did}'s repository, so the write cannot be made safe against concurrent changes (${describeError(error)}). Nothing was written.`,
-      { cause: error },
+      error,
+      did,
     );
   }
 }

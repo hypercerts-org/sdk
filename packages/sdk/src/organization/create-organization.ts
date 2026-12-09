@@ -7,6 +7,7 @@ import { RecordAlreadyExistsError, WriteRejectedError } from "../errors.js";
 import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
 import { describeError, isRecordNotFound } from "../internal/describe.js";
 import { strictObject } from "../internal/input.js";
+import { resolutionFailure } from "../internal/resolution.js";
 import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
 import {
   type NewSlot,
@@ -160,9 +161,13 @@ const inputSchema = strictObject({
  * record fields, more new records than one write holds, or the account has no profile and
  * `profileIfMissing` is not set. The message names the field. Nothing was written. Blobs may already
  * have been uploaded when a lexicon rule rejects a record.
- * @throws {@link Error} If the client is not authenticated, the latest commit, the profile, the
- * organization or an existing record the input points at cannot be read, or an upload fails. Nothing
- * was written.
+ * @throws {@link RecordResolutionError} If the latest commit, the profile, the organization or an
+ * existing record the input points at cannot be read, or the organization's PDS cannot be found.
+ * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
+ * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
  * @throws {@link OrganizationAlreadyExistsError} If the account already has an organization.
  * Nothing was uploaded or written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx). With `code`
@@ -383,9 +388,11 @@ async function readSingleton(
     // `readRecord` keeps the client's error as the cause of its own.
     const cause = error instanceof Error ? error.cause : undefined;
     if (isRecordNotFound(cause)) return undefined;
-    throw new Error(
-      `${OPERATION}: cannot check whether ${uri} exists (${describeError(cause ?? error)}), so nothing was uploaded or written.`,
-      { cause: error },
+    const detail = describeError(cause ?? error).replace(`${OPERATION}: `, "");
+    throw resolutionFailure(
+      `${OPERATION}: cannot check whether ${uri} exists (${detail}), so nothing was uploaded or written.`,
+      error,
+      uri,
     );
   }
 }

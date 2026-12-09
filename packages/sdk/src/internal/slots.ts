@@ -5,6 +5,7 @@ import { type BuildContext, parseInput } from "./build-context.js";
 import { describeError, describeValue } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { buildRecord, type RecordKind, type ReferenceField, recordKeyOf } from "./record-kind.js";
+import { resolutionFailure } from "./resolution.js";
 import {
   assertRecordUriOfType,
   collectionOf,
@@ -403,10 +404,8 @@ async function assertKeysFree(build: BuildContext, slots: readonly NewSlot[]): P
       try {
         taken = (await build.target.recordExists(collection, key)) !== undefined;
       } catch (error) {
-        throw new Error(
-          `${build.operation}: cannot check whether ${uri} already exists (${describeError(error)}), so nothing was written.`,
-          { cause: error },
-        );
+        const message = `${build.operation}: cannot check whether ${uri} already exists (${describeError(error)}), so nothing was written.`;
+        throw resolutionFailure(message, error, uri);
       }
       if (taken) {
         throw new RecordAlreadyExistsError(

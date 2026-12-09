@@ -48,6 +48,8 @@ export const contributionKind: RecordKind<ContributionInput> = recordKind(
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field, an `endDate` before its `startDate`,
  * or a value the lexicon does not allow. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:

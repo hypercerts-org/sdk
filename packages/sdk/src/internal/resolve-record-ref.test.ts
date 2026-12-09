@@ -1,7 +1,9 @@
 import type { AtprotoDidDocument } from "@atproto-labs/did-resolver";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSDKContext, type DidDocumentResolver } from "../context.js";
+import { createSDKContext, type DidDocumentResolver, type SDKContext } from "../context.js";
+import { RecordResolutionError } from "../errors.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
+import { resolvePds } from "./resolve-pds.js";
 import { resolveRecordRef, tryParseRecordUri } from "./resolve-record-ref.js";
 
 const OPERATION = "resolveRecordRef";
@@ -248,6 +250,279 @@ describe("resolveRecordRef", () => {
       /Expected at:\/\/<did>/,
     );
     expect(requests).toHaveLength(0);
+  });
+
+  it("uses context.fetch instead of globalThis.fetch for DID and PDS lookups", async () => {
+    const requested: string[] = [];
+    const customFetch: typeof globalThis.fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      requested.push(url);
+      if (url.startsWith("https://plc.directory/")) return json(200, ownerDocument());
+      return json(200, { uri: ownerUri("3k2a4b5c6d7e8"), cid: CID, value: {} });
+    };
+    const globalSpy = vi.fn(() => {
+      throw new Error("globalThis.fetch must not be called when context.fetch is provided");
+    });
+    vi.stubGlobal("fetch", globalSpy);
+
+    const context = createSDKContext({
+      client: fakePds(() => json(500, {})).context.client,
+      fetch: customFetch,
+    });
+
+    const ref = await resolveRecordRef(context, ownerUri("3k2a4b5c6d7e8"), OPERATION);
+
+    expect(ref).toEqual({ uri: ownerUri("3k2a4b5c6d7e8"), cid: CID });
+    expect(globalSpy).not.toHaveBeenCalled();
+    expect(requested).toHaveLength(2);
+    expect(requested[0]).toBe(`https://plc.directory/${encodeURIComponent(OWNER)}`);
+    expect(requested[1]).toContain("https://owner-pds.test/xrpc/com.atproto.repo.getRecord");
+  });
+
+  it("throws RecordResolutionError with structured target and reason for missing, invalid, and unavailable records", async () => {
+    const missing = fakePds(() => json(400, { error: "RecordNotFound", message: "missing" }));
+    const notFoundErr = await resolveRecordRef(missing.context, URI, OPERATION).catch((e) => e);
+    expect(notFoundErr).toBeInstanceOf(RecordResolutionError);
+    expect(notFoundErr).toMatchObject({ target: URI, reason: "not_found" });
+
+    const malformed = fakePds(() => json(200, { uri: URI, cid: "not-a-cid", value: {} }));
+    const invalidErr = await resolveRecordRef(malformed.context, URI, OPERATION).catch((e) => e);
+    expect(invalidErr).toBeInstanceOf(RecordResolutionError);
+    expect(invalidErr).toMatchObject({ target: URI, reason: "invalid" });
+
+    const down = fakePds(() => json(503, { error: "Unavailable", message: "down" }));
+    const unavailableErr = await resolveRecordRef(down.context, URI, OPERATION).catch((e) => e);
+    expect(unavailableErr).toBeInstanceOf(RecordResolutionError);
+    expect(unavailableErr).toMatchObject({ target: URI, reason: "unavailable" });
+  });
+
+  it("tells failures a retry cannot fix (invalid) from transient ones (unavailable)", async () => {
+    const reasonFor = async (context: SDKContext, uri = URI) => {
+      const error = await resolveRecordRef(context, uri, OPERATION).catch((e) => e);
+      expect(error).toBeInstanceOf(RecordResolutionError);
+      return { target: error.target, reason: error.reason };
+    };
+    // How safeFetchWrap from @atproto-labs/fetch-node 0.4 rejects a forbidden protocol or port: a
+    // 400 that will not change on retry.
+    const blocked = () =>
+      Object.assign(new Error('Forbidden protocol "http:"'), { statusCode: 400 });
+
+    // Refused by the client's own PDS.
+    const unauthorized = fakePds(() => json(401, { error: "AuthenticationRequired" })).context;
+    expect(await reasonFor(unauthorized)).toEqual({ target: URI, reason: "invalid" });
+    const limited = fakePds(() => json(429, { error: "RateLimitExceeded" })).context;
+    expect(await reasonFor(limited)).toEqual({ target: URI, reason: "unavailable" });
+
+    // Another account's PDS: blocked by the application's fetch, or not reachable.
+    const ownerPds = (failure: () => Error) =>
+      createSDKContext({
+        client: unauthorized.client,
+        fetch: async (input) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.startsWith("https://plc.directory/")) return json(200, ownerDocument());
+          throw failure();
+        },
+      });
+    const uri = ownerUri("3k2a4b5c6d7e8");
+    expect(await reasonFor(ownerPds(blocked), uri)).toEqual({ target: uri, reason: "invalid" });
+    // A blocked private address carries no status, so it cannot be told from a network error.
+    const privateAddress = () =>
+      new TypeError("fetch failed", {
+        cause: new Error(
+          "Blocked by url policy (https://127.0.0.1): Hostname is a non-unicast address",
+        ),
+      });
+    expect(await reasonFor(ownerPds(privateAddress), uri)).toEqual({
+      target: uri,
+      reason: "unavailable",
+    });
+
+    // The owner's DID document: tombstoned (410), or its host blocked. The DID stays the target.
+    const didLookup = (fetch: typeof globalThis.fetch) =>
+      createSDKContext({ client: unauthorized.client, fetch });
+    const gone = didLookup(async () => json(410, { message: "DID not available" }));
+    expect(await reasonFor(gone, uri)).toEqual({ target: OWNER, reason: "not_found" });
+    const blockedDid = didLookup(async () => {
+      throw blocked();
+    });
+    expect(await reasonFor(blockedDid, uri)).toEqual({ target: OWNER, reason: "invalid" });
+  });
+
+  it("treats a failed DNS lookup as unavailable even though the fetch library reports it as a 400", async () => {
+    // @atproto-labs/fetch turns Node's ENOTFOUND into a 400 "Invalid hostname" and keeps the
+    // original error in the cause chain.
+    const dnsFailure = () =>
+      Object.assign(new Error("Invalid hostname"), {
+        statusCode: 400,
+        cause: new TypeError("fetch failed", {
+          cause: Object.assign(new Error("getaddrinfo ENOTFOUND owner-pds.test"), {
+            code: "ENOTFOUND",
+          }),
+        }),
+      });
+    const unauthorized = fakePds(() => json(401, { error: "AuthenticationRequired" })).context;
+    const context = createSDKContext({
+      client: unauthorized.client,
+      fetch: async (input) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.startsWith("https://plc.directory/")) return json(200, ownerDocument());
+        throw dnsFailure();
+      },
+    });
+    const uri = ownerUri("3k2a4b5c6d7e8");
+
+    const error = await resolveRecordRef(context, uri, OPERATION).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: uri, reason: "unavailable" });
+  });
+
+  it("uses context.fetch for did:web lookups and binds globalThis when context.fetch is omitted", async () => {
+    const webDid = "did:web:owner.example.test";
+    const webUri = `at://${webDid}/org.hypercerts.claim.activity/3k2a4b5c6d7e8`;
+    const requested: string[] = [];
+    const customFetch: typeof globalThis.fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      requested.push(url);
+      if (url === "https://owner.example.test/.well-known/did.json") {
+        return json(200, {
+          id: webDid,
+          service: [
+            { id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: OWNER_PDS },
+          ],
+        });
+      }
+      return json(200, { uri: webUri, cid: CID, value: {} });
+    };
+    const globalSpy = vi.fn(() => {
+      throw new Error("globalThis.fetch must not be called when context.fetch is provided");
+    });
+    vi.stubGlobal("fetch", globalSpy);
+
+    const withCustom = createSDKContext({
+      client: fakePds(() => json(500, {})).context.client,
+      fetch: customFetch,
+    });
+    expect(await resolveRecordRef(withCustom, webUri, OPERATION)).toEqual({
+      uri: webUri,
+      cid: CID,
+    });
+    expect(globalSpy).not.toHaveBeenCalled();
+    expect(requested[0]).toBe("https://owner.example.test/.well-known/did.json");
+
+    // Without custom fetch, globalThis.fetch must be invoked with `this === globalThis` (browser Illegal invocation guard).
+    const receivers: unknown[] = [];
+    vi.stubGlobal("fetch", async function (this: unknown, input: Request | string | URL) {
+      receivers.push(this);
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith("https://plc.directory/")) return json(200, ownerDocument());
+      return json(200, { uri: ownerUri("3k2a4b5c6d7e8"), cid: CID, value: {} });
+    });
+    const { context } = fakePds(() => json(500, {}));
+    await resolveRecordRef(context, ownerUri("3k2a4b5c6d7e8"), OPERATION);
+    expect(receivers).toEqual([globalThis, globalThis]);
+  });
+
+  it("classifies resolvePds failures as not_found, invalid, or unavailable", async () => {
+    const context = fakePds(() => json(500, {})).context;
+
+    const unsupported = await resolvePds(context, "did:key:z6Mktest" as never).catch((e) => e);
+    expect(unsupported).toBeInstanceOf(RecordResolutionError);
+    expect(unsupported).toMatchObject({ target: "did:key:z6Mktest", reason: "invalid" });
+
+    const notFoundCtx = createSDKContext({
+      client: context.client,
+      fetch: async () => json(404, { message: "not found" }),
+    });
+    const notFound = await resolvePds(notFoundCtx, OWNER).catch((e) => e);
+    expect(notFound).toBeInstanceOf(RecordResolutionError);
+    expect(notFound).toMatchObject({ target: OWNER, reason: "not_found" });
+
+    const mismatchCtx = createSDKContext({
+      client: context.client,
+      fetch: async () => json(200, { id: "did:plc:someoneelse", service: [] }),
+    });
+    const mismatch = await resolvePds(mismatchCtx, OWNER).catch((e) => e);
+    expect(mismatch).toBeInstanceOf(RecordResolutionError);
+    expect(mismatch).toMatchObject({ target: OWNER, reason: "invalid" });
+
+    const noPdsCtx = createSDKContext({
+      client: context.client,
+      didResolver: { resolve: async () => ({ id: OWNER, service: [] }) },
+    });
+    const noPds = await resolvePds(noPdsCtx, OWNER).catch((e) => e);
+    expect(noPds).toBeInstanceOf(RecordResolutionError);
+    expect(noPds).toMatchObject({ target: OWNER, reason: "invalid" });
+
+    const downCtx = createSDKContext({
+      client: context.client,
+      fetch: async () => json(503, { message: "down" }),
+    });
+    const down = await resolvePds(downCtx, OWNER).catch((e) => e);
+    expect(down).toBeInstanceOf(RecordResolutionError);
+    expect(down).toMatchObject({ target: OWNER, reason: "unavailable" });
+  });
+
+  it.each([
+    ["statusCode 410", Object.assign(new Error("gone"), { statusCode: 410 }), "not_found"],
+    ["status 404", Object.assign(new Error("missing"), { status: 404 }), "not_found"],
+    [
+      "a 404 wrapped in a cause",
+      new Error("lookup failed", { cause: Object.assign(new Error("missing"), { status: 404 }) }),
+      "not_found",
+    ],
+    [
+      "a 410 under an outer 400, as the default resolver wraps a failed request",
+      Object.assign(new Error("lookup failed"), {
+        status: 400,
+        cause: Object.assign(new Error("gone"), { statusCode: 410 }),
+      }),
+      "not_found",
+    ],
+    ["statusCode 401", Object.assign(new Error("denied"), { statusCode: 401 }), "invalid"],
+    ["status 403", Object.assign(new Error("denied"), { status: 403 }), "invalid"],
+    ["statusCode 429", Object.assign(new Error("slow down"), { statusCode: 429 }), "unavailable"],
+    [
+      "a DNS failure under an outer 400",
+      Object.assign(new Error("Invalid hostname"), {
+        statusCode: 400,
+        cause: Object.assign(new Error("getaddrinfo ENOTFOUND plc.test"), { code: "ENOTFOUND" }),
+      }),
+      "unavailable",
+    ],
+  ])("classifies a custom didResolver failure with %s", async (_, failure, reason) => {
+    const context = createSDKContext({
+      client: fakePds(() => json(500, {})).context.client,
+      didResolver: {
+        resolve: async () => {
+          throw failure;
+        },
+      },
+    });
+
+    const error = await resolvePds(context, OWNER).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: OWNER, reason });
+  });
+
+  it.each([
+    [404, "not_found"],
+    [410, "not_found"],
+    [401, "invalid"],
+    [403, "invalid"],
+    [429, "unavailable"],
+    [500, "unavailable"],
+  ])("classifies the default resolver's HTTP %i as %s", async (status, reason) => {
+    const context = createSDKContext({
+      client: fakePds(() => json(500, {})).context.client,
+      fetch: async () => json(status, { message: "x" }),
+    });
+
+    const error = await resolvePds(context, OWNER).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: OWNER, reason });
   });
 });
 

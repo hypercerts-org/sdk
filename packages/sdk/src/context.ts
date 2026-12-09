@@ -35,6 +35,12 @@ export interface SDKContext {
    * with one, with its `did` filled in. See {@link CgsConfig}.
    */
   readonly cgs?: ResolvedCgsConfig | undefined;
+  /**
+   * The `fetch` implementation used for the SDK's own HTTP requests (reading records from other
+   * accounts' PDSes, resolving DID documents with the default resolver, and calling the Certified
+   * Group Service). Absent when the caller relies on `globalThis.fetch`.
+   */
+  readonly fetch?: typeof globalThis.fetch | undefined;
 }
 
 /**
@@ -140,6 +146,25 @@ export interface CreateSDKContextOptions {
    * {@link ApiKeyContextOptions}.
    */
   cgs?: CgsConfig;
+  /**
+   * Custom `fetch` implementation for the SDK's own HTTP requests: reading referenced records from
+   * other accounts' PDSes, resolving DID documents when `didResolver` is omitted, and calling the
+   * Certified Group Service. Defaults to `globalThis.fetch`.
+   *
+   * @remarks
+   * Server-side applications should pass an SSRF-safe `fetch` (for example `safeFetchWrap` from
+   * `@atproto-labs/fetch-node`) with a timeout and redirect policy: any account can publish an
+   * arbitrary `#atproto_pds` URL in its DID document, and operations that pin a strong reference
+   * read from that PDS. Requests through `client` use the client's own transport, and a
+   * `didResolver` you pass does its own lookups without this `fetch`.
+   *
+   * Requests to the Certified Group Service also go through this `fetch`. `safeFetchWrap` blocks
+   * `http:`, custom ports and private or loopback addresses, so with a CGS at such an address (a
+   * local `http://localhost:3000`, or one on a private network) every CGS write fails as
+   * `WriteOutcomeUnknownError` although nothing was sent. Pass a `fetch` that lets the CGS
+   * host through, or omit `fetch` in that environment.
+   */
+  fetch?: typeof globalThis.fetch;
 }
 
 /**
@@ -156,6 +181,12 @@ export interface ApiKeyContextOptions {
   client?: Client;
   didResolver?: DidDocumentResolver;
   cgs: CgsConfig & { readonly auth: { readonly kind: "apiKey"; readonly key: string } };
+  /**
+   * Custom `fetch` implementation for the SDK's own HTTP requests (other accounts' PDSes, the
+   * default DID resolver, and CGS). Defaults to `globalThis.fetch`. See
+   * {@link CreateSDKContextOptions.fetch}.
+   */
+  fetch?: typeof globalThis.fetch;
 }
 
 /**
@@ -180,6 +211,7 @@ export interface ApiKeyContextOptions {
  * @throws {@link TypeError} If `client` is missing or has no `xrpc()` method, for example a raw
  * OAuth session or an `@atproto/api` agent, or if `didResolver` is given without a `resolve()`
  * method, for example the OAuth client itself instead of `oauthClient.identityResolver`, or if
+ * `fetch` is given and is not a function, or if
  * `cgs` is given without an http(s) `url`, or with a `did` that is not a DID, or with an API key
  * that is malformed, used in a browser (`window` is defined), or sent to a `cgs.url` that is not
  * `https:` (plain `http:` is accepted only for `localhost`, `127.0.0.1` and `[::1]`), or if `client` is missing and `cgs.auth` is not an API key.
@@ -234,12 +266,14 @@ export function createSDKContext(
   const cgs = options?.cgs === undefined ? undefined : checkedCgs(options.cgs);
   // A client may be left out only by a context whose group writes use a key.
   if (client !== undefined || cgs?.auth?.kind !== "apiKey") assertClient(client);
-  const didResolver = options.didResolver ?? createDefaultDidResolver();
+  const customFetch = checkedFetch(options.fetch);
+  const didResolver = options.didResolver ?? createDefaultDidResolver(customFetch);
   if (!hasMethod(didResolver, "resolve")) throw notADidResolver(didResolver);
   return Object.freeze({
     ...(client === undefined ? {} : { client }),
     didResolver,
     ...(cgs === undefined ? {} : { cgs }),
+    ...(customFetch === undefined ? {} : { fetch: customFetch }),
   });
 }
 
@@ -357,6 +391,15 @@ function tryParseUrl(value: string): URL | undefined {
   } catch {
     return undefined;
   }
+}
+
+function checkedFetch(value: unknown): typeof globalThis.fetch | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "function") return value as typeof globalThis.fetch;
+  throw new TypeError(
+    `createSDKContext: \`fetch\` must be a fetch function, but received ${describeValue(value)}. ` +
+      "Pass a function with the standard Fetch API signature (for example safeFetchWrap from @atproto-labs/fetch-node), or leave it out to use globalThis.fetch.",
+  );
 }
 
 // Duck-typed for the same reason as `assertClient`. The common mistake is passing the OAuth client

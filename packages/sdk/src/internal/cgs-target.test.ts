@@ -1,9 +1,12 @@
 import type { DidString, NsidString, RecordKeyString } from "@atproto/lex";
 import * as rights from "@hypercerts-org/lexicon/org/hypercerts/claim/rights";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSDKContext } from "../context.js";
 import {
   PartialWriteError,
   RecordAlreadyExistsError,
+  RecordResolutionError,
+  ServiceAuthError,
   WriteOutcomeUnknownError,
   WriteRejectedError,
   WriteResultMismatchError,
@@ -257,7 +260,7 @@ describe("cgsTarget.submit", () => {
     expect(cgs.store.get(existing.ref.uri)?.cid).toBe(existing.ref.cid);
   });
 
-  it("throws a plain Error and sends nothing when the account's PDS refuses a service-auth token", async () => {
+  it("throws ServiceAuthError and sends nothing when the account's PDS refuses a service-auth token", async () => {
     const cgs = fakeCgs({
       refuseServiceAuth: () => json(400, { error: "InvalidRequest", message: "no scope" }),
     });
@@ -266,13 +269,15 @@ describe("cgsTarget.submit", () => {
       .submit({ creates: [await rec()], updates: [], createOnly: false })
       .catch((e) => e);
 
+    expect(error).toBeInstanceOf(ServiceAuthError);
+    expect(error.lxm).toBe(CREATE);
     expect(error).not.toBeInstanceOf(WriteRejectedError);
     expect(error.message).toContain("cannot get a service-auth token");
     expect(error.message).toContain(`rpc:${CREATE}?aud=did:web:cgs.test%23certified_group_service`);
     expect(cgs.requests).toEqual([]);
   });
 
-  it("wraps a service-auth failure after the first record in PartialWriteError", async () => {
+  it("wraps a ServiceAuthError after the first record in PartialWriteError", async () => {
     const cgs = fakeCgs({
       refuseServiceAuth: (index) =>
         index === 1 ? json(400, { error: "InvalidRequest", message: "no scope" }) : undefined,
@@ -286,6 +291,8 @@ describe("cgsTarget.submit", () => {
     expect(error).toBeInstanceOf(PartialWriteError);
     expect(error.written).toEqual([a.ref]);
     expect(error.failed).toEqual(b.ref);
+    expect(error.failure).toBeInstanceOf(ServiceAuthError);
+    expect((error.failure as ServiceAuthError).lxm).toBe(CREATE);
     expect(error.failure.message).toContain("cannot get a service-auth token");
     expect(cgs.requests).toHaveLength(1);
   });
@@ -516,6 +523,106 @@ describe("cgsTarget reads and blobs", () => {
     expect(cgs.tokens[0]?.lxm).toBe("app.certified.group.repo.uploadBlob");
     expect(blob.mimeType).toBe("image/png");
     expect(blob.size).toBe(3);
+  });
+
+  it("uses context.fetch instead of globalThis.fetch for CGS requests", async () => {
+    const r = await rec();
+    const calls: string[] = [];
+    const customFetch: typeof globalThis.fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      calls.push(url);
+      return json(200, { uri: r.ref.uri, cid: r.ref.cid });
+    };
+    const globalSpy = vi.fn(() => {
+      throw new Error("globalThis.fetch must not be called when context.fetch is provided");
+    });
+    vi.stubGlobal("fetch", globalSpy);
+
+    const cgs = {
+      url: "https://cgs.test",
+      did: "did:web:cgs.test" as const,
+      auth: { kind: "apiKey" as const, key: "cgsk_ref1.secretValue" },
+    };
+    const context = createSDKContext({ cgs, fetch: customFetch });
+    if (!context.cgs) throw new Error("expected resolved cgs config");
+    const t = cgsTarget(context, context.cgs, ORG as DidString, "op");
+
+    await t.submit({ creates: [r], updates: [], createOnly: false });
+
+    expect(globalSpy).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("https://cgs.test/xrpc/app.certified.group.repo.createRecord");
+  });
+
+  it("propagates ServiceAuthError from uploadBlob without wrapping it", async () => {
+    const cgs = fakeCgs({
+      refuseServiceAuth: () =>
+        json(403, { error: "Forbidden", message: "missing uploadBlob scope" }),
+    });
+
+    const error = await target(cgs)
+      .uploadBlob(new Blob([new Uint8Array([1, 2, 3])]), "image/png")
+      .catch((e) => e);
+
+    expect(error).toBeInstanceOf(ServiceAuthError);
+    expect(error.lxm).toBe("app.certified.group.repo.uploadBlob");
+    expect(cgs.requests).toEqual([]);
+  });
+
+  it("uses context.fetch for org PDS reads and preserves RecordResolutionError on lookup failure", async () => {
+    const r = await rec();
+    const calls: string[] = [];
+    const customFetch: typeof globalThis.fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      calls.push(url);
+      if (url.startsWith("https://plc.directory/")) {
+        return json(200, {
+          id: ORG,
+          service: [
+            {
+              id: "#atproto_pds",
+              type: "AtprotoPersonalDataServer",
+              serviceEndpoint: "https://org-pds.test",
+            },
+          ],
+        });
+      }
+      if (url.includes("com.atproto.sync.getLatestCommit")) {
+        return json(200, { cid: HEAD, rev: "3k2a4b5c6d7e8" });
+      }
+      return json(200, { uri: r.ref.uri, cid: r.ref.cid, value: r.value });
+    };
+    const globalSpy = vi.fn(() => {
+      throw new Error("globalThis.fetch must not be called when context.fetch is provided");
+    });
+    vi.stubGlobal("fetch", globalSpy);
+
+    const cgs = {
+      url: "https://cgs.test",
+      did: "did:web:cgs.test" as const,
+      auth: { kind: "apiKey" as const, key: "cgsk_ref1.secretValue" },
+    };
+    const context = createSDKContext({ cgs, fetch: customFetch });
+    if (!context.cgs) throw new Error("expected resolved cgs config");
+    const t = cgsTarget(context, context.cgs, ORG as DidString, "op");
+
+    await expect(t.readHead()).resolves.toBe(HEAD);
+    await expect(t.recordExists(rights.$nsid as NsidString, r.rkey)).resolves.toEqual(r.ref);
+    expect(globalSpy).not.toHaveBeenCalled();
+    expect(calls[0]).toContain("https://plc.directory/");
+    expect(calls[1]).toContain("https://org-pds.test/xrpc/com.atproto.sync.getLatestCommit");
+    expect(calls[2]).toContain("https://org-pds.test/xrpc/com.atproto.repo.getRecord");
+
+    const failingCtx = createSDKContext({
+      cgs,
+      fetch: async () => json(404, { message: "not found" }),
+    });
+    if (!failingCtx.cgs) throw new Error("expected resolved cgs config");
+    const failingTarget = cgsTarget(failingCtx, failingCtx.cgs, ORG as DidString, "op");
+    const headErr = await failingTarget.readHead().catch((e) => e);
+    expect(headErr).toBeInstanceOf(RecordResolutionError);
+    expect(headErr).toMatchObject({ target: ORG, reason: "not_found" });
+    expect(headErr.message).toMatch(/^op: /);
   });
 });
 

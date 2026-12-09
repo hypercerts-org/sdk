@@ -69,6 +69,8 @@ export interface UploadBlobOptions {
  * @returns The {@link TypedBlobRef} for the uploaded content: its CID (`ref`), `mimeType` and `size`.
  * @throws {@link TypeError} If `data` is not a `Blob`, `Uint8Array` or `ArrayBuffer`, or if no MIME
  * type is given or derivable, or it is not of the form `type/subtype`.
+ * @throws {@link ServiceAuthError} For organization uploads through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the upload fails, for example because the client is not authenticated,
  * the network is down or the PDS rejects the content, or if the PDS returns no usable blob
  * reference. The message includes the error code and message from the client, and `cause` holds

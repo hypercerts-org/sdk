@@ -12,8 +12,10 @@ import {
 } from "@atproto/lex";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import type { SDKContext } from "../context.js";
+import { RecordResolutionError } from "../errors.js";
 import { describeError, isRecordNotFound } from "./describe.js";
-import { resolvePds } from "./resolve-pds.js";
+import { resolutionFailure } from "./resolution.js";
+import { invokeFetch, resolvePds } from "./resolve-pds.js";
 
 /** A pinned reference to one version of a record: its URI and the CID of that version. */
 export type StrongRef = strongRef.Main;
@@ -64,9 +66,9 @@ export async function resolveRecordRef(
  *   the calling operation's decision, and it imposes no same-owner restriction.
  *
  * Throws TypeError for a URI that is not `at://<did>/<collection>/<rkey>` (handle authorities are
- * rejected because a stored reference must not change when the handle does), and Error when the
- * owner's PDS cannot be resolved, the record does not exist, the read fails, or the PDS returns
- * no CID.
+ * rejected because a stored reference must not change when the handle does), and
+ * RecordResolutionError when the owner's PDS cannot be resolved, the record does not exist, the
+ * read fails, or the PDS returns an invalid or mismatched record.
  */
 export async function readRecord(
   context: SDKContext,
@@ -83,19 +85,21 @@ export async function readRecord(
     const reason = isRecordNotFound(error)
       ? "the record was not found"
       : `the read failed (${describeError(error)})`;
-    throw new Error(`${operation}: cannot resolve ${uri}: ${reason}.`, { cause: error });
+    throw resolutionFailure(`${operation}: cannot resolve ${uri}: ${reason}.`, error, uri);
   }
   // Checked here as well as by the client, because an application can turn off the client's
   // response validation and an unchecked reference would be written into a record.
   const body: unknown = response.body;
   if (!strongRef.main.matches(body)) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${operation}: cannot resolve ${uri}: the PDS returned the record without a valid URI and CID.`,
+      { target: uri, reason: "invalid" },
     );
   }
   if (body.uri !== requested) {
-    throw new Error(
+    throw new RecordResolutionError(
       `${operation}: cannot resolve ${uri}: the PDS returned a different record (${body.uri}).`,
+      { target: uri, reason: "invalid" },
     );
   }
   return { ref: { uri: requested, cid: body.cid }, value: response.body.value };
@@ -116,7 +120,13 @@ export async function clientForRepo(
   if (context.client?.did === did) return context.client;
   let pending = pdsClients?.get(did);
   if (pending === undefined) {
-    pending = resolvePds(context, did).then((pds) => new Client(pds));
+    pending = resolvePds(context, did).then(
+      (pds) =>
+        new Client({
+          service: pds,
+          fetch: (input, init) => invokeFetch(context.fetch, input, init),
+        }),
+    );
     pdsClients?.set(did, pending);
   }
   return pending;

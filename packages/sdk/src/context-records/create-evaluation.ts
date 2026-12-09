@@ -139,8 +139,13 @@ const evaluationKind: RecordKind<EvaluationInput> = recordKind(
  * with record fields), more new records than one write holds, or any value the lexicons do not
  * allow. The message names the field. Nothing was written. Blobs may already have been uploaded
  * when a lexicon rule rejects a record.
- * @throws {@link Error} If the client is not authenticated, an existing record cannot be read, or
- * an upload fails. Nothing was written.
+ * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
+ * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
+ * can help (`"unavailable"`) or not. Nothing was written.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
+ * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
  * a retry can duplicate records under new keys.

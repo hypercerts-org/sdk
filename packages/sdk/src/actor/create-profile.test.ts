@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods, refTo } from "../test-utils/fake-repo.js";
 import {
   createProfile,
   ProfileAlreadyExistsError,
   RecordAlreadyExistsError,
+  RecordResolutionError,
   WriteOutcomeUnknownError,
   WriteRejectedError,
 } from "./index.js";
@@ -15,6 +17,10 @@ const image = (type: string, size = 3) => new Blob([new Uint8Array(size)], { typ
 const MiB = 1024 * 1024;
 
 describe("createProfile", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("creates the profile at `self` with putRecord, only if absent, uploading a Blob and keeping a URL", async () => {
     const { context, requests, puts } = fakeRepo();
 
@@ -58,6 +64,26 @@ describe("createProfile", () => {
       $type: "org.hypercerts.defs#largeImage",
       image: { mimeType: "image/webp", size: 6 * MiB },
     });
+  });
+
+  it("checks the profile through CGS only after uploading the avatar", async () => {
+    const { context, calls, of } = fakeCgs({
+      answerOrgPds: (url) =>
+        url.pathname.endsWith("com.atproto.repo.getRecord")
+          ? json(500, { error: "InternalServerError" })
+          : undefined,
+    });
+
+    const error = await createProfile(context, { avatar: image("image/png") }, { repo: ORG }).catch(
+      (e) => e,
+    );
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(calls.filter((call) => /uploadBlob|getRecord/.test(call))).toEqual([
+      "cgs app.certified.group.repo.uploadBlob",
+      "org com.atproto.repo.getRecord",
+    ]);
+    expect(of("createRecord")).toHaveLength(0);
   });
 
   it("throws ProfileAlreadyExistsError when the account has a profile, carrying what the PDS said", async () => {

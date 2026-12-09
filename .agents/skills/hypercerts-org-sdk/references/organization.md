@@ -61,7 +61,7 @@ try {
 
 `OrganizationAlreadyExistsError` extends `RecordAlreadyExistsError`, which extends `WriteRejectedError` (`status` 400, `code` `"InvalidSwap"`), so check for it first. It is thrown before any upload.
 
-A failed read of the profile or the organization (network error, 5xx, 403) throws an `Error`. It is never taken as "absent".
+A failed read of the profile or the organization (network error, 5xx, 403) throws `RecordResolutionError`; only `reason: "unavailable"` is worth retrying. It is never taken as "absent".
 
 ## Locations and the long description
 

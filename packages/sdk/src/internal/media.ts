@@ -1,5 +1,6 @@
 import { type Cid, type l, parseCid, type TypedBlobRef, type UriString } from "@atproto/lex";
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
+import { ServiceAuthError } from "../errors.js";
 import type { BuildContext } from "./build-context.js";
 import { describeError } from "./describe.js";
 
@@ -73,6 +74,7 @@ async function uploadNamingField(
   try {
     return await build.target.uploadBlob(file);
   } catch (error) {
+    if (error instanceof ServiceAuthError) throw error;
     // `uploadBlob` prefixes its messages with its own name, which would follow ours.
     const reason = describeError(error).replace(/^uploadBlob: /, "");
     throw new Error(`${build.operation}: could not upload ${field}: ${reason}`, { cause: error });

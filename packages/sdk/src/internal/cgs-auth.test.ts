@@ -1,5 +1,6 @@
 import type { Client } from "@atproto/lex";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { ServiceAuthError } from "../errors.js";
 import { serviceAuth } from "./cgs-auth.js";
 
 describe("serviceAuth.explainRefusal", () => {
@@ -27,5 +28,23 @@ describe("serviceAuth.explainRefusal", () => {
   it("leaves other refusals to the generic message", () => {
     expect(auth.explainRefusal("op", refusal(401, "Invalid audience"))).toBeUndefined();
     expect(auth.explainRefusal("op", refusal(403, "audience does not match"))).toBeUndefined();
+  });
+
+  it("throws ServiceAuthError naming the lxm when getServiceAuth fails", async () => {
+    const cause = new Error("missing rpc scope");
+    const failingClient = { xrpc: vi.fn().mockRejectedValue(cause) } as unknown as Client;
+    const failingAuth = serviceAuth(
+      failingClient,
+      { url: "https://cgs.test", did: "did:web:cgs.test" },
+      "op",
+    );
+
+    const err = await failingAuth
+      .forRequest("app.certified.group.repo.createRecord", "did:plc:group")
+      .catch((e) => e);
+
+    expect(err).toBeInstanceOf(ServiceAuthError);
+    expect(err.lxm).toBe("app.certified.group.repo.createRecord");
+    expect(err.cause).toBe(cause);
   });
 });

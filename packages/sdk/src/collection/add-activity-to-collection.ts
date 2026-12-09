@@ -74,8 +74,16 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * is `false` for `{ uri }`).
  * @throws {@link TypeError} If the input is invalid or the Collection is not your own. Nothing
  * was written.
- * @throws {@link Error} If a read or upload fails, or the Collection is invalid or full (1000
- * items). Nothing was written.
+ * @throws {@link RecordResolutionError} If the Collection, the repository's latest commit or an
+ * existing record the input points at cannot be read, or the Collection is not a valid collection
+ * record (`"invalid"`). `reason` says whether retrying can help (`"unavailable"`) or not. Nothing
+ * was written, but the repository's latest commit and the second read of the Collection come after
+ * a new Activity's uploads, so blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
+ * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
+ * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link Error} If an upload fails, or the Collection is full (1000 items). Nothing was
+ * written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write, including `"InvalidSwap"` (the
  * Collection, or for a new Activity the repository, changed since it was read). Nothing was changed.
  * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.
