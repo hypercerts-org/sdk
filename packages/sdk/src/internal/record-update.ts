@@ -146,7 +146,7 @@ function cidMismatchReason(expectedCid: CidString | null, actualCid: CidString |
   return `no longer has the version (CID ${expectedCid}) that was given (current CID is ${actualCid})`;
 }
 
-/** Reads an existing own record, validates it against `schema` + `check`, and enforces `target.cid`. */
+/** Reads an existing own record, enforces `target.cid`, then validates it against `schema` + `check`. */
 export async function readOwnRecord<S extends l.RecordSchema>(
   build: BuildContext,
   schema: S,
@@ -156,8 +156,11 @@ export async function readOwnRecord<S extends l.RecordSchema>(
   afterUploads = false,
 ): Promise<{ readonly stored: StoredRecord; readonly current: l.InferOutput<S> }> {
   const stored = await readRecord(build.context, target.uri, build.operation);
-  const current = validateStoredRecord(build, schema, noun, stored, check);
+  // The pinned CID comes first: a record another writer changed into something this operation
+  // refuses (for example a Project that became a favorites Collection) is a conflict the caller
+  // handles as `InvalidSwap`, not a type error about the new version.
   assertExpectedRecordCid(build, noun, stored.ref.uri, stored, target.cid, afterUploads);
+  const current = validateStoredRecord(build, schema, noun, stored, check);
   return { stored, current };
 }
 

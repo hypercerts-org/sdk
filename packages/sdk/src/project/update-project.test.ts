@@ -334,6 +334,15 @@ describe("updateProject", () => {
     ).rejects.toThrow(/updateCollection/);
     expect(methods(wrongType.requests)).not.toContain("com.atproto.repo.uploadBlob");
 
+    // A pinned CID the record no longer has is reported as the conflict it is, not as a type error
+    // about the version that replaced it.
+    const changed = await updateProject(wrongType.context, {
+      project: { uri: projectUri, cid: OTHER_CID },
+      avatar,
+    }).catch((e: unknown) => e);
+    expect(changed).toBeInstanceOf(WriteRejectedError);
+    expect((changed as WriteRejectedError).code).toBe("InvalidSwap");
+
     const { type: _omit, ...noType } = baseProject;
     const missingType = fakeRepo({ records: { [projectUri]: noType } });
     await expect(
