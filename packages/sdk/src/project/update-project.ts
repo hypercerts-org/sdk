@@ -41,8 +41,12 @@ import type { ProjectActivityInput, ProjectActivityResult } from "./build-projec
  * place of the first existing Activity, so non-Activity items keep their order and stay before or
  * after the Activities as they were. When the Project had no Activities, the new Activities go
  * after all the other items. For any existing Activity `{ uri }` whose `weight` is omitted, its
- * existing `itemWeight` in the Project (if any) is preserved. Passing `type` or `items` throws `TypeError` (use `updateCollection` from
- * `@hypercerts-org/sdk/collection` for arbitrary collections).
+ * existing `itemWeight` in the Project (if any) is preserved.
+ *
+ * Passing `type` or `items` throws `TypeError`. To change a Project's non-Activity items, use
+ * `addCollectionItems` or `removeCollectionItems` from `@hypercerts-org/sdk/collection`;
+ * `updateCollection` from there changes only the metadata of a Collection of another type, never
+ * its `items`.
  */
 export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collection"> {
   /**
@@ -86,7 +90,7 @@ export interface UpdateProjectResult extends UpdateCollectionResult {
 const REFUSED_FIELDS = {
   type: 'a Project always has type "project". To update a Collection of another type, use updateCollection from @hypercerts-org/sdk/collection',
   items:
-    "a Project updates its Activities in `activities`, each { activity, weight? } with the data of a new Activity or { uri } of an existing one. To change non-Activity items, use @hypercerts-org/sdk/collection",
+    "a Project updates its Activities in `activities`, each { activity, weight? } with the data of a new Activity or { uri } of an existing one. To change non-Activity items, use addCollectionItems or removeCollectionItems from @hypercerts-org/sdk/collection",
 } as const;
 
 const activityEntrySchema = strictObject({
