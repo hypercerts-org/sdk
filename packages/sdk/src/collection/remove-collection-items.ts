@@ -84,7 +84,7 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  * @remarks
  * Removing items never fetches or deletes the referenced records themselves; it matches URIs
  * against stored `itemIdentifier.uri` entries and updates only the Collection's `items` array
- * (omitting `items` when the last item is removed). Sends a single `putRecord` guarded by
+ * (storing `items: []` when the last item is removed). Sends a single `putRecord` guarded by
  * `swapRecord`, so unrelated writes to the repository do not conflict.
  *
  * @example
@@ -119,11 +119,9 @@ export async function removeCollectionItems(
     return { ...stored.ref, removed: 0 };
   }
 
-  const { items: _dropped, ...rest } = current;
-  const nextRecord = nextItems.length === 0 ? rest : { ...rest, items: nextItems };
   const updated = await submitCollectionUpdate(
     build,
-    nextRecord,
+    { ...current, items: nextItems },
     rkey,
     stored.ref.cid,
     [],

@@ -474,13 +474,13 @@ describe("updateCollection, addCollectionItems and removeCollectionItems", () =>
       { itemIdentifier: refOnly(activity), itemWeight: "3" },
     ]);
 
-    // Removing the last item omits `items` from the stored record.
+    // Removing the last item stores an empty `items` list.
     const afterRemoveAll = await removeCollectionItems(user.context, {
       collection: refOnly(afterRemoveOne),
       items: [{ uri: activity.uri }],
     });
     expect(afterRemoveAll.removed).toBe(1);
     const emptyStored = await expectStored(user.client, afterRemoveAll);
-    expect("items" in emptyStored).toBe(false);
+    expect(emptyStored.items).toEqual([]);
   });
 });
