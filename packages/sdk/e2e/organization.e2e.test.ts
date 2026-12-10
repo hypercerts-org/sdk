@@ -132,10 +132,9 @@ describe("createOrganization", () => {
 });
 
 describe("updateOrganization", () => {
-  it("upserts when absent, patches/clears fields preserving createdAt, creates locations atomically, and enforces expectedCid", async () => {
-    // Creates organization when absent (expectedCid: null)
+  it("upserts when absent, patches/clears fields preserving createdAt, creates locations atomically, and enforces organization.cid", async () => {
+    // Creates the organization when absent (no target)
     const created = await updateOrganization(user.context, {
-      expectedCid: null,
       legalName: unique("Upsert Org"),
       publicEmail: "hello@example.org",
       visibility: "public",
@@ -150,7 +149,7 @@ describe("updateOrganization", () => {
 
     // Updates with new location + logo blob while clearing publicEmail and preserving longDescription/createdAt
     const updated = await updateOrganization(user.context, {
-      expectedCid: created.cid,
+      organization: { cid: created.cid },
       legalName: unique("Upsert Org Renamed"),
       publicEmail: null,
       logo: png(),
@@ -168,9 +167,9 @@ describe("updateOrganization", () => {
     expect(updated.location?.created).toBe(true);
     await expectBlobServed(user.client, user.did, blobIn(storedAfterUpdate.logo, "image"), PNG);
 
-    // Stale expectedCid fails with InvalidSwap
+    // Stale organization.cid fails with InvalidSwap
     const staleError = await updateOrganization(user.context, {
-      expectedCid: created.cid,
+      organization: { cid: created.cid },
       legalName: "Should fail",
     }).catch((err: unknown) => err);
     expect(staleError).toBeInstanceOf(WriteRejectedError);

@@ -42,7 +42,7 @@ describe("updateProfile", () => {
     const storedCid = await cidOf(baseProfile);
 
     const ref = await updateProfile(context, {
-      expectedCid: storedCid,
+      profile: { cid: storedCid },
       displayName: "Alice B.",
       langs: ["en", "sv"],
     });
@@ -83,11 +83,10 @@ describe("updateProfile", () => {
     });
   });
 
-  it("creates the profile at self with swapRecord: null when absent (expectedCid: null or omitted)", async () => {
+  it("creates the profile at self with swapRecord: null when absent and no profile target is given", async () => {
     const { context, requests, puts } = fakeRepo();
 
     const ref = await updateProfile(context, {
-      expectedCid: null,
       displayName: "Brand New",
       website: "https://example.org",
     });
@@ -129,7 +128,7 @@ describe("updateProfile", () => {
     const bannerBlob = new Blob([new Uint8Array([4, 5, 6])], { type: "image/webp" });
     const storedCid = await cidOf(baseProfile);
 
-    // Pinned expectedCid rejects concurrent change during upload with InvalidSwap.
+    // A pinned profile.cid rejects a concurrent change during the upload with InvalidSwap.
     const pinnedRecords: Record<string, LexMap> = { [profileUri]: baseProfile };
     const pinned = fakeRepo({
       records: pinnedRecords,
@@ -140,7 +139,7 @@ describe("updateProfile", () => {
       },
     });
     const pinnedErr = await updateProfile(pinned.context, {
-      expectedCid: storedCid,
+      profile: { cid: storedCid },
       avatar: avatarBlob,
     }).catch((err: unknown) => err);
     expect(pinnedErr).toBeInstanceOf(WriteRejectedError);
@@ -196,14 +195,14 @@ describe("updateProfile", () => {
     expect(puts).toHaveLength(0);
   });
 
-  it("enforces expectedCid (stale, null when exists, cid when absent) before uploading blobs", async () => {
+  it("enforces profile.cid (stale, or given when no profile exists) before uploading blobs", async () => {
     const avatarBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
     const storedCid = await cidOf(baseProfile);
 
     // Stale CID
     const stale = fakeRepo({ records: { [profileUri]: baseProfile } });
     const staleErr = await updateProfile(stale.context, {
-      expectedCid: OTHER_CID,
+      profile: { cid: OTHER_CID },
       avatar: avatarBlob,
     }).catch((err: unknown) => err);
     expect(staleErr).toBeInstanceOf(WriteRejectedError);
@@ -214,28 +213,21 @@ describe("updateProfile", () => {
     );
     expect(methods(stale.requests)).toEqual(["com.atproto.repo.getRecord"]);
 
-    // expectedCid: null when profile already exists
-    const existsErr = await updateProfile(stale.context, {
-      expectedCid: null,
-      avatar: avatarBlob,
-    }).catch((err: unknown) => err);
-    expect(existsErr).toBeInstanceOf(WriteRejectedError);
-    expect((existsErr as WriteRejectedError).code).toBe("InvalidSwap");
-    expect((existsErr as WriteRejectedError).message).toContain(
-      `already exists (CID ${storedCid}), but expectedCid was null, so nothing was written`,
-    );
-
-    // expectedCid: CID when profile does not exist
+    // A cid given when the profile does not exist is refused too, not created.
     const absent = fakeRepo();
     const absentErr = await updateProfile(absent.context, {
-      expectedCid: CID,
+      profile: { cid: CID },
       avatar: avatarBlob,
     }).catch((err: unknown) => err);
     expect(absentErr).toBeInstanceOf(WriteRejectedError);
     expect((absentErr as WriteRejectedError).code).toBe("InvalidSwap");
     expect((absentErr as WriteRejectedError).message).toContain(
-      `does not exist, but expectedCid was ${CID}, so nothing was written`,
+      `does not exist, but input.profile.cid was ${CID}, so nothing was written`,
     );
+    expect((absentErr as WriteRejectedError).message).toContain(
+      "Leave out input.profile to create it",
+    );
+    expect((absentErr as WriteRejectedError).attempted).toEqual([]);
     expect(methods(absent.requests)).toEqual(["com.atproto.repo.getRecord"]);
   });
 
@@ -278,19 +270,31 @@ describe("updateProfile", () => {
     expect(methods(requests)).not.toContain("com.atproto.repo.uploadBlob");
   });
 
-  it("rejects empty input, unknown fields, invalid expectedCid, disallowed MIME, malformed/unreadable stored profile, and unauthenticated client", async () => {
+  it("rejects empty input, unknown fields, an invalid profile target, disallowed MIME, malformed/unreadable stored profile, and unauthenticated client", async () => {
     const { context, requests } = fakeRepo({
       records: { [profileUri]: { $type: PROFILE, langs: ["a", "b", "c", "d"] } }, // invalid stored
     });
 
     await expect(updateProfile(context, {})).rejects.toThrow(TypeError);
-    await expect(updateProfile(context, { expectedCid: null })).rejects.toThrow(TypeError);
+    await expect(updateProfile(context, { profile: { cid: CID } })).rejects.toThrow(TypeError);
     await expect(
       updateProfile(context, { displayName: "A", unknownField: 1 } as never),
     ).rejects.toThrow(TypeError);
-    await expect(
-      updateProfile(context, { expectedCid: "not-a-cid", displayName: "A" }),
-    ).rejects.toThrow(TypeError);
+    // The target is a strict `{ cid }` with a CID string; `null` (create-only) and the old flat
+    // `expectedCid` are no longer accepted.
+    for (const bad of [
+      { profile: { cid: "not-a-cid" } },
+      { profile: {} },
+      { profile: { cid: CID, extra: 1 } },
+      { profile: null },
+      { profile: CID },
+      { expectedCid: CID },
+      { expectedCid: null },
+    ]) {
+      await expect(updateProfile(context, { displayName: "A", ...bad } as never)).rejects.toThrow(
+        TypeError,
+      );
+    }
     await expect(
       updateProfile(context, { avatar: new Blob(["hi"], { type: "text/plain" }) }),
     ).rejects.toThrow(TypeError);
@@ -329,7 +333,7 @@ describe("updateProfile", () => {
     const existing = fakeCgs({ records: { [orgProfileUri]: baseProfile } });
     const updated = await updateProfile(
       existing.context,
-      { expectedCid: storedCid, displayName: "Org Name" },
+      { profile: { cid: storedCid }, displayName: "Org Name" },
       { repo: ORG },
     );
     expect(updated.uri).toBe(orgProfileUri);
@@ -341,11 +345,7 @@ describe("updateProfile", () => {
 
     // Absent org profile -> createRecord
     const absent = fakeCgs();
-    const created = await updateProfile(
-      absent.context,
-      { expectedCid: null, displayName: "New Org" },
-      { repo: ORG },
-    );
+    const created = await updateProfile(absent.context, { displayName: "New Org" }, { repo: ORG });
     expect(created.uri).toBe(orgProfileUri);
     expect(absent.requests[0]?.method).toBe("app.certified.group.repo.createRecord");
 

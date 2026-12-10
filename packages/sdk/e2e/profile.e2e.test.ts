@@ -78,10 +78,9 @@ describe("createProfile", () => {
 });
 
 describe("updateProfile", () => {
-  it("upserts when absent, patches/clears fields preserving untouched ones, uploads blobs, and enforces expectedCid", async () => {
-    // Creates profile when absent (expectedCid: null)
+  it("upserts when absent, patches/clears fields preserving untouched ones, uploads blobs, and enforces profile.cid", async () => {
+    // Creates the profile when absent (no target)
     const created = await updateProfile(user.context, {
-      expectedCid: null,
       displayName: unique("Alice"),
       description: "Original bio",
       pronouns: "she/her",
@@ -97,7 +96,7 @@ describe("updateProfile", () => {
 
     // Patches displayName & uploads avatar while clearing pronouns and preserving description/langs/createdAt
     const updated = await updateProfile(user.context, {
-      expectedCid: created.cid,
+      profile: { cid: created.cid },
       displayName: unique("Alice Updated"),
       pronouns: null,
       avatar: png(),
@@ -112,9 +111,9 @@ describe("updateProfile", () => {
     expect("pronouns" in storedAfterUpdate).toBe(false);
     await expectBlobServed(user.client, user.did, blobIn(storedAfterUpdate.avatar, "image"), PNG);
 
-    // Stale expectedCid fails with InvalidSwap
+    // Stale profile.cid fails with InvalidSwap
     const staleError = await updateProfile(user.context, {
-      expectedCid: created.cid,
+      profile: { cid: created.cid },
       displayName: "Should fail",
     }).catch((err: unknown) => err);
     expect(staleError).toBeInstanceOf(WriteRejectedError);
