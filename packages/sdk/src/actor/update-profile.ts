@@ -20,7 +20,8 @@ import type { WriteOptions } from "../write-options.js";
  */
 export interface UpdateProfileInput {
   /**
-   * Optional compare-and-swap guard:
+   * Optional guard: the update fails if the profile changed since it was read
+   * (`WriteRejectedError`, `InvalidSwap`).
    * - A CID string: the update applies only if `app.certified.actor.profile/self` exists and still
    *   has this CID.
    * - `null`: the update applies only if no profile record exists yet.

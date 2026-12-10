@@ -133,7 +133,8 @@ export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undef
 
 /**
  * Runs the shared read → preview validation → slot preparation → blob upload → `readHead` →
- * second-read lifecycle for CAS-guarded partial update operations.
+ * second-read lifecycle for partial update operations that fail if the record changed since it was
+ * read.
  *
  * Ordering guarantees:
  * 1. Validates media blob size/MIME limits offline before any network call.
