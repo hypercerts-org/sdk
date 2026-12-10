@@ -1,6 +1,5 @@
 import { l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import type { DeleteRecord } from "../internal/delete-record.js";
 import { property } from "../internal/describe.js";
 import { compact } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
@@ -15,6 +14,7 @@ import {
 import {
   assertCollectionCapacity,
   collectionMutationSchema,
+  type DeleteRecord,
   nonEmptyItems,
   readOwnCollection,
   selectItemsToAdd,

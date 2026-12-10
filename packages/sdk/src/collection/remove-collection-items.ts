@@ -1,12 +1,12 @@
 import { l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import type { DeleteRecord } from "../internal/delete-record.js";
 import { strictObject } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord } from "../internal/slots.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   collectionMutationSchema,
+  type DeleteRecord,
   nonEmptyItems,
   readOwnCollection,
   startCollection,

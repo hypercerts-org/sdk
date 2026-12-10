@@ -1,7 +1,6 @@
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import type { BuildContext } from "../internal/build-context.js";
-import type { DeleteRecord } from "../internal/delete-record.js";
 import type { LeafletDocument } from "../internal/long-description.js";
 import type { MediaPatch } from "../internal/media.js";
 import { collectSlots } from "../internal/patch.js";
@@ -14,6 +13,7 @@ import type { WriteOptions } from "../write-options.js";
 import {
   buildPatchedCollectionMetadata,
   collectionMetadataSchemaFields,
+  type DeleteRecord,
   type ParsedCollectionMetadata,
   type PatchResolution,
   planCollectionMetadataSlots,
