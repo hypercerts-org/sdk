@@ -138,7 +138,7 @@ describe("updateProject", () => {
     expect(puts).toHaveLength(0);
   });
 
-  it("replaces Activity items while preserving non-Activity items untouched and storing the weights as given", async () => {
+  it("replaces Activity items while preserving non-Activity items untouched, keeping an omitted weight and setting an explicit one", async () => {
     const { context, requests, puts } = fakeRepo({
       records: { [projectUri]: baseProject },
       existing: { [activityAUri]: CID, [activityBUri]: CID },
@@ -147,8 +147,8 @@ describe("updateProject", () => {
     const result = await updateProject(context, {
       project: { uri: projectUri },
       activities: [
-        { activity: { uri: activityAUri } }, // weight omitted -> none, though it had "3" before
-        { activity: { uri: activityBUri }, weight: "5" }, // explicit weight
+        { activity: { uri: activityAUri } }, // weight omitted -> keeps the stored "3"
+        { activity: { uri: activityBUri }, weight: "5" }, // explicit weight, not stored before
       ],
     });
 
@@ -156,7 +156,7 @@ describe("updateProject", () => {
     expect(puts).toHaveLength(1);
     const items = puts[0]?.value.items as LexMap[];
     expect(items).toEqual([
-      { itemIdentifier: { uri: activityAUri, cid: CID } },
+      { itemIdentifier: { uri: activityAUri, cid: CID }, itemWeight: "3" },
       { itemIdentifier: { uri: activityBUri, cid: CID }, itemWeight: "5" },
       { itemIdentifier: { uri: featureUri, cid: CID }, itemWeight: "1" },
       { itemIdentifier: { uri: nestedCollectionUri, cid: CID } },
@@ -167,7 +167,38 @@ describe("updateProject", () => {
     ]);
   });
 
-  it("rejects weight: null, which is not a way to say no weight", async () => {
+  it("clears a stored weight with weight: null and sets an explicit weight over it", async () => {
+    const { context, puts } = fakeRepo({
+      records: { [projectUri]: baseProject },
+      existing: { [activityAUri]: CID },
+    });
+
+    await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityAUri }, weight: null }],
+    });
+    expect(puts[0]?.value.items).toEqual([
+      { itemIdentifier: { uri: activityAUri, cid: CID } },
+      { itemIdentifier: { uri: featureUri, cid: CID }, itemWeight: "1" },
+      { itemIdentifier: { uri: nestedCollectionUri, cid: CID } },
+    ]);
+
+    const override = fakeRepo({
+      records: { [projectUri]: baseProject },
+      existing: { [activityAUri]: CID },
+    });
+    await updateProject(override.context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityAUri }, weight: "0.5" }],
+    });
+    expect(override.puts[0]?.value.items).toEqual([
+      { itemIdentifier: { uri: activityAUri, cid: CID }, itemWeight: "0.5" },
+      { itemIdentifier: { uri: featureUri, cid: CID }, itemWeight: "1" },
+      { itemIdentifier: { uri: nestedCollectionUri, cid: CID } },
+    ]);
+  });
+
+  it("rejects a weight that is not a positive decimal string before any request", async () => {
     const { context, requests } = fakeRepo({
       records: { [projectUri]: baseProject },
       existing: { [activityAUri]: CID },
@@ -176,10 +207,102 @@ describe("updateProject", () => {
     await expect(
       updateProject(context, {
         project: { uri: projectUri },
-        activities: [{ activity: { uri: activityAUri }, weight: null as never }],
+        activities: [{ activity: { uri: activityAUri }, weight: 3 as never }],
       }),
     ).rejects.toThrow(/input\.activities\[0\]/);
     expect(requests).toHaveLength(0);
+  });
+
+  it("keeps the weight of each Activity when the entries are reordered", async () => {
+    const weighted: LexMap = {
+      ...baseProject,
+      items: [
+        { itemIdentifier: { uri: activityAUri, cid: CID }, itemWeight: "3" },
+        { itemIdentifier: { uri: activityBUri, cid: CID }, itemWeight: "5" },
+        { itemIdentifier: { uri: featureUri, cid: CID } },
+      ],
+    };
+    const { context, puts } = fakeRepo({
+      records: { [projectUri]: weighted },
+      existing: { [activityAUri]: CID, [activityBUri]: CID },
+    });
+
+    await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityBUri } }, { activity: { uri: activityAUri } }],
+    });
+
+    expect(puts[0]?.value.items).toEqual([
+      { itemIdentifier: { uri: activityBUri, cid: CID }, itemWeight: "5" },
+      { itemIdentifier: { uri: activityAUri, cid: CID }, itemWeight: "3" },
+      { itemIdentifier: { uri: featureUri, cid: CID } },
+    ]);
+  });
+
+  it("matches an Activity that is listed more than once by occurrence, and gives extra entries no weight", async () => {
+    const twice = (weights: (string | undefined)[]): LexMap => ({
+      ...baseProject,
+      items: weights.map((itemWeight) => ({
+        itemIdentifier: { uri: activityAUri, cid: CID },
+        ...(itemWeight === undefined ? {} : { itemWeight }),
+      })),
+    });
+    const run = async (stored: LexMap, weights: (string | null | undefined)[]) => {
+      const { context, puts } = fakeRepo({
+        records: { [projectUri]: stored },
+        existing: { [activityAUri]: CID },
+      });
+      await updateProject(context, {
+        project: { uri: projectUri },
+        activities: weights.map((weight) => ({ activity: { uri: activityAUri }, weight })),
+      });
+      return ((puts[0]?.value.items ?? []) as LexMap[]).map((item) => item.itemWeight);
+    };
+
+    // The nth entry takes the nth stored weight; entries beyond the stored ones get none.
+    expect(await run(twice(["1", "2"]), [undefined, undefined, undefined])).toEqual([
+      "1",
+      "2",
+      undefined,
+    ]);
+    // A stored occurrence without a weight keeps its place: it is not skipped.
+    expect(await run(twice([undefined, "2"]), [undefined, undefined])).toEqual([undefined, "2"]);
+    // An entry with its own weight or null still counts as an occurrence.
+    expect(await run(twice(["1", "2", "3"]), ["9", null, undefined])).toEqual([
+      "9",
+      undefined,
+      "3",
+    ]);
+  });
+
+  it("never gives a new Activity a stored weight, and matches URIs only as exact strings", async () => {
+    const handleUri = `at://alice.example.com/${ACTIVITY}/3jzfcijpj2z2a`;
+    const stored: LexMap = {
+      ...baseProject,
+      items: [
+        { itemIdentifier: { uri: handleUri, cid: CID }, itemWeight: "4" },
+        { itemIdentifier: { uri: activityBUri, cid: CID }, itemWeight: "6" },
+      ],
+    };
+    const { context, updates } = fakeRepo({
+      records: { [projectUri]: stored },
+      existing: { [activityAUri]: CID },
+    });
+
+    await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [
+        { activity: { title: "Wetland monitoring", shortDescription: "Water sampling" } },
+        // The stored item names the same Activity with a handle: it is replaced, its weight is not.
+        { activity: { uri: activityAUri } },
+      ],
+    });
+
+    // The new Activity is created in the same write as the Project update.
+    const items = (updates[0]?.[0]?.value.items ?? []) as LexMap[];
+    expect(items).toHaveLength(2);
+    expect(items[0]).not.toHaveProperty("itemWeight");
+    expect(items[1]).toEqual({ itemIdentifier: { uri: activityAUri, cid: CID } });
   });
 
   it("puts the new Activities where the first Activity was, keeping the order of the other items", async () => {
@@ -518,7 +641,7 @@ describe("updateProject", () => {
     expect((partialErr as PartialWriteError).written).toHaveLength(1);
   });
 
-  it("rejects activities: null, stores duplicate Activity URIs as given, returns description { uri }, and re-checks type after uploads", async () => {
+  it("rejects activities: null, lists a duplicated Activity URI twice, returns description { uri }, and re-checks type after uploads", async () => {
     const docUri = `at://${DID}/pub.leaflet.document/3doc000000000`;
     const { context, requests, puts } = fakeRepo({
       records: { [projectUri]: baseProject },
@@ -530,7 +653,7 @@ describe("updateProject", () => {
     ).rejects.toThrow(TypeError);
     expect(requests).toHaveLength(0);
 
-    // Duplicate Activity URI: each entry is stored as given, so the omitted weight stays omitted
+    // Duplicate Activity URI: both entries are stored; the first takes the one stored weight ("3")
     const res = await updateProject(context, {
       project: { uri: projectUri },
       description: { uri: docUri },
@@ -542,7 +665,7 @@ describe("updateProject", () => {
     expect(res.description).toEqual({ uri: docUri, cid: CID, created: false });
     const items = puts[0]?.value.items as LexMap[];
     expect(items.slice(0, 2)).toEqual([
-      { itemIdentifier: { uri: activityAUri, cid: CID } },
+      { itemIdentifier: { uri: activityAUri, cid: CID }, itemWeight: "3" },
       { itemIdentifier: { uri: activityAUri, cid: CID }, itemWeight: "7" },
     ]);
 

@@ -102,6 +102,48 @@ export function selectItemsToAdd<T extends { readonly slot: Slot }>(
   return { toAdd, skipped };
 }
 
+/**
+ * Resolves the `itemWeight` to store for each entry of a list that replaces some of a Collection's
+ * items, for the operations whose entries may leave `weight` out to keep the stored one. `stored`
+ * are the items being replaced, in stored order; the result has one weight per entry, `undefined`
+ * for none.
+ *
+ * - A string `weight` is used as given, and `null` stores no weight.
+ * - An omitted `weight` on an entry that points at an existing record takes the weight of the stored
+ *   item with the same URI. A record that is listed more than once is matched by occurrence: the
+ *   first entry for a URI takes the weight of the first stored item with that URI (none, when that
+ *   item has none), the second entry the second's, and entries beyond the stored count get none.
+ *   An entry with its own `weight` or `null` still counts as an occurrence, so it does not change
+ *   which stored item the later entries for that URI are matched with.
+ * - An entry that creates a record never takes a weight: it is new, so nothing stored is its.
+ *
+ * URIs are compared as exact strings and no record is read, so a stored item that names a record
+ * with a handle does not match an entry that names it with its DID.
+ */
+export function resolveReplacementWeights(
+  stored: NonNullable<collection.Main["items"]>,
+  entries: readonly { readonly slot: Slot; readonly weight: string | null | undefined }[],
+): (string | undefined)[] {
+  const storedWeights = new Map<string, (string | undefined)[]>();
+  for (const item of stored) {
+    const uri: string = item.itemIdentifier.uri;
+    const weights = storedWeights.get(uri);
+    if (weights === undefined) storedWeights.set(uri, [item.itemWeight]);
+    else weights.push(item.itemWeight);
+  }
+  const occurrences = new Map<string, number>();
+  return entries.map(({ slot, weight }) => {
+    let carried: string | undefined;
+    if (slot.choice.kind === "existing") {
+      const { uri } = slot.choice;
+      const occurrence = occurrences.get(uri) ?? 0;
+      occurrences.set(uri, occurrence + 1);
+      carried = storedWeights.get(uri)?.[occurrence];
+    }
+    return weight === null ? undefined : (weight ?? carried);
+  });
+}
+
 /** Non-empty array schema for Collection item batch operations. */
 export function nonEmptyItems<T>(item: l.Validator<T>) {
   return l.refine(l.array(item), {

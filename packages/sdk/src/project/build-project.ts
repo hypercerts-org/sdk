@@ -116,8 +116,7 @@ const projectInput = strictObject({
   activities: l.optional(l.array(l.unknown(), { maxLength: MAX_ACTIVITIES })),
 } satisfies Record<keyof ProjectInput, l.Validator>);
 
-/** The schema of one `activities` entry, `{ activity, weight? }`, shared by creating and updating a Project. */
-export const activityEntry = strictObject({ activity: l.unknown(), weight: entryWeight });
+const activityEntry = strictObject({ activity: l.unknown(), weight: entryWeight });
 
 // What the default Activity copies: the Activity's text fields, and the banner as its image.
 const copiedFields = l.object({ ...activityTextFields, banner: optionalMedia });

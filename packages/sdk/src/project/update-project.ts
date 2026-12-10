@@ -1,13 +1,14 @@
 import { l } from "@atproto/lex";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
-import { planActivityEntry } from "../activity/activity-entry.js";
+import { clearableEntryWeight, planActivityEntry } from "../activity/activity-entry.js";
 import {
   assertCollectionCapacity,
   buildPatchedCollectionMetadata,
   collectionMetadataSchemaFields,
   MAX_COLLECTION_ITEMS,
   planCollectionMetadataSlots,
+  resolveReplacementWeights,
   summariseCollectionMetadata,
 } from "../collection/collection-record.js";
 import type {
@@ -17,18 +18,14 @@ import type {
 import type { SDKContext } from "../context.js";
 import { parseInput } from "../internal/build-context.js";
 import type { RecordTarget } from "../internal/delete-record.js";
-import { compact } from "../internal/input.js";
+import { compact, strictObject } from "../internal/input.js";
 import { collectSlots } from "../internal/patch.js";
 import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
 import { collectionOf } from "../internal/resolve-record-ref.js";
 import { isInputObject } from "../internal/slots.js";
 import type { WriteOptions } from "../write-options.js";
 import { assertIsProject } from "./assert-is-project.js";
-import {
-  activityEntry,
-  type ProjectActivityInput,
-  type ProjectActivityResult,
-} from "./build-project.js";
+import type { ProjectActivityInput, ProjectActivityResult } from "./build-project.js";
 
 /**
  * The fields to change on an existing Project (`org.hypercerts.collection` with `type: "project"`).
@@ -44,8 +41,9 @@ import {
  * place of the first existing Activity, so non-Activity items keep their order: those that were
  * before the first Activity stay before the new ones, and all the others, also those that were
  * between Activities, follow them. When the Project had no Activities, the new Activities go after
- * all the other items. The Activities are stored as given: an entry without `weight` has no weight
- * afterwards, even when the same Activity had one in the Project, so pass the weights again.
+ * all the other items. An entry that names an existing Activity as `{ uri }` and omits `weight`
+ * keeps the weight that Activity has in the Project; `weight: null` removes it. See
+ * {@link UpdateProjectInput.activities} for how an Activity listed more than once is matched.
  *
  * Passing `type` or `items` throws `TypeError`. To change a Project's non-Activity items, use
  * `addCollectionItems` or `removeCollectionItems` from `@hypercerts-org/sdk/collection`;
@@ -61,12 +59,35 @@ export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collect
   /**
    * Replacement Activities, in order (at most 1000 combined with the non-Activity items the Project
    * keeps). Each entry is `{ activity, weight? }` where `activity` is a new Activity or `{ uri }` of
-   * an existing Activity. The list is stored as given: an entry without `weight` has none
-   * afterwards, so a weight the Activity had in the Project is not carried over; pass it again.
+   * an existing Activity.
+   *
+   * An entry with `{ uri }` and no `weight` keeps the weight the Project stores for that URI.
+   * `weight: null` stores none, and a string sets it. When the Project lists an Activity more than
+   * once, entries and stored items are matched by occurrence: the first entry for a URI takes the
+   * weight of the first stored item with that URI (none, when that item has none), the second
+   * entry the second's, and entries beyond the stored count get none. An entry with its own
+   * `weight` still counts as an occurrence. A new Activity (the data of one) never keeps a weight:
+   * without `weight` it has none. URIs are compared as exact strings: a stored item that names the
+   * Activity with a handle (`at://alice.example.com/...`) does not match the entry that names it
+   * with its DID, so pass `weight` when you replace such an item.
+   *
    * `[]` removes all Activity items; `items` is then stored as an empty list when no other items
    * remain, never removed. `null` is not accepted.
    */
-  activities?: readonly ProjectActivityInput[] | undefined;
+  activities?: readonly UpdateProjectActivityInput[] | undefined;
+}
+
+/**
+ * One entry of {@link UpdateProjectInput.activities}: like {@link ProjectActivityInput}, except that
+ * an omitted `weight` keeps the stored one and `weight: null` removes it.
+ */
+export interface UpdateProjectActivityInput extends Omit<ProjectActivityInput, "weight"> {
+  /**
+   * A positive decimal as a string, such as `"2"` or `"0.5"`, kept as written. Up to 100 chars.
+   * Omitted: an Activity `{ uri }` already in the Project keeps its weight (see
+   * {@link UpdateProjectInput.activities}); a new Activity has none. `null`: no weight.
+   */
+  weight?: string | null | undefined;
 }
 
 /**
@@ -83,6 +104,8 @@ const REFUSED_FIELDS = {
   items:
     "a Project updates its Activities in `activities`, each { activity, weight? } with the data of a new Activity or { uri } of an existing one. To change non-Activity items, use addCollectionItems or removeCollectionItems from @hypercerts-org/sdk/collection",
 } as const;
+
+const activityEntry = strictObject({ activity: l.unknown(), weight: clearableEntryWeight });
 
 const PROJECT_PATCH_SPEC = createRecordPatchSpec({
   operation: "updateProject",
@@ -117,7 +140,8 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
 /**
  * Updates an existing Project (`org.hypercerts.collection` with `type: "project"`) in the
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`), preserving
- * `type`, `createdAt`, untouched fields and non-Activity items. Existing `signatures` are removed.
+ * `type`, `createdAt`, untouched fields, non-Activity items and the weights of Activities that are
+ * kept. Existing `signatures` are removed.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -175,9 +199,19 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * uploads fails after the blobs are uploaded. Without it, the fields you did not pass are taken
  * from the second read, and the write fails only if the Project changes after that read.
  *
- * `activities` is a list replacement: the entries are stored as given, so an entry without `weight`
- * has none afterwards. The SDK does not carry a stored weight over to an entry that names the same
- * Activity. Entries are not deduplicated: listing an Activity twice stores two items.
+ * An entry `{ activity: { uri } }` without `weight` takes the weight of the stored Activity item
+ * with that URI, `weight: null` stores none and a string sets it. When the Project lists an
+ * Activity more than once, entries and stored items are matched by occurrence: the first entry for
+ * a URI takes the first stored weight for it, the second entry the second, and entries beyond the
+ * stored count get none (an entry with its own `weight` still counts as an occurrence). A new
+ * Activity never takes a weight. The stored weights are those of the read the write is built from,
+ * so with `project.cid` they are the weights of that version. Entries are not deduplicated: listing
+ * an Activity twice stores two items.
+ *
+ * URIs are matched as exact strings and no handle is resolved: a stored item that names the
+ * Activity with a handle (`at://alice.example.com/...`) is replaced like any other Activity item,
+ * but its weight is not carried over to the entry that names the Activity with its DID. When you
+ * replace such an item, pass `weight` explicitly.
  *
  * @example
  * ```ts
@@ -193,17 +227,20 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * });
  * ```
  *
- * @example Replacing the Activities without losing their weights: pass each weight again
+ * @example Reordering and changing weights: an omitted `weight` keeps the stored one
  * ```ts
  * import { updateProject } from "@hypercerts-org/sdk/project";
  *
  * // `context` comes from createSDKContext; `created` came from createProject with weighted Activities.
- * // An entry without `weight` has none afterwards, even if the Activity had one in the Project.
  * await updateProject(context, {
  *   project: { uri: created.uri, cid: created.cid },
  *   activities: [
- *     { activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e9" }, weight: "1" },
+ *     // Keeps the weight this Activity has in the Project.
+ *     { activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e9" } },
+ *     // Sets a weight.
  *     { activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" }, weight: "3" },
+ *     // Removes the weight this Activity has.
+ *     { activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7f1" }, weight: null },
  *   ],
  * });
  * ```
@@ -261,8 +298,12 @@ export async function updateProject(
         );
         if (skipSlots || refOf === undefined) return base;
 
-        const activityItems = plannedActivities.map(({ planned, weight }) =>
-          compact({ itemIdentifier: refOf(planned.slot), itemWeight: weight }),
+        const weights = resolveReplacementWeights(
+          current.items ?? [],
+          plannedActivities.map(({ planned, weight }) => ({ slot: planned.slot, weight })),
+        );
+        const activityItems = plannedActivities.map(({ planned }, i) =>
+          compact({ itemIdentifier: refOf(planned.slot), itemWeight: weights[i] }),
         );
         // An empty result is stored as `items: []`: only `null` removes a field, as everywhere.
         return { ...base, items: [...before, ...activityItems, ...after] };

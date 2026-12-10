@@ -4,7 +4,7 @@
 
 - Add `updateActivity` (`@hypercerts-org/sdk/activity`), `updateProject` (`@hypercerts-org/sdk/project`) and `updateAttachment` (`@hypercerts-org/sdk/context`). Omitted fields keep their value; `null` clears an optional field.
 - Each takes the record as `{ activity | project | attachment: { uri, cid? } }`. With `cid`, the call fails unless the record still has it (`InvalidSwap`). Without it, the call fails if the record changed since it was read.
-- `updateProject` replaces its Activity items with `activities` and keeps all other items. The entries are stored as given: an entry without `weight` has none afterwards. `activities: []` stores `items: []`.
+- `updateProject` replaces its Activity items with `activities` and keeps all other items. An entry `{ activity: { uri } }` without `weight` keeps the weight that Activity has in the Project; `weight: null` removes it, and a new Activity has none. An Activity listed more than once is matched by occurrence. `activities: []` stores `items: []`.
 - `updateProject` throws `TypeError` for `type`, for `items` and for a Collection whose `type` is not `"project"`.
 - `updateAttachment` keeps stored files with `{ blobCid }` in `content`. A `{ blobCid }` that is gone when the call re-reads the record after the uploads fails with `InvalidSwap`.
 - `updateCollection` returns `description` when it is set to `{ uri }`.
