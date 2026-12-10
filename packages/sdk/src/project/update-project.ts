@@ -193,10 +193,14 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *
  * `Blob`/`File` values (`avatar`, `banner`, and the files of new Activities, locations and tags)
  * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}. The
- * Project is read before the uploads and again before the write, and its `type` is checked on both
- * reads. With `project.cid`, both reads must still have that CID, so a change that lands during the
- * uploads fails after the blobs are uploaded. Without it, the fields you did not pass are taken
- * from the second read, and the write fails only if the Project changes after that read.
+ * Project is read first, and read again after the uploads and after any records the call creates; a
+ * call with neither (for example one that only changes the title) reads once. Its `type` is checked
+ * on every read, and so is `project.cid`, so a change that lands during the uploads fails after the
+ * blobs are uploaded. Without `project.cid`, the fields you did not pass (and the weights of kept
+ * Activities) are taken from the last read, and the write fails only if the Project changes after
+ * that read. When the call creates records in the account's own repository, the one atomic write is
+ * also guarded by the repository's latest commit, so any write to the repository since then fails
+ * it with `InvalidSwap`, even when the Project is unchanged.
  *
  * An entry `{ activity: { uri } }` without `weight` takes the weight of the stored Activity item
  * with that URI, `weight: null` stores none and a string sets it. When the Project lists an

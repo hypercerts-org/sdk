@@ -149,9 +149,11 @@ const updated = await updateCollection(context, {
 - `location`: new data | `{ uri }` | null
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 - `avatar`, `banner`: `Blob`/`File` | URL string | null
+- `{ uri }` values (`description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `avatar` and `banner` are stored as given.
 - Doesn't touch `type`, `items`, `createdAt`, `signatures` or unknown fields.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
 - Without `cid`: builds on the latest read; fails only if the Collection changes right before the write.
+- A new location or tags are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Collection is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Collection, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
 ### `UpdateCollectionInput`
@@ -188,10 +190,12 @@ const res = await addCollectionItems(context, {
 
 - `collection`: `{ uri, cid? }`. `items`: `CollectionItemInput[]`, at least one: `{ activity | feature | collection | uri, weight? }`. All entries are validated before any request, so a bad URI or weight throws `TypeError` even for an entry that would be skipped.
 - `deduplicate` (default `true`): a `{ uri }` item already in the Collection, or listed earlier in `items`, is skipped without being read. Nothing is written when every item is skipped (`added: 0`). New inline items are never skipped; `deduplicate: false` appends duplicates.
+- Each `{ uri }` item that is appended is a strong reference: the SDK reads the record and pins its CID, so an unreadable one stops the call.
 - At most 1000 items after deduplication and 200 new records per call, checked before any upload.
 - Doesn't touch the Collection's other fields, `signatures` included.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version, even if it changes during an upload of a new item's files; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
 - Without `cid`: builds on the latest read; fails only if the Collection changes right before the write.
+- New inline items and their supporting records are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Collection is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Collection, a `{ uri }` item, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 
 ### `AddCollectionItemsInput`

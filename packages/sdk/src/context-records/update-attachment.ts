@@ -197,14 +197,18 @@ export interface UpdateAttachmentResult extends StrongRef {
  * update and {@link PartialWriteError} on mid-batch failure).
  *
  * New `Blob`/`File` entries of `content` (and a new location's `{ blob }`) are uploaded before the
- * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read before
- * the uploads and again before the write, and every `{ blobCid }` is checked on both reads. With
- * `attachment.cid`, both reads must still have that CID. A change that lands during the uploads
- * therefore fails after the blobs are uploaded, with `InvalidSwap`: when `attachment.cid` no longer
- * matches, and also for a `{ blobCid }` that the second read no longer finds in the stored
- * `content`, with or without `attachment.cid`. (A `{ blobCid }` that the first read does not find is
- * a `TypeError`, before any upload.) Without `attachment.cid`, the fields you did not pass are
- * taken from the second read, and the write fails only if the Attachment changes after that read.
+ * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read first,
+ * and read again after the uploads and after any records the call creates; a call with neither (for
+ * example one that only changes the title) reads once. `attachment.cid` and every `{ blobCid }` are
+ * checked on every read. A change that lands during the uploads therefore fails after the blobs are
+ * uploaded, with `InvalidSwap`: when `attachment.cid` no longer matches, and also for a
+ * `{ blobCid }` that a later read no longer finds in the stored `content`, with or without
+ * `attachment.cid`. (A `{ blobCid }` that the first read does not find is a `TypeError`, before any
+ * upload.) Without `attachment.cid`, the fields you did not pass are taken from the last read, and
+ * the write fails only if the Attachment changes after that read. When the call creates a location
+ * or tags in the account's own repository, the one atomic write is also guarded by the repository's
+ * latest commit, so any write to the repository since then fails it with `InvalidSwap`, even when
+ * the Attachment is unchanged.
  *
  * @example
  * ```ts

@@ -140,9 +140,11 @@ updated.created; // false: the organization existed and was updated; true when t
 - `additionalLocations`: (new data | `{ uri }`)[] | null. Replaces the list; at most 200 new records per call.
 - `longDescription`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - Creates the organization when none exists (`created: true`). The result is `{ uri, cid, created }` plus `location`, `additionalLocations` and `longDescription` when the call set them. To fail when one exists, use `createOrganization`.
+- `{ uri }` values (`location`, `additionalLocations`, `longDescription`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `logo` and `urls` are stored as given.
 - Doesn't touch `createdAt`, `signatures`, unknown fields, or the account's profile (`updateProfile` changes that).
 - With `organization.cid`: fails (`InvalidSwap`) unless the stored organization has that CID, also when none exists, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or omit `organization`.
 - Without `cid`: builds on the latest read; fails only if the organization changes right before the write.
+- New locations are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the organization is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the organization, a `{ uri }` you passed, the repository's latest commit when creating locations) or an invalid stored organization → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 - With OAuth the session needs `create` and `update` on `app.certified.actor.organization` (plus `create` on `app.certified.location` for new locations).
 - After `WriteOutcomeUnknownError`, don't call again blindly: a repeat applies your patch again and creates new locations again under new keys. Read the organization first; pass existing locations as `{ uri }`.

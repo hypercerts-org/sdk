@@ -174,9 +174,11 @@ const updated = await updateAttachment(context, {
 - `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`); facets for an Attachment that would have no `shortDescription` throw `TypeError`. (`createAttachment` has no facets; `updateAttachment` does.)
 - For every list (`content`, `subjects`, `tags`), `[]` stores an empty list; only `null` removes the field.
+- `{ uri }` values (`subjects`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `content` are stored as given.
 - Doesn't touch `createdAt`, `signatures` or unknown fields.
 - With `attachment.cid`: fails (`InvalidSwap`) unless the Attachment is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
-- Without `cid`: builds on the latest read; fails only if the Attachment changes right before the write. A `{ blobCid }` found on the first read but gone on the read after the uploads fails (`InvalidSwap`) with or without `cid`: read the Attachment afresh and call again.
+- Without `cid`: builds on the latest read; fails only if the Attachment changes right before the write. A `{ blobCid }` found on the first read but gone on a later read fails (`InvalidSwap`) with or without `cid`: read the Attachment afresh and call again.
+- A new location or tags are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Attachment is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Attachment, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
 ### `UpdateAttachmentInput`
@@ -189,8 +191,8 @@ const updated = await updateAttachment(context, {
 | `contentType`            | `string \| null`                          | Optional. At most 64 chars, or `null` to clear.                                                         |
 | `content`                | `(Blob \| string \| { blobCid })[] \| null` | Optional. At most 100, in order. `Blob`/`File` is uploaded (up to 10 MB), a string is a URL, `{ blobCid }` keeps a blob already stored in the Attachment. `[]` stores an empty list; only `null` removes the field. |
 | `capturedAt`             | `string \| null`                          | Optional. ISO 8601 with timezone, or `null` to clear.                                                   |
-| `location`               | `LocationInput \| { uri } \| null`        | Optional. New or existing location, or `null` to clear.                                                 |
-| `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20. `[]` stores an empty list; only `null` removes the field.                       |
+| `location`               | `LocationInput \| { uri } \| null`        | Optional. New location, or `{ uri }` of an existing one (read, CID pinned), or `null` to clear.         |
+| `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20; `{ uri }` entries are read and their CID pinned. `[]` stores an empty list; only `null` removes the field. |
 | `langs`                  | `string[] \| null`                        | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                      |
 | `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.               |
 | `shortDescription`       | `string \| null`                          | Optional. At most 3000 chars and 300 graphemes, or `null` to clear.                                     |

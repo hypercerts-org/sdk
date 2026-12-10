@@ -1,6 +1,6 @@
 ---
 name: hypercerts-org-sdk
-description: "Write and update Hypercerts and Certified records (org.hypercerts.*, app.certified.*) on a PDS from an app with @hypercerts-org/sdk: setting up the SDK context from an authenticated @atproto/lex Client, choosing the right operation and subpath, uploading blobs, and handling write errors without duplicates. Use when app code imports @hypercerts-org/sdk, or the user wants to create, link, write, update, edit, change or patch hypercert-related records from an app: update or edit an activity, project, attachment or collection, change a title, dates or description, replace a project's activities or their weights, clear an optional field with null, keep existing uploaded blobs when editing attachment content. Not for changing the SDK's own source."
+description: "Write and update Hypercerts and Certified records (org.hypercerts.*, app.certified.*) on a PDS from an app with @hypercerts-org/sdk: setting up the SDK context from an authenticated @atproto/lex Client, choosing the right operation and subpath, uploading blobs, and handling write errors without duplicates. Use when app code imports @hypercerts-org/sdk, or the user wants to create, link, write, update, edit, change or patch hypercert-related records from an app. Not for changing the SDK's own source."
 metadata:
   author: hypercerts-org
   version: "14"

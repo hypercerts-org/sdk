@@ -4,6 +4,7 @@ import { ServiceAuthError } from "../errors.js";
 import type { BuildContext } from "./build-context.js";
 import { describeError } from "./describe.js";
 import { isBlob } from "./input.js";
+import { isUploadMimeType } from "./upload-via.js";
 
 /**
  * Which blob wrapper a lexicon field uses: `smallImage` (images only, 5 MB), `largeImage` (images
@@ -92,9 +93,11 @@ async function uploadNamingField(
  * `validate` runs the lexicon's own schema on a blob reference built from the file's type
  * and size, with a well-formed CID standing in for the one the upload will return; that reference
  * must never be put in a record. `purpose` finishes the sentence "<field> cannot be ..." in the
- * error. A Blob with no type fails immediately with a TypeError advising how to attach a type.
+ * error. A Blob with no type fails immediately with a TypeError advising how to attach a type, and
+ * so does one whose type `uploadBlob` would refuse, so that no file of a batch is uploaded when
+ * another one cannot be.
  *
- * Throws TypeError when `file.type` is empty or `validate` fails.
+ * Throws TypeError when `file.type` is empty or not an uploadable MIME type, or `validate` fails.
  */
 export function assertFileAllowed(
   build: BuildContext,
@@ -106,6 +109,11 @@ export function assertFileAllowed(
   if (file.type === "") {
     throw new TypeError(
       `${build.operation}: ${field} has no MIME type and cannot be ${purpose}. Wrap it in a Blob or File with a type, for example \`new Blob([file], { type: "image/png" })\`. Nothing was written.`,
+    );
+  }
+  if (!isUploadMimeType(file.type)) {
+    throw new TypeError(
+      `${build.operation}: ${field} has the MIME type ${JSON.stringify(file.type)}, which cannot be uploaded: it must look like \`type/subtype\`, for example \`image/png\`. Nothing was uploaded.`,
     );
   }
   const ref: PlaceholderBlobRef = {

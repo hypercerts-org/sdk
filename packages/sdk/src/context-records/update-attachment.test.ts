@@ -186,25 +186,37 @@ describe("updateAttachment", () => {
   it("puts each uploaded file at its own position, even when the later upload finishes first", async () => {
     const firstBytes = new Uint8Array([1, 1, 1]);
     const secondBytes = new Uint8Array([2, 2, 2, 2]);
-    // The upload of the first file is answered only after the second one has been.
-    let secondAnswered: () => void = () => {};
-    const waitForSecond = new Promise<void>((resolve) => {
-      secondAnswered = resolve;
+    const answer = async (bytes: Uint8Array) =>
+      json(200, {
+        blob: {
+          $type: "blob",
+          ref: { $link: (await cidForRawBytes(bytes)).toString() },
+          mimeType: "application/pdf",
+          size: bytes.byteLength,
+        },
+      });
+    // Both answers are ready before either request is made, and the first is released only after
+    // the second has been handed back, so the second upload finishes first.
+    const [firstAnswer, secondAnswer] = await Promise.all([
+      answer(firstBytes),
+      answer(secondBytes),
+    ]);
+    const finished: string[] = [];
+    let releaseFirst: () => void = () => {};
+    const firstReleased = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
     });
     const { context, puts } = fakeRepo({
       records: { [attachmentUri]: baseAttachment },
       uploadBlob: async (request) => {
-        const bytes = request.body ?? new Uint8Array();
-        if (bytes.byteLength === firstBytes.byteLength) await waitForSecond;
-        else secondAnswered();
-        return json(200, {
-          blob: {
-            $type: "blob",
-            ref: { $link: (await cidForRawBytes(bytes)).toString() },
-            mimeType: "application/pdf",
-            size: bytes.byteLength,
-          },
-        });
+        if ((request.body ?? new Uint8Array()).byteLength === firstBytes.byteLength) {
+          await firstReleased;
+          finished.push("first");
+          return firstAnswer;
+        }
+        finished.push("second");
+        releaseFirst();
+        return secondAnswer;
       },
     });
 
@@ -217,11 +229,30 @@ describe("updateAttachment", () => {
       ],
     });
 
+    expect(finished).toEqual(["second", "first"]);
     const content = puts[0]?.value.content as LexMap[];
     expect(content).toHaveLength(3);
     expect(blobCidAt(content, 0)).toBe((await cidForRawBytes(firstBytes)).toString());
     expect(content[1]?.uri).toBe("https://example.org/between");
     expect(blobCidAt(content, 2)).toBe((await cidForRawBytes(secondBytes)).toString());
+  });
+
+  it("uploads nothing when a later file has a MIME type the upload would refuse", async () => {
+    const { context, requests, puts } = fakeRepo({ records: { [attachmentUri]: baseAttachment } });
+
+    await expect(
+      updateAttachment(context, {
+        attachment: { uri: attachmentUri },
+        content: [
+          new Blob([new Uint8Array([1])], { type: "image/png" }),
+          // A trailing space passes the lexicon's blob check but not the upload's MIME check.
+          new Blob([new Uint8Array([2])], { type: "image/png " }),
+        ],
+      }),
+    ).rejects.toThrow(/input\.content\[1\] has the MIME type "image\/png ".*Nothing was uploaded/);
+
+    expect(methods(requests).filter((method) => method.endsWith("uploadBlob"))).toEqual([]);
+    expect(puts).toHaveLength(0);
   });
 
   it("keeps the first stored entry when two blobs share a CID, matching { blobCid } past URL entries", async () => {
