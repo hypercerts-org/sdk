@@ -1,5 +1,6 @@
 import { l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
+import type { DeleteRecord } from "../internal/delete-record.js";
 import { property } from "../internal/describe.js";
 import { compact } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
@@ -13,7 +14,6 @@ import {
 } from "./build-collection.js";
 import {
   assertCollectionCapacity,
-  type CollectionTarget,
   collectionMutationSchema,
   nonEmptyItems,
   readOwnCollection,
@@ -31,7 +31,7 @@ export interface AddCollectionItemsInput {
    * The Collection to add items to: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }`
    * rather than the full result of {@link createCollection}.
    */
-  collection: CollectionTarget;
+  collection: DeleteRecord;
   /**
    * The items to append, in order (at least one). Each entry is a new Activity, Feature or child
    * Collection, or `{ uri }` of an existing record of any lexicon (for example an Activity,

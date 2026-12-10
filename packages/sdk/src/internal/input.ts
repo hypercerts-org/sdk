@@ -60,6 +60,9 @@ export function compact<T extends object>(value: T): Compacted<T> {
 /** A `Blob` or `File` to upload. */
 export const blob = l.custom<Blob>(isBlob, "must be a Blob or File");
 
+/** The lexicons' `maxLength` for `tags` on a Collection, a Project and an Attachment. */
+export const MAX_TAGS = 20;
+
 /** The lexicon's `maxLength` for a weight in an activity contributor, a collection item or a project/collection entry. */
 export const WEIGHT_MAX_LENGTH = 100;
 

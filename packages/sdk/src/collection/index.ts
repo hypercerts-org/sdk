@@ -41,7 +41,6 @@ export type {
   CreateCollectionItemResult,
   CreateCollectionResult,
 } from "./build-collection.js";
-export type { CollectionTarget } from "./collection-record.js";
 export { createCollection } from "./create-collection.js";
 export type { DeleteCollectionInput } from "./delete-collection.js";
 export { deleteCollection } from "./delete-collection.js";

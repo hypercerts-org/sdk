@@ -4,10 +4,12 @@ import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import type { SDKContext } from "../context.js";
 import { WriteRejectedError } from "../errors.js";
 import type { BuildContext } from "../internal/build-context.js";
+import type { DeleteRecord } from "../internal/delete-record.js";
 import {
   cidString,
   compact,
   isBlob,
+  MAX_TAGS,
   nullableRichTextFields,
   nullableText,
   nullableUnknown,
@@ -22,12 +24,7 @@ import {
 } from "../internal/long-description.js";
 import { assertWithinLimits, mediaValue } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
-import {
-  createRecordPatchSpec,
-  type RecordTarget,
-  resolveShortDescription,
-  runRecordPatch,
-} from "../internal/record-update.js";
+import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {
   type ExistingRecord,
@@ -79,7 +76,7 @@ export interface UpdateAttachmentInput {
    * The Attachment to update: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }`
    * rather than the full result of {@link createAttachment}.
    */
-  attachment: RecordTarget;
+  attachment: DeleteRecord;
   /** The new display title (at most 256 characters). Required on the record, so cannot be `null`. */
   title?: string | undefined;
   /**
@@ -287,7 +284,7 @@ export async function updateAttachment(
         skipSlots,
       ) => {
         const scalars = patch.applyNullableFields(current, parsed, SCALAR_FIELDS);
-        const { shortDescription, shortDescriptionFacets } = resolveShortDescription(
+        const { shortDescription, shortDescriptionFacets } = patch.resolveShortDescription(
           "updateAttachment",
           "Attachment",
           current,
@@ -442,7 +439,6 @@ function missingKeptBlob(
 
 const MAX_SUBJECTS = 100;
 const MAX_CONTENT = 100;
-const MAX_TAGS = 20;
 const SCALAR_FIELDS = ["contentType", "langs", "capturedAt"] as const;
 
 const keptBlobSchema = strictObject({ blobCid: cidString });

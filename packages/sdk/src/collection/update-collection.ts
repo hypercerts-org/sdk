@@ -1,6 +1,7 @@
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import type { BuildContext } from "../internal/build-context.js";
+import type { DeleteRecord } from "../internal/delete-record.js";
 import type { LeafletDocument } from "../internal/long-description.js";
 import type { MediaPatch } from "../internal/media.js";
 import { collectSlots } from "../internal/patch.js";
@@ -12,7 +13,6 @@ import type { VocabularyTagEntryResult, VocabularyTagInput } from "../tag/build-
 import type { WriteOptions } from "../write-options.js";
 import {
   buildPatchedCollectionMetadata,
-  type CollectionTarget,
   collectionMetadataSchemaFields,
   type ParsedCollectionMetadata,
   type PatchResolution,
@@ -40,7 +40,7 @@ export interface UpdateCollectionInput {
    * The Collection to update: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }`
    * rather than the full result of {@link createCollection}.
    */
-  collection: CollectionTarget;
+  collection: DeleteRecord;
   /** The new display name. At most 800 characters and 80 graphemes. Required on the record, so cannot be `null`. */
   title?: string | undefined;
   /**

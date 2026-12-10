@@ -17,6 +17,7 @@ import type { MediaEntry } from "./media.js";
 import {
   assertHasPatchField,
   assertValidPatchPreview,
+  type ParsedShortDescription,
   type PatchToResult,
   preparePatchWrites,
 } from "./patch.js";
@@ -24,33 +25,6 @@ import type { PreparedRecord } from "./prepare-record.js";
 import { readRecord, type StoredRecord } from "./resolve-record-ref.js";
 import type { ReferenceOf, Slot } from "./slots.js";
 import { type SubmitOptions, submitWrites } from "./submit-writes.js";
-
-/**
- * The record an update operation modifies: `{ uri, cid? }`.
- *
- * @remarks
- * Pass `{ uri: created.uri, cid: created.cid }` rather than a full create result object, which
- * carries extra fields the strict input check rejects. When `cid` is given, the SDK verifies the
- * stored record still has that CID before uploading blobs and again before writing, failing with
- * {@link WriteRejectedError} (`code: "InvalidSwap"`) if it changed. A change that lands during the
- * uploads is therefore found after the blobs are uploaded; uploaded blobs are not rolled back (see
- * {@link uploadBlob}). A stale `cid` fails the same way on every call: pass the record's current
- * CID, or leave `cid` out.
- */
-export interface RecordTarget {
-  /**
-   * The URI of the record to update (`at://<did>/<collection>/<rkey>`), in the repository written
-   * to (the signed-in account's own repository, or `{ repo }` for an organization).
-   */
-  uri: string;
-  /**
-   * The CID the record must still have for the change to apply. When given, a mismatch fails with
-   * {@link WriteRejectedError} (`code: "InvalidSwap"`) and nothing is written. Absent: the SDK
-   * reads the current version and guards the write against concurrent changes since that read.
-   * Calling again with a `cid` that is already stale fails again; use the current CID or none.
-   */
-  cid?: string | undefined;
-}
 
 /** Validated target after schema parsing: `cid`, when present, is a CID. */
 export interface ParsedRecordTarget {
@@ -181,61 +155,6 @@ export async function submitRecordUpdate<S extends l.RecordSchema>(
     ...submitOptions,
   });
   return updated;
-}
-
-interface StoredShortDescription<TFacets extends readonly unknown[]> {
-  readonly shortDescription?: string | undefined;
-  readonly shortDescriptionFacets?: TFacets | undefined;
-}
-
-interface ParsedShortDescription {
-  readonly shortDescription?: string | null | undefined;
-  readonly shortDescriptionFacets?: readonly unknown[] | null | undefined;
-}
-
-/**
- * Resolves `shortDescription` and `shortDescriptionFacets` for a partial record patch:
- * - Drops stale facets automatically when `shortDescription` changes or is cleared (`null`) and
- *   no replacement facets are given.
- * - Preserves existing facets when `shortDescription` is omitted or unchanged.
- * - Throws `TypeError` when non-empty facets are given but the record would have no `shortDescription`.
- */
-export function resolveShortDescription<TFacets extends readonly unknown[]>(
-  operation: string,
-  noun: string,
-  current: StoredShortDescription<TFacets>,
-  parsed: ParsedShortDescription,
-): {
-  readonly shortDescription: string | undefined;
-  readonly shortDescriptionFacets: TFacets | undefined;
-} {
-  const shortDescription =
-    parsed.shortDescription === undefined
-      ? current.shortDescription
-      : (parsed.shortDescription ?? undefined);
-  const shortDescriptionFacets = patchedFacets(current, parsed, shortDescription);
-  if (shortDescriptionFacets?.length && shortDescription === undefined) {
-    throw new TypeError(
-      `${operation}: input.shortDescriptionFacets is given, but the ${noun} would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.`,
-    );
-  }
-  return { shortDescription, shortDescriptionFacets };
-}
-
-// Facets index into `shortDescription`, so they survive only when neither changed: given facets
-// are taken as they are, and any change to or removal of the summary drops the stored ones.
-function patchedFacets<TFacets extends readonly unknown[]>(
-  current: StoredShortDescription<TFacets>,
-  parsed: ParsedShortDescription,
-  shortDescription: string | undefined,
-): TFacets | undefined {
-  if (parsed.shortDescriptionFacets !== undefined) {
-    return (parsed.shortDescriptionFacets ?? undefined) as TFacets | undefined;
-  }
-  if (parsed.shortDescription === null || shortDescription !== current.shortDescription) {
-    return undefined;
-  }
-  return current.shortDescriptionFacets;
 }
 
 /**

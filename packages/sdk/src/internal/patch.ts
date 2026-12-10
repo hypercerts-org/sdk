@@ -62,6 +62,61 @@ export function applyNullableFields<T extends Record<string, unknown>>(
   return out;
 }
 
+interface StoredShortDescription<TFacets extends readonly unknown[]> {
+  readonly shortDescription?: string | undefined;
+  readonly shortDescriptionFacets?: TFacets | undefined;
+}
+
+export interface ParsedShortDescription {
+  readonly shortDescription?: string | null | undefined;
+  readonly shortDescriptionFacets?: readonly unknown[] | null | undefined;
+}
+
+/**
+ * Resolves `shortDescription` and `shortDescriptionFacets` for a partial record patch:
+ * - Drops stale facets automatically when `shortDescription` changes or is cleared (`null`) and
+ *   no replacement facets are given.
+ * - Preserves existing facets when `shortDescription` is omitted or unchanged.
+ * - Throws `TypeError` when non-empty facets are given but the record would have no `shortDescription`.
+ */
+export function resolveShortDescription<TFacets extends readonly unknown[]>(
+  operation: string,
+  noun: string,
+  current: StoredShortDescription<TFacets>,
+  parsed: ParsedShortDescription,
+): {
+  readonly shortDescription: string | undefined;
+  readonly shortDescriptionFacets: TFacets | undefined;
+} {
+  const shortDescription =
+    parsed.shortDescription === undefined
+      ? current.shortDescription
+      : (parsed.shortDescription ?? undefined);
+  const shortDescriptionFacets = patchedFacets(current, parsed, shortDescription);
+  if (shortDescriptionFacets?.length && shortDescription === undefined) {
+    throw new TypeError(
+      `${operation}: input.shortDescriptionFacets is given, but the ${noun} would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.`,
+    );
+  }
+  return { shortDescription, shortDescriptionFacets };
+}
+
+// Facets index into `shortDescription`, so they survive only when neither changed: given facets
+// are taken as they are, and any change to or removal of the summary drops the stored ones.
+function patchedFacets<TFacets extends readonly unknown[]>(
+  current: StoredShortDescription<TFacets>,
+  parsed: ParsedShortDescription,
+  shortDescription: string | undefined,
+): TFacets | undefined {
+  if (parsed.shortDescriptionFacets !== undefined) {
+    return (parsed.shortDescriptionFacets ?? undefined) as TFacets | undefined;
+  }
+  if (parsed.shortDescription === null || shortDescription !== current.shortDescription) {
+    return undefined;
+  }
+  return current.shortDescriptionFacets;
+}
+
 /**
  * Plans a field only when the update sets it: an omitted (`undefined`) field keeps the stored value
  * and `null` removes it, so neither needs a plan.

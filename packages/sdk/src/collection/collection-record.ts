@@ -5,6 +5,7 @@ import { type BuildContext, startCall } from "../internal/build-context.js";
 import { recordTarget } from "../internal/delete-record.js";
 import {
   compact,
+  MAX_TAGS,
   nullableMedia,
   nullableRichTextFields,
   nullableText,
@@ -23,10 +24,8 @@ import type { PreparedRecord } from "../internal/prepare-record.js";
 import {
   type ParsedRecordTarget,
   parseOwnTargetUri,
-  type RecordTarget,
   type RecordUpdateOptions,
   readOwnRecord,
-  resolveShortDescription,
   submitRecordUpdate,
   validateStoredRecord,
 } from "../internal/record-update.js";
@@ -41,20 +40,6 @@ import type { WriteOptions } from "../write-options.js";
  * or resolving references; validating the updated record against the lexicon still decides validity.
  */
 export const MAX_COLLECTION_ITEMS = 1000;
-
-/**
- * The Collection an update or item operation modifies: `{ uri, cid? }`.
- *
- * @remarks
- * Pass `{ uri: created.uri, cid: created.cid }` rather than the whole result of
- * {@link createCollection}, which carries extra fields the strict input check rejects. When `cid`
- * is given, the SDK verifies the stored Collection still has that CID before uploading blobs and
- * again before writing, failing with {@link WriteRejectedError} (`code: "InvalidSwap"`) if it
- * changed. A change that lands during the uploads is therefore found after the blobs are uploaded;
- * uploaded blobs are not rolled back (see {@link uploadBlob}). A stale `cid` fails the same way on
- * every call: pass the Collection's current CID, or leave `cid` out.
- */
-export type CollectionTarget = RecordTarget;
 
 /** Validates a stored `org.hypercerts.collection` record against its lexicon + optional check. */
 export const validateStoredCollection = (
@@ -185,8 +170,6 @@ export const submitCollectionUpdate = (
 ): Promise<PreparedRecord> =>
   submitRecordUpdate(build, collection.main, "Collection", nextRecord, rkey, swapRecord, options);
 
-const MAX_COLLECTION_TAGS = 20;
-
 /** Shared metadata input schema fields for `updateCollection` and `updateProject`. */
 export const collectionMetadataSchemaFields = {
   title: optionalText,
@@ -195,7 +178,7 @@ export const collectionMetadataSchemaFields = {
   avatar: nullableMedia,
   banner: nullableMedia,
   location: nullableUnknown,
-  tags: nullableUnknownArray(MAX_COLLECTION_TAGS),
+  tags: nullableUnknownArray(MAX_TAGS),
 };
 
 export type ParsedCollectionMetadata = l.InferOutput<
@@ -235,7 +218,7 @@ export function buildPatchedCollectionMetadata(
   { media, refOf, skipSlots }: PatchResolution,
 ): Omit<collection.Main, "$type"> {
   const { $type: _type, ...existing } = current;
-  const { shortDescription, shortDescriptionFacets } = resolveShortDescription(
+  const { shortDescription, shortDescriptionFacets } = patch.resolveShortDescription(
     operation,
     noun,
     current,

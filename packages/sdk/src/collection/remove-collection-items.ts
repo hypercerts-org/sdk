@@ -1,11 +1,11 @@
 import { l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
+import type { DeleteRecord } from "../internal/delete-record.js";
 import { strictObject } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord } from "../internal/slots.js";
 import type { WriteOptions } from "../write-options.js";
 import {
-  type CollectionTarget,
   collectionMutationSchema,
   nonEmptyItems,
   readOwnCollection,
@@ -26,7 +26,7 @@ export interface RemoveCollectionItemsInput {
    * `{ uri: created.uri, cid: created.cid }` rather than the full result of
    * {@link createCollection}.
    */
-  collection: CollectionTarget;
+  collection: DeleteRecord;
   /**
    * The items to remove, each strictly as `{ uri }`, any AT-URI (a handle authority is accepted, so
    * an item another app stored that way can be removed). At least one item is required.

@@ -2,6 +2,7 @@ import { l } from "@atproto/lex";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import * as cel from "@hypercerts-org/lexicon/org/hypercerts/workscope/cel";
 import type { SDKContext } from "../context.js";
+import type { DeleteRecord } from "../internal/delete-record.js";
 import {
   compact,
   endsBeforeStart,
@@ -19,12 +20,7 @@ import {
 } from "../internal/long-description.js";
 import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
-import {
-  createRecordPatchSpec,
-  type RecordTarget,
-  resolveShortDescription,
-  runRecordPatch,
-} from "../internal/record-update.js";
+import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {
   type ExistingRecord,
@@ -69,7 +65,7 @@ export interface UpdateActivityInput {
    * The Activity to update: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }` rather
    * than the full result of {@link createActivity}.
    */
-  activity: RecordTarget;
+  activity: DeleteRecord;
   /** The new display title (at most 256 characters). Required on the record, so cannot be `null`. */
   title?: string | undefined;
   /**
@@ -269,7 +265,7 @@ export async function updateActivity(
           );
         }
 
-        const { shortDescription, shortDescriptionFacets } = resolveShortDescription(
+        const { shortDescription, shortDescriptionFacets } = patch.resolveShortDescription(
           "updateActivity",
           "Activity",
           current,
