@@ -18,7 +18,9 @@ export type {
   CreateVocabularyTagResult,
   CreateWorkScopeTagResult,
   TagFields,
+  VocabularyTagEntryResult,
   VocabularyTagInput,
+  WorkScopeTagEntryResult,
   WorkScopeTagInput,
 } from "./build-tag.js";
 export { createVocabularyTag } from "./create-vocabulary-tag.js";

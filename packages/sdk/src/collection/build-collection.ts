@@ -43,7 +43,7 @@ import {
 } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import {
-  type CreateVocabularyTagResult,
+  type VocabularyTagEntryResult,
   type VocabularyTagInput,
   vocabularyTagKind,
 } from "../tag/build-tag.js";
@@ -177,7 +177,7 @@ export interface CreateCollectionResult extends StrongRef {
   /** The location, when the input had `location`. */
   location?: SupportingRecordRef;
   /** The vocabulary tags, in input order. */
-  tags: readonly CreateVocabularyTagResult[];
+  tags: readonly VocabularyTagEntryResult[];
   /** The items, in input order. */
   items: readonly CreateCollectionItemResult[];
 }
@@ -278,9 +278,7 @@ export function planCollection(
     result: (created, refOf) => ({
       ...refOf(slot),
       ...compact({ location: plan.location && recordRef(plan.location, created, refOf) }),
-      tags: (plan.tags ?? []).map((tag) =>
-        resultOf<CreateVocabularyTagResult>(tag, created, refOf),
-      ),
+      tags: (plan.tags ?? []).map((tag) => resultOf<VocabularyTagEntryResult>(tag, created, refOf)),
       items: (plan.items ?? []).map((item) => item.result(created, refOf)),
     }),
   };

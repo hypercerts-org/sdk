@@ -1,4 +1,4 @@
-import { creatorOf, type StandaloneCreator } from "../internal/create-record.js";
+import { creatorWithoutCreatedOf, type StandaloneCreator } from "../internal/create-record.js";
 import {
   type CreateVocabularyTagResult,
   type VocabularyTagInput,
@@ -30,7 +30,7 @@ import {
  * authenticated.
  * @param input - The tag's data. See {@link VocabularyTagInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
- * @returns The new tag's URI and CID with `created: true`, and the results for the tags it points
+ * @returns The new tag's URI and CID, and the results for the tags it points
  * at. See {@link CreateVocabularyTagResult}.
  * @throws {@link TypeError} If `input` has an unknown field, a `category` or `key` that is not a
  * valid record key or contains a dot, a `broader` or `supersededBy` entry that is not a tag's data
@@ -100,4 +100,4 @@ import {
  * ```
  */
 export const createVocabularyTag: StandaloneCreator<VocabularyTagInput, CreateVocabularyTagResult> =
-  creatorOf("createVocabularyTag", vocabularyTagKind);
+  creatorWithoutCreatedOf("createVocabularyTag", vocabularyTagKind);

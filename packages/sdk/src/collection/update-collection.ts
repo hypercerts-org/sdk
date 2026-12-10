@@ -8,7 +8,7 @@ import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 import type { LocationInput } from "../location/create-location.js";
-import type { CreateVocabularyTagResult, VocabularyTagInput } from "../tag/build-tag.js";
+import type { VocabularyTagEntryResult, VocabularyTagInput } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   buildPatchedCollectionMetadata,
@@ -86,7 +86,7 @@ export interface UpdateCollectionResult extends StrongRef {
   /** Present when the call set `location` to a new or existing location (absent when omitted or cleared). */
   location?: SupportingRecordRef;
   /** Present when the call set `tags` to an array (absent when omitted or cleared). */
-  tags?: readonly CreateVocabularyTagResult[];
+  tags?: readonly VocabularyTagEntryResult[];
 }
 
 const COLLECTION_PATCH_SPEC = createRecordPatchSpec({

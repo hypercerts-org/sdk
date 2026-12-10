@@ -8,11 +8,10 @@ import {
   longDescriptionTransform,
 } from "../internal/long-description.js";
 import { type RecordKind, recordKind, references } from "../internal/record-kind.js";
-import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 import type { LocationInput } from "../location/create-location.js";
 import {
-  type CreateVocabularyTagResult,
+  type VocabularyTagEntryResult,
   type VocabularyTagInput,
   vocabularyTagKind,
 } from "../tag/build-tag.js";
@@ -22,6 +21,7 @@ import {
   creatorWithoutCreatedOf,
   existingRecordsReference,
   locationReference,
+  type StrongRef,
 } from "./shared.js";
 
 /** The data of a new `org.hypercerts.context.attachment` record. */
@@ -92,7 +92,7 @@ export interface CreateAttachmentResult extends StrongRef {
   /** The record a `{ uri }` description points at, with the CID it was pinned at. */
   description?: SupportingRecordRef;
   /** The vocabulary tags, in input order. */
-  tags?: readonly CreateVocabularyTagResult[];
+  tags?: readonly VocabularyTagEntryResult[];
 }
 
 const attachmentKind: RecordKind<AttachmentInput> = recordKind(
