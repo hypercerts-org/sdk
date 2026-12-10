@@ -255,6 +255,25 @@ const updated = await updateActivity(context, {
 - The Activity is read before the first upload and again before the write. With `activity.cid`, both reads must still have that CID, so a change that lands during an upload fails with `InvalidSwap` after the blobs are uploaded, and uploaded blobs are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). Without `cid`, the fields you did not pass are taken from the second read, and the write fails only if the Activity changes after that read. A stale `cid` fails every time: pass the current CID, or none.
 - An Activity or `{ uri }` that cannot be read, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), nothing written.
 
+### `UpdateActivityInput`
+
+| Field                    | Type                                   | Notes                                                                                                         |
+| ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `activity`               | `{ uri, cid? }`                        | Required. `at://<did>/org.hypercerts.claim.activity/<rkey>` in the written repo. `cid`: fail unless the record still has it. |
+| `title`                  | `string`                               | Optional. Max 256 chars; cannot be `null`.                                                                    |
+| `shortDescription`       | `string`                               | Optional. Max 3000 chars and 300 graphemes; cannot be `null`.                                                 |
+| `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`    | Optional. Cleared automatically if `shortDescription` changes and you pass none.                              |
+| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
+| `langs`                  | `string[] \| null`                     | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                            |
+| `image`                  | `Blob \| string \| null`               | Optional. Uploaded JPEG/PNG/WebP up to 5 MB, a URL stored as is, or `null` to clear.                          |
+| `workScope`              | `string \| CelWorkScopeInput \| null`  | Optional. Free-form string or a CEL scope, or `null` to clear.                                                |
+| `startDate`, `endDate`   | `string \| null`                       | Optional. ISO 8601 date-times; the resulting `endDate` must not be before the resulting `startDate`, stored dates included. `null` clears. |
+| `rights`                 | `RightsInput \| { uri } \| null`       | Optional. New or existing rights record, or `null` to clear.                                                  |
+| `locations`              | `(LocationInput \| { uri })[] \| null` | Optional. At most 1000; replaces the list. `[]` stores an empty list; only `null` removes the field.         |
+| `contributors`           | `ContributorInput[] \| null`           | Optional. Replaces the list. `[]` stores an empty list; only `null` removes the field.                        |
+
+Omitted fields keep their stored values. `createdAt` and unknown stored fields cannot be changed.
+
 ## `deleteActivity`
 
 Deletes an Activity record (`org.hypercerts.claim.activity`) from the repository written to (your own, or `{ repo }` through CGS):

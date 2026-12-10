@@ -170,6 +170,25 @@ const updated = await updateAttachment(context, {
 - The Attachment is read before the first upload and again before the write. With `attachment.cid`, both reads must still have that CID: a change that lands during an upload fails with `InvalidSwap` after the blobs are uploaded. Without `cid`, the fields you did not pass are taken from the second read, and the write fails only if the Attachment changes after that read. A `{ blobCid }` that the first read found but the second read no longer finds in the stored `content` throws `WriteRejectedError` with `code: "InvalidSwap"` (read the Attachment afresh and call again), also after the uploads, with or without `cid`. Uploaded blobs are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A stale `cid` fails every time: pass the current CID, or none.
 - An Attachment or `{ uri }` that cannot be read, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), nothing written.
 
+### `UpdateAttachmentInput`
+
+| Field                    | Type                                      | Notes                                                                                                   |
+| ------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `attachment`             | `{ uri, cid? }`                           | Required. `at://<did>/org.hypercerts.context.attachment/<rkey>` in the written repo. `cid`: fail unless the record still has it. |
+| `title`                  | `string`                                  | Optional. At most 256 chars; cannot be `null`.                                                          |
+| `subjects`               | `{ uri }[] \| null`                       | Optional. At most 100, any record type. `[]` stores an empty list; only `null` removes the field.      |
+| `contentType`            | `string \| null`                          | Optional. At most 64 chars, or `null` to clear.                                                         |
+| `content`                | `(Blob \| string \| { blobCid })[] \| null` | Optional. At most 100, in order. `Blob`/`File` is uploaded (up to 10 MB), a string is a URL, `{ blobCid }` keeps a blob already stored in the Attachment. `[]` stores an empty list; only `null` removes the field. |
+| `capturedAt`             | `string \| null`                          | Optional. ISO 8601 with timezone, or `null` to clear.                                                   |
+| `location`               | `LocationInput \| { uri } \| null`        | Optional. New or existing location, or `null` to clear.                                                 |
+| `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20. `[]` stores an empty list; only `null` removes the field.                       |
+| `langs`                  | `string[] \| null`                        | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                      |
+| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.               |
+| `shortDescription`       | `string \| null`                          | Optional. At most 3000 chars and 300 graphemes, or `null` to clear.                                     |
+| `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`       | Optional. Cleared automatically if `shortDescription` changes or is cleared and you pass none. `updateAttachment` accepts it though `createAttachment` does not. |
+
+Omitted fields keep their stored values.
+
 ## `deleteAttachment`
 
 Deletes an `org.hypercerts.context.attachment` record (update, comment, or supporting document) from the repository written to (your own, or `{ repo }` through CGS):

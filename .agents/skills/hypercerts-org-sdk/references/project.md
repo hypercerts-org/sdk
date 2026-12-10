@@ -117,6 +117,23 @@ const updated = await updateProject(context, {
 - The Project is read before the first upload and again before the write. With `project.cid`, both reads must still have that CID, so a change that lands during an upload fails with `InvalidSwap` after the blobs are uploaded, and uploaded blobs are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). Without `cid`, the fields you did not pass are taken from the second read, and the write fails only if the Project changes after that read. A stale `cid` fails every time: pass the current CID, or none.
 - A Project or `{ uri }` that cannot be read, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), nothing written.
 
+### `UpdateProjectInput`
+
+| Field                    | Type                                   | Notes                                                                                                         |
+| ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `project`                | `{ uri, cid? }`                        | Required. `at://<did>/org.hypercerts.collection/<rkey>` of a Collection with `type: "project"` in the written repo. |
+| `title`                  | `string`                               | Optional. At most 800 bytes and 80 graphemes; cannot be `null`.                                               |
+| `shortDescription`       | `string \| null`                       | Optional. At most 3000 bytes and 300 graphemes, or `null` to clear.                                           |
+| `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`    | Optional. Cleared automatically if `shortDescription` changes or is cleared and you pass none.                |
+| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
+| `langs`                  | `string[] \| null`                     | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                            |
+| `avatar` / `banner`      | `string \| Blob \| null`               | Optional. URL stored as is, uploaded image (5 MB / 10 MB), or `null` to clear.                                |
+| `location`               | `LocationInput \| { uri } \| null`     | Optional. New or existing `app.certified.location`, or `null` to clear.                                       |
+| `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20; `[]` stores an empty list; only `null` removes the field.                         |
+| `activities`             | `{ activity, weight? }[]`              | Optional. Replaces the Project's Activity items; non-Activity items stay. At most 1000 in all. Stored as given: an entry without `weight` has none afterwards. `[]` removes the Activities and stores `items: []` if no other items remain. Not `null`. |
+
+Not accepted: `type` and `items` (`TypeError`). Omitted fields keep their stored values.
+
 ## addActivityToProject
 
 `addActivityToProject(context, { project: { uri }, activity, weight?, deduplicate? })` appends an Activity to an **existing** Project in your repo (one `applyWrites` commit for a new Activity, one `putRecord` for `{ uri }`). It is [`addActivityToCollection`](collection.md#addactivitytocollection) for a Collection of type `project`: the input names it `project`, and the result has the same shape.

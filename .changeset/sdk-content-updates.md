@@ -2,14 +2,14 @@
 "@hypercerts-org/sdk": minor
 ---
 
-Add partial update operations for content records across personal PDS repositories and organization repositories via CGS (`{ repo }`):
-
-- `updateActivity` from `@hypercerts-org/sdk/activity` (`RecordTarget`, `UpdateActivityInput`, `UpdateActivityResult`): patches scalar, rich-text, media, work-scope and supporting-record fields on `org.hypercerts.claim.activity`, enforces `endDate >= startDate` against the stored record before uploading `image`, drops stale `shortDescriptionFacets`, and preserves `createdAt`, Leaflet `description`, CEL `workScope` and untouched fields. Fails if the record changed since it was read.
-- `updateProject` from `@hypercerts-org/sdk/project` (`RecordTarget`, `UpdateProjectActivityInput`, `UpdateProjectInput`, `UpdateProjectResult`): verifies `type === "project"`, patches Project metadata, replaces Activity items via `activities` where the first Activity was (non-Activity items keep their order; those before the first Activity stay before the new ones, the rest, also those between Activities, follow them), keeps an existing `itemWeight` when `weight` is omitted and removes it with `weight: null`, and refuses `type`/`items` or non-project Collections with `TypeError`. Fails if the record changed since it was read.
-- `updateAttachment` from `@hypercerts-org/sdk/context` (`RecordTarget`, `KeptAttachmentBlob`, `UpdateAttachmentContentItem`, `UpdateAttachmentInput`, `UpdateAttachmentResult`): patches Attachment fields and supports preserving already-uploaded `smallBlob` entries via `{ blobCid }` alongside new `Blob`/`File` uploads and URL strings in `content`. Fails if the record changed since it was read.
-- `updateCollection` now also reports `description` in its result when it is set to `{ uri }`.
-- `updateActivity`, `updateProject` and `updateAttachment` write against the version they read last, so pass the target's `cid` (`activity.cid`, `project.cid`, `attachment.cid`) to also fail if the record changed since you read it. `shortDescriptionFacets` given without `shortDescription` fail with `InvalidSwap` if the summary changed during the uploads.
-- Writes to an organization through CGS no longer read the repository's latest commit for an update that also creates records (CGS never receives it), so an unreadable commit no longer blocks them. `createOrganization` still reads it.
-- A `Blob` or `File` with an empty `type` now throws `TypeError` ("has no MIME type") in every create and update function that takes a file (`image`, `avatar`, `banner`, `logo`, `icon`, `content`, a location's `{ blob }`). Before, the upload failed later with a generic `Error`.
-
-Every operation that changes an existing record (the `update*` functions, `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection`, `addActivityToProject`) now removes the record's `signatures` instead of copying them forward: each signature covers the exact content it signed, so none is valid for the new version, and the SDK does not sign records yet.
+- Add `updateActivity` (`@hypercerts-org/sdk/activity`), `updateProject` (`@hypercerts-org/sdk/project`) and `updateAttachment` (`@hypercerts-org/sdk/context`). Omitted fields keep their value; `null` clears an optional field.
+- Each takes the record as `{ activity | project | attachment: { uri, cid? } }`. With `cid`, the call fails unless the record still has it (`InvalidSwap`). Without it, the call fails if the record changed since it was read.
+- `updateProject` replaces its Activity items with `activities` and keeps all other items. The entries are stored as given: an entry without `weight` has none afterwards. `activities: []` stores `items: []`.
+- `updateProject` throws `TypeError` for `type`, for `items` and for a Collection whose `type` is not `"project"`.
+- `updateAttachment` keeps stored files with `{ blobCid }` in `content`. A `{ blobCid }` that is gone when the call re-reads the record after the uploads fails with `InvalidSwap`.
+- `updateCollection` returns `description` when it is set to `{ uri }`.
+- Update, add and remove operations take their record as `DeleteRecord` (`{ uri, cid? }`), the type the delete operations already use. `CollectionTarget` is removed from `@hypercerts-org/sdk/collection`; use `DeleteRecord`.
+- Every `update*` function, `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection` and `addActivityToProject` removes the record's `signatures`, as they no longer match the new content.
+- A `Blob` or `File` with an empty `type` throws `TypeError` in every `create*` and `update*` function that takes a file. Before, the upload failed later.
+- The `usedTags` of a CEL `workScope` allows at most 100 entries; more throws `TypeError` before any request.
+- Updates to an organization through CGS that also create records no longer read the repository's latest commit, so an unreadable commit no longer blocks them.
