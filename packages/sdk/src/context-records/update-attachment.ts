@@ -4,7 +4,7 @@ import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import type { SDKContext } from "../context.js";
 import { WriteRejectedError } from "../errors.js";
 import type { BuildContext } from "../internal/build-context.js";
-import type { DeleteRecord } from "../internal/delete-record.js";
+import type { RecordTarget } from "../internal/delete-record.js";
 import {
   cidString,
   compact,
@@ -76,7 +76,7 @@ export interface UpdateAttachmentInput {
    * The Attachment to update: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }`
    * rather than the full result of {@link createAttachment}.
    */
-  attachment: DeleteRecord;
+  attachment: RecordTarget;
   /** The new display title (at most 256 characters). Required on the record, so cannot be `null`. */
   title?: string | undefined;
   /**

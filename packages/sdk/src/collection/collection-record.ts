@@ -41,8 +41,7 @@ import type { WriteOptions } from "../write-options.js";
  */
 export const MAX_COLLECTION_ITEMS = 1000;
 
-/** The `collection: { uri, cid? }` target of the Collection operations; see {@link DeleteRecord}. */
-export type { DeleteRecord } from "../internal/delete-record.js";
+export type { RecordTarget } from "../internal/delete-record.js";
 
 /** Validates a stored `org.hypercerts.collection` record against its lexicon + optional check. */
 export const validateStoredCollection = (

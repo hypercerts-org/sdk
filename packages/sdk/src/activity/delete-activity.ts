@@ -1,5 +1,5 @@
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
-import { type DeleteRecord, deleterOf } from "../internal/delete-record.js";
+import { deleterOf, type RecordTarget } from "../internal/delete-record.js";
 
 /** The input of {@link deleteActivity}: the `org.hypercerts.claim.activity` record to delete. */
 export interface DeleteActivityInput {
@@ -8,7 +8,7 @@ export interface DeleteActivityInput {
    * {@link CreateActivityResult} object from {@link createActivity}, which carries extra fields
    * and is rejected with `TypeError`).
    */
-  activity: DeleteRecord;
+  activity: RecordTarget;
 }
 
 /**

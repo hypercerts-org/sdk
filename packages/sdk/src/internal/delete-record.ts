@@ -12,24 +12,26 @@ import { tryParseRecordUri } from "./resolve-record-ref.js";
 import { submitDelete } from "./submit-writes.js";
 
 /**
- * A record an operation targets, as `{ uri, cid? }`: what a delete operation removes, and what an
- * update, add or remove operation changes (the `activity`, `project`, `attachment` or `collection`
- * field of its input).
+ * The record an operation targets, as `{ uri, cid? }`: the `activity`, `project`, `attachment`,
+ * `collection` or `award` field of the input of every update, add, remove and delete operation.
  *
  * @remarks
  * Take `uri` and `cid` from the result of the create function; do not pass the whole result, which
  * is rejected with `TypeError` when it has fields besides `uri` and `cid`, as most create results
  * do.
  *
- * `cid` is a guard, and its absence means something different for each kind of operation. Delete
- * operations delete whatever version the record has when `cid` is absent. Operations that change
- * the record read the current version and fail if it changed since that read; with a `cid`, they
- * fail unless the stored record still has it, before uploading blobs and again before writing, so a
- * change that lands during the uploads is found after the blobs are uploaded and they are not
- * rolled back (see {@link uploadBlob}). A stale `cid` fails the same way on every call: pass the
- * record's current CID, or leave `cid` out.
+ * `cid` is a guard, and its absence means something different for each kind of operation:
+ *
+ * - Delete operations delete whatever version the record has.
+ * - Update, add and remove operations build the new record from the latest read of the stored
+ *   record, and fail if it changed since that read.
+ *
+ * With a `cid`, an operation that changes the record fails unless the stored record still has it,
+ * before uploading blobs and again before writing, so a change that lands during the uploads is
+ * found after the blobs are uploaded and they are not rolled back (see {@link uploadBlob}). A stale
+ * `cid` fails the same way on every call: pass the record's current CID, or leave `cid` out.
  */
-export interface DeleteRecord {
+export interface RecordTarget {
   /**
    * The URI of the record (`at://<did>/<collection>/<rkey>`), in the repository written to (the
    * signed-in account's own repository, or `{ repo }` for an organization).
@@ -73,7 +75,7 @@ export interface DeleteSpec<TField extends string> {
   readonly operation: string;
   /** Lexicon NSID of the only collection this operation may delete from. */
   readonly collection: string;
-  /** Input property holding the {@link DeleteRecord}. */
+  /** Input property holding the {@link RecordTarget}. */
   readonly field: TField;
   /** Cached schema from {@link deleteInputSchema}. */
   readonly schema: l.Schema<ValidatedDeleteInput<TField>>;
@@ -104,7 +106,7 @@ export type RecordDeleter<TInput> = (
  * running any `beforeDelete` check, and calling `submitDelete`.
  */
 export function deleterOf<
-  TInput extends { [K in TField]: DeleteRecord },
+  TInput extends { [K in TField]: RecordTarget },
   TField extends keyof TInput & string = keyof TInput & string,
 >(
   operation: string,

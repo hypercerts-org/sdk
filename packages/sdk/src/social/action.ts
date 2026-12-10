@@ -1,6 +1,6 @@
 import { isDidString, l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import { type DeleteRecord, recordUri } from "../internal/delete-record.js";
+import { type RecordTarget, recordUri } from "../internal/delete-record.js";
 import { strictObject } from "../internal/input.js";
 import { resolveRecordRef } from "../internal/resolve-record-ref.js";
 
@@ -54,7 +54,7 @@ export interface RecordActionInput extends ActionOptions {
  * The record an undo operation deletes: the `{ uri, cid }` the create function returned, which can
  * be passed as it is.
  */
-export interface UndoRecord extends DeleteRecord {
+export interface UndoRecord extends RecordTarget {
   /**
    * The URI of the record to delete, in the signed-in account's repository (or `{ repo }` for an
    * organization). It is the URI of the like, repost or follow record, not the URI of the record or

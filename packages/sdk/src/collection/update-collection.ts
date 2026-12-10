@@ -13,10 +13,10 @@ import type { WriteOptions } from "../write-options.js";
 import {
   buildPatchedCollectionMetadata,
   collectionMetadataSchemaFields,
-  type DeleteRecord,
   type ParsedCollectionMetadata,
   type PatchResolution,
   planCollectionMetadataSlots,
+  type RecordTarget,
   summariseCollectionMetadata,
 } from "./collection-record.js";
 
@@ -40,7 +40,7 @@ export interface UpdateCollectionInput {
    * The Collection to update: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }`
    * rather than the full result of {@link createCollection}.
    */
-  collection: DeleteRecord;
+  collection: RecordTarget;
   /** The new display name. At most 800 characters and 80 graphemes. Required on the record, so cannot be `null`. */
   title?: string | undefined;
   /**

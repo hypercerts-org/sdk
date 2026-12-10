@@ -16,7 +16,7 @@ import type {
 } from "../collection/update-collection.js";
 import type { SDKContext } from "../context.js";
 import { parseInput } from "../internal/build-context.js";
-import type { DeleteRecord } from "../internal/delete-record.js";
+import type { RecordTarget } from "../internal/delete-record.js";
 import { compact } from "../internal/input.js";
 import { collectSlots } from "../internal/patch.js";
 import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
@@ -57,7 +57,7 @@ export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collect
    * The Project to update: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }` rather
    * than the full result of {@link createProject}.
    */
-  project: DeleteRecord;
+  project: RecordTarget;
   /**
    * Replacement Activities, in order (at most 1000 combined with the non-Activity items the Project
    * keeps). Each entry is `{ activity, weight? }` where `activity` is a new Activity or `{ uri }` of

@@ -1,5 +1,5 @@
 import * as award from "@hypercerts-org/lexicon/app/certified/badge/award";
-import { type DeleteRecord, deleterOf } from "../internal/delete-record.js";
+import { deleterOf, type RecordTarget } from "../internal/delete-record.js";
 
 /** The input of {@link deleteBadgeAward}: the `app.certified.badge.award` record to delete. */
 export interface DeleteBadgeAwardInput {
@@ -8,7 +8,7 @@ export interface DeleteBadgeAwardInput {
    * {@link AwardBadgeResult} object from {@link awardBadge}, which carries `definition` and is
    * rejected with `TypeError`).
    */
-  award: DeleteRecord;
+  award: RecordTarget;
 }
 
 /**

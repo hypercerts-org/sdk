@@ -2,7 +2,7 @@ import { l } from "@atproto/lex";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import * as cel from "@hypercerts-org/lexicon/org/hypercerts/workscope/cel";
 import type { SDKContext } from "../context.js";
-import type { DeleteRecord } from "../internal/delete-record.js";
+import type { RecordTarget } from "../internal/delete-record.js";
 import {
   compact,
   endsBeforeStart,
@@ -65,7 +65,7 @@ export interface UpdateActivityInput {
    * The Activity to update: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }` rather
    * than the full result of {@link createActivity}.
    */
-  activity: DeleteRecord;
+  activity: RecordTarget;
   /** The new display title (at most 256 characters). Required on the record, so cannot be `null`. */
   title?: string | undefined;
   /**

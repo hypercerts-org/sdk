@@ -14,8 +14,8 @@ import {
 import {
   assertCollectionCapacity,
   collectionMutationSchema,
-  type DeleteRecord,
   nonEmptyItems,
+  type RecordTarget,
   readOwnCollection,
   selectItemsToAdd,
   startCollection,
@@ -31,7 +31,7 @@ export interface AddCollectionItemsInput {
    * The Collection to add items to: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }`
    * rather than the full result of {@link createCollection}.
    */
-  collection: DeleteRecord;
+  collection: RecordTarget;
   /**
    * The items to append, in order (at least one). Each entry is a new Activity, Feature or child
    * Collection, or `{ uri }` of an existing record of any lexicon (for example an Activity,

@@ -6,8 +6,8 @@ import type { ExistingRecord } from "../internal/slots.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   collectionMutationSchema,
-  type DeleteRecord,
   nonEmptyItems,
+  type RecordTarget,
   readOwnCollection,
   startCollection,
   submitCollectionUpdate,
@@ -26,7 +26,7 @@ export interface RemoveCollectionItemsInput {
    * `{ uri: created.uri, cid: created.cid }` rather than the full result of
    * {@link createCollection}.
    */
-  collection: DeleteRecord;
+  collection: RecordTarget;
   /**
    * The items to remove, each strictly as `{ uri }`, any AT-URI (a handle authority is accepted, so
    * an item another app stored that way can be removed). At least one item is required.

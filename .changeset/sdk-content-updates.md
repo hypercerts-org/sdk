@@ -8,7 +8,8 @@
 - `updateProject` throws `TypeError` for `type`, for `items` and for a Collection whose `type` is not `"project"`.
 - `updateAttachment` keeps stored files with `{ blobCid }` in `content`. A `{ blobCid }` that is gone when the call re-reads the record after the uploads fails with `InvalidSwap`.
 - `updateCollection` returns `description` when it is set to `{ uri }`.
-- Update, add and remove operations take their record as `DeleteRecord` (`{ uri, cid? }`), the type the delete operations already use. `CollectionTarget` is removed from `@hypercerts-org/sdk/collection`; use `DeleteRecord`.
+- `DeleteRecord` is renamed to `RecordTarget`; it is the `{ uri, cid? }` target of every update and delete.
+- `CollectionTarget` is removed from `@hypercerts-org/sdk/collection`; use `RecordTarget`.
 - Every `update*` function, `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection` and `addActivityToProject` removes the record's `signatures`, as they no longer match the new content.
 - A `Blob` or `File` with an empty `type` throws `TypeError` in every `create*` and `update*` function that takes a file. Before, the upload failed later.
 - The `usedTags` of a CEL `workScope` allows at most 100 entries; more throws `TypeError` before any request.
