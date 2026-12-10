@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createProfile,
   ProfileAlreadyExistsError,
+  updateProfile,
   WriteRejectedError,
 } from "../src/actor/index.js";
 import { PNG, png, unique } from "./fixtures.js";
@@ -73,5 +74,49 @@ describe("createProfile", () => {
     expect(refused).toHaveLength(1);
     expect(refused[0]?.reason).toBeInstanceOf(ProfileAlreadyExistsError);
     await expectStored(user.client, defined(created[0]).value);
+  });
+});
+
+describe("updateProfile", () => {
+  it("upserts when absent, patches/clears fields preserving untouched ones, uploads blobs, and enforces profile.cid", async () => {
+    // Creates the profile when absent (no target)
+    const created = await updateProfile(user.context, {
+      displayName: unique("Alice"),
+      description: "Original bio",
+      pronouns: "she/her",
+      langs: ["en"],
+    });
+    expect(created.created).toBe(true);
+    const storedAfterCreate = await expectStored(user.client, created);
+    expect(storedAfterCreate).toMatchObject({
+      description: "Original bio",
+      pronouns: "she/her",
+      langs: ["en"],
+    });
+
+    // Patches displayName & uploads avatar while clearing pronouns and preserving description/langs/createdAt
+    const updated = await updateProfile(user.context, {
+      profile: { cid: created.cid },
+      displayName: unique("Alice Updated"),
+      pronouns: null,
+      avatar: png(),
+    });
+    expect(updated.created).toBe(false);
+    const storedAfterUpdate = await expectStored(user.client, updated);
+    expect(storedAfterUpdate).toMatchObject({
+      description: "Original bio",
+      langs: ["en"],
+      createdAt: storedAfterCreate.createdAt,
+    });
+    expect("pronouns" in storedAfterUpdate).toBe(false);
+    await expectBlobServed(user.client, user.did, blobIn(storedAfterUpdate.avatar, "image"), PNG);
+
+    // Stale profile.cid fails with InvalidSwap
+    const staleError = await updateProfile(user.context, {
+      profile: { cid: created.cid },
+      displayName: "Should fail",
+    }).catch((err: unknown) => err);
+    expect(staleError).toBeInstanceOf(WriteRejectedError);
+    expect((staleError as WriteRejectedError).code).toBe("InvalidSwap");
   });
 });

@@ -117,6 +117,7 @@ type Credential = Awaited<ReturnType<CgsRequestAuth["forRequest"]>>;
  * create them again under new keys.
  */
 function retrySafeOnCgs(plan: WritePlan): boolean {
+  if (plan.retrySafe === false) return false;
   return plan.createOnly || (plan.retrySafe === true && plan.retrySafeOnlyAtomically !== true);
 }
 
@@ -283,6 +284,7 @@ export function cgsTarget(
       created: step.kind === "create" ? [record.ref] : [],
       updated: step.kind === "update" ? [record.ref] : [],
       swapCommit: undefined,
+      fixedKey: plan.createOnly,
       service: CGS_SERVICE,
       staleRecord:
         step.swapRecord === undefined
