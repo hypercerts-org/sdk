@@ -144,7 +144,8 @@ export interface UpdateActivityResult extends StrongRef {
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
  *   client.
  * @param input - The Activity target `{ uri, cid? }` and at least one field to update or clear
- *   (`null` clears an optional field; omitted fields stay as they are).
+ *   (`null` clears an optional field; omitted fields stay as they are). Fails if the record
+ *   changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an Activity in an
  *   organization's repository through the Certified Group Service.
  * @returns The Activity's URI and new CID, plus any supporting records set by the call.

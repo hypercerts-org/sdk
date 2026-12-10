@@ -109,7 +109,8 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
  *   client.
  * @param input - The Collection target `{ uri, cid? }` and at least one field to update or clear
- *   (`null` clears an optional field; omitted fields stay as they are).
+ *   (`null` clears an optional field; omitted fields stay as they are). Fails if the record
+ *   changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
  *   organization's repository through the Certified Group Service.
  * @returns The Collection's URI and new CID, plus `description`, `location` and `tags` when set by

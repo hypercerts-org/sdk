@@ -122,7 +122,8 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
  *   client.
- * @param input - The Project target `{ uri, cid? }` and at least one field to update or clear.
+ * @param input - The Project target `{ uri, cid? }` and at least one field to update or clear. Fails
+ *   if the record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Project in an
  *   organization's repository through the Certified Group Service.
  * @returns The Project's URI and new CID, plus `description`, `location`, `tags` and `activities`
