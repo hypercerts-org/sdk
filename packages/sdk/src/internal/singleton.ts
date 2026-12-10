@@ -4,7 +4,7 @@ import { RecordAlreadyExistsError, WriteRejectedError } from "../errors.js";
 import type { WriteOptions } from "../write-options.js";
 import { type BuildContext, prepareUpdated, startCall } from "./build-context.js";
 import { describeError, isRecordNotFound } from "./describe.js";
-import { cidString } from "./input.js";
+import { cidString, strictObject } from "./input.js";
 import type { MediaEntry } from "./media.js";
 import {
   assertHasPatchField,
@@ -22,8 +22,11 @@ import { submitCreateOnly, submitWrites } from "./submit-writes.js";
 /** The fixed record key of singleton account records (`profile` and `organization`). */
 export const SELF = "self" as RecordKeyString;
 
-/** Optional nullable CID validator for `expectedCid` on singleton upserts. */
-export const expectedCidSchema = l.optional(l.nullable(cidString));
+/**
+ * Validator for the optional target of a singleton upsert, `{ cid }`: the version the stored record
+ * must have. Strict, so a stray field or a `cid` that is not a CID string is a `TypeError`.
+ */
+export const singletonTargetSchema = l.optional(strictObject({ cid: cidString }));
 
 /** Builds `at://<written repo did>/<collection>/self`. */
 export const singletonUri = (build: BuildContext, collection: NsidString) =>
@@ -59,14 +62,14 @@ export async function readOptionalSingleton(
 
 /**
  * Reads the singleton record at `self` (if any), validates it against `schema` when present, and
- * enforces `expectedCid` (`null` requires absence, a CID requires exact match, `undefined` skips
- * the pre-check).
+ * enforces the target `cid` the caller gave in `field` (a CID requires an exact match, so an absent
+ * record fails too; `undefined` skips the pre-check).
  */
 export async function readAndCheckSingleton<S extends l.RecordSchema>(
   build: BuildContext,
   schema: S,
   noun: string,
-  expectedCid: CidString | null | undefined,
+  target: SingletonTarget,
   afterUploads = false,
 ): Promise<{
   readonly uri: string;
@@ -77,8 +80,46 @@ export async function readAndCheckSingleton<S extends l.RecordSchema>(
   const stored = await readOptionalSingleton(build, schema.$type, afterUploads);
   const current =
     stored === undefined ? undefined : validateStoredRecord(build, schema, noun, stored);
-  assertExpectedRecordCid(build, noun, uri, stored, expectedCid, afterUploads, "expectedCid");
+  assertSingletonTarget(build, noun, uri, stored, target, afterUploads);
   return { uri, stored, current };
+}
+
+/**
+ * The target `cid` a singleton upsert was given, with the input field that held it (`"profile"` or
+ * `"organization"`, for messages). `cid` is `undefined` when the caller gave no target.
+ */
+export interface SingletonTarget {
+  readonly field: string;
+  readonly cid: CidString | undefined;
+}
+
+/**
+ * Enforces the target `cid` against the read singleton state before writing: the stored record must
+ * exist and have exactly that CID. The upserts read twice, before and after their uploads
+ * (`afterUploads`), so this can fail after blobs were uploaded. Throws {@link WriteRejectedError}
+ * (`status: 400`, `code: "InvalidSwap"`, `attempted: []`), also for a record that does not exist.
+ */
+function assertSingletonTarget(
+  build: BuildContext,
+  noun: string,
+  uri: string,
+  stored: StoredRecord | undefined,
+  { field, cid }: SingletonTarget,
+  afterUploads: boolean,
+): void {
+  if (cid === undefined) return;
+  if (stored !== undefined) {
+    assertExpectedRecordCid(build, noun, uri, stored, cid, afterUploads, `input.${field}`);
+    return;
+  }
+  const outcome = afterUploads
+    ? "so nothing was written (blobs uploaded earlier in this call are not rolled back)."
+    : "so nothing was written.";
+  throw new WriteRejectedError(
+    `${build.operation}: the ${noun} ${uri} does not exist, but input.${field}.cid was ${cid}, ${outcome} The SDK neither retries nor merges. Leave out input.${field} to create it.`,
+    [],
+    { status: 400, code: "InvalidSwap" },
+  );
 }
 
 /**
@@ -135,11 +176,14 @@ export async function submitSingletonWrite<S extends l.RecordSchema>(
 /** Static specification of a singleton `self` patch operation. */
 export interface SingletonPatchSpec<
   TSchema extends l.RecordSchema,
-  TParsed extends { expectedCid?: CidString | null | undefined },
+  TField extends string,
+  TParsed extends { readonly [K in TField]?: { readonly cid: CidString } | undefined },
 > {
   readonly operation: string;
   readonly schema: TSchema;
   readonly noun: string;
+  /** The input field that holds the optional target `{ cid }`: `"profile"` or `"organization"`. */
+  readonly targetField: TField;
   readonly inputSchema: l.Schema<TParsed>;
   readonly patchFields: readonly (keyof TParsed & string)[];
 }
@@ -154,12 +198,13 @@ export interface SingletonPatchSpec<
  */
 export async function runSingletonPatch<
   TSchema extends l.RecordSchema,
-  TParsed extends { expectedCid?: CidString | null | undefined },
+  TField extends string,
+  TParsed extends { readonly [K in TField]?: { readonly cid: CidString } | undefined },
   TMedia extends Readonly<Record<string, MediaEntry>>,
   TResult,
 >(
   context: SDKContext,
-  spec: SingletonPatchSpec<TSchema, TParsed>,
+  spec: SingletonPatchSpec<TSchema, TField, TParsed>,
   input: unknown,
   writeOptions: WriteOptions | undefined,
   plan: (
@@ -192,7 +237,13 @@ export async function runSingletonPatch<
     slots: planned.slots,
     media: planned.media,
     read: ({ afterUploads }) =>
-      readAndCheckSingleton(build, spec.schema, spec.noun, parsed.expectedCid, afterUploads),
+      readAndCheckSingleton(
+        build,
+        spec.schema,
+        spec.noun,
+        { field: spec.targetField, cid: parsed[spec.targetField]?.cid },
+        afterUploads,
+      ),
     validatePreview: (initial) =>
       assertValidPatchPreview(
         build,

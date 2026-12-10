@@ -110,40 +110,29 @@ export function validateStoredRecord<S extends l.RecordSchema>(
 
 /**
  * Fails before writing when the caller passed an expected CID that does not match the stored
- * record's. `stored` is `undefined` for a singleton that does not exist, and `expectedCid` is
- * `null` to require that it does not. Throws {@link WriteRejectedError} (`status: 400`,
- * `code: "InvalidSwap"`, `attempted: []`). `afterUploads` is true when the check runs on the read
- * after the uploads, so blobs may already be uploaded. `cidLabel` names the input the caller can
- * leave out in the advice to call again, for example `expectedCid`.
+ * record's. Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`,
+ * `attempted: []`). `afterUploads` is true when the check runs on the read after the uploads, so
+ * blobs may already be uploaded. `cidLabel` names the input the caller can leave out in the advice
+ * to call again, for example `input.profile`.
  */
 export function assertExpectedRecordCid(
   build: BuildContext,
   noun: string,
   uri: string,
-  stored: StoredRecord | undefined,
-  expectedCid: CidString | null | undefined,
+  stored: StoredRecord,
+  expectedCid: CidString | undefined,
   afterUploads = false,
   cidLabel = "a CID",
 ): void {
-  if (expectedCid === undefined) return;
-  const actualCid = stored?.ref.cid ?? null;
-  if (actualCid === expectedCid) return;
-  const reason = cidMismatchReason(expectedCid, actualCid);
+  if (expectedCid === undefined || stored.ref.cid === expectedCid) return;
   const outcome = afterUploads
     ? "so nothing was written (blobs uploaded earlier in this call are not rolled back)."
     : "so nothing was written.";
   throw new WriteRejectedError(
-    `${build.operation}: the ${noun} ${uri} ${reason}, ${outcome} The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without ${cidLabel}.`,
+    `${build.operation}: the ${noun} ${uri} no longer has the version (CID ${expectedCid}) that was given (current CID is ${stored.ref.cid}), ${outcome} The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without ${cidLabel}.`,
     [],
     { status: 400, code: "InvalidSwap" },
   );
-}
-
-// What is wrong with the stored version, as the end of "the <noun> <uri> ...".
-function cidMismatchReason(expectedCid: CidString | null, actualCid: CidString | null): string {
-  if (expectedCid === null) return `already exists (CID ${actualCid}), but expectedCid was null`;
-  if (actualCid === null) return `does not exist, but expectedCid was ${expectedCid}`;
-  return `no longer has the version (CID ${expectedCid}) that was given (current CID is ${actualCid})`;
 }
 
 /** Reads an existing own record, enforces `target.cid`, then validates it against `schema` + `check`. */

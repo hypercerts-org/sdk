@@ -5,7 +5,7 @@ import { compact, nullableMedia, nullableText, strictObject } from "../internal/
 import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
 import { applyNullableFields } from "../internal/patch.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
-import { expectedCidSchema, runSingletonPatch } from "../internal/singleton.js";
+import { runSingletonPatch, singletonTargetSchema } from "../internal/singleton.js";
 import type { WriteOptions } from "../write-options.js";
 
 /**
@@ -20,15 +20,13 @@ import type { WriteOptions } from "../write-options.js";
  */
 export interface UpdateProfileInput {
   /**
-   * Optional guard: the update fails if the profile changed since it was read
-   * (`WriteRejectedError`, `InvalidSwap`).
-   * - A CID string: the update applies only if `app.certified.actor.profile/self` exists and still
-   *   has this CID.
-   * - `null`: the update applies only if no profile record exists yet.
-   * - Omitted (`undefined`): reads the current state and guards the write against concurrent
-   *   changes since that read.
+   * Optional: the version of the profile to update, `{ cid }`. The update is written only if
+   * `app.certified.actor.profile/self` exists and still has this CID; otherwise it fails with
+   * {@link WriteRejectedError} (`InvalidSwap`), also when no profile exists. Omitted: the SDK reads
+   * the current profile, creates it if absent, and fails if it changed between its read and its
+   * write. To create a profile and fail if one exists, use {@link createProfile}.
    */
-  expectedCid?: string | null | undefined;
+  profile?: { cid: string } | undefined;
   /** The name to show for the account (at most 64 graphemes), or `null` to clear it. */
   displayName?: string | null | undefined;
   /** Free-form text about the account (at most 256 graphemes), or `null` to clear it. */
@@ -61,7 +59,7 @@ export interface UpdateProfileResult extends StrongRef {
 }
 
 const updateProfileInput = strictObject({
-  expectedCid: expectedCidSchema,
+  profile: singletonTargetSchema,
   displayName: nullableText,
   description: nullableText,
   pronouns: nullableText,
@@ -80,8 +78,8 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
  * @param input - At least one profile field to set or clear (`null` clears an optional field;
- *   omitted fields stay as they are), plus optional `expectedCid`. Fails if the record changed since
- *   it was read.
+ *   omitted fields stay as they are), plus the optional `profile: { cid }` target. Fails if the
+ *   record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an organization's
  *   profile through the Certified Group Service.
  * @returns The profile record's URI (`at://<did>/app.certified.actor.profile/self`) and new CID,
@@ -89,7 +87,8 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *   updated the existing one.
  *
  * @throws {@link TypeError} Invalid input, unknown field, no fields to update, invalid blob
- *   size/type, invalid `expectedCid`, or a resulting record that fails lexicon validation. Scalar
+ *   size/type, a `profile.cid` that is not a CID string, or a resulting record that fails lexicon
+ *   validation. Scalar
  *   field and blob-limit checks run before any upload; nothing is written.
  * @throws {@link RecordResolutionError} The existing profile or repository PDS cannot be read
  *   (`reason: "not_found"`, `"invalid"`, or `"unavailable"` — for example a missing `{ repo }`
@@ -99,9 +98,10 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
- *   `code: "InvalidSwap"` when `expectedCid` does not match or the profile changed (or was created)
- *   concurrently. Nothing was written. Without `expectedCid`, call again to read afresh; a stale
- *   `expectedCid` fails again, so call again with the profile's current CID, or without it.
+ *   `code: "InvalidSwap"` when `profile.cid` does not match, when it is given and the profile does
+ *   not exist, or when the profile changed (or was created) concurrently. Nothing was written.
+ *   Without `profile`, call again to read afresh; a stale `profile.cid` fails again, so call again
+ *   with the profile's current CID, or without `profile`.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported a different URI or CID than computed.
@@ -110,9 +110,9 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  * @remarks
  * URL strings in `avatar`, `banner` and `website` are stored as given and never fetched. `Blob` or
  * `File` values in `avatar` (up to 5 MB) and `banner` (up to 10 MB) are uploaded only after the
- * current profile is read, `expectedCid` is checked, and scalar fields pass lexicon validation.
+ * current profile is read, `profile.cid` is checked, and scalar fields pass lexicon validation.
  * Uploaded blobs are not rolled back if the write fails; see {@link uploadBlob}. The profile is read
- * again before the write and `expectedCid` is checked again, so a change that lands during the
+ * again before the write and `profile.cid` is checked again, so a change that lands during the
  * uploads fails after the blobs are uploaded.
  *
  * Uses `putRecord` guarded by `swapRecord` (the existing CID when updating, or `null` when creating
@@ -123,9 +123,9 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  * ```ts
  * import { updateProfile } from "@hypercerts-org/sdk/actor";
  *
- * // `context` comes from createSDKContext; `currentCid` is the CID read earlier (or `null` if absent).
+ * // `context` comes from createSDKContext; `currentCid` is the CID of the profile you read earlier.
  * const updated = await updateProfile(context, {
- *   expectedCid: currentCid,
+ *   profile: { cid: currentCid }, // omit to update whatever is stored (or create the profile)
  *   displayName: "Alice",
  *   pronouns: null, // clears pronouns while keeping description, avatar, banner, etc.
  * });
@@ -167,6 +167,7 @@ const PROFILE_SPEC = {
   operation: "updateProfile",
   schema: profile.main,
   noun: "profile",
+  targetField: "profile",
   inputSchema: updateProfileInput,
   patchFields: PATCH_FIELDS,
 } as const;

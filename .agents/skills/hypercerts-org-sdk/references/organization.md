@@ -5,7 +5,7 @@ Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling
 Two operations on `app.certified.actor.organization` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
 
 - `createOrganization(context, { organization, profileIfMissing? })` creates the organization record and, if the account has no profile yet, its profile (`app.certified.actor.profile`, see [profile.md](profile.md)), together with any new locations (see [location.md](location.md)), in one `applyWrites` commit (one request per record on CGS, not atomic). Throws `OrganizationAlreadyExistsError` if an organization already exists.
-- `updateOrganization(context, input)` partially updates `app.certified.actor.organization/self` (or creates it if absent), guarded by optional `expectedCid`, without touching the account's profile.
+- `updateOrganization(context, input)` partially updates `app.certified.actor.organization/self` (or creates it if absent) without touching the account's profile; an optional `organization: { cid }` writes only if the stored organization has that CID.
 
 Neither operation creates accounts or registers groups.
 
@@ -86,7 +86,7 @@ For organization writes through CGS this does not hold: the records are written 
 
 ## Uploads are outside the commit
 
-A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization` creates the profile) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). In `createOrganization`, an invalid input, an organization found by the first read, a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload, and a lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads. `updateOrganization` validates scalar fields and prepares supporting slots before uploading `logo`, but reads the organization again after the uploads, so a failed read or a changed record (with `expectedCid`) can fail after blobs are uploaded; see [`updateOrganization`](#updateorganization).
+A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization` creates the profile) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). In `createOrganization`, an invalid input, an organization found by the first read, a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload, and a lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads. `updateOrganization` validates scalar fields and prepares supporting slots before uploading `logo`, but reads the organization again after the uploads, so a failed read or a changed record (with `organization.cid`) can fail after blobs are uploaded; see [`updateOrganization`](#updateorganization).
 
 ## Pitfalls (`createOrganization`)
 
@@ -120,9 +120,9 @@ Updates (or creates at `self` if absent) `app.certified.actor.organization/self`
 ```ts
 import { updateOrganization } from "@hypercerts-org/sdk/organization";
 
-// `context` comes from createSDKContext; `currentCid` is the CID read earlier (or `null` if absent).
+// `context` comes from createSDKContext; `currentCid` is the CID of the organization you read earlier.
 const updated = await updateOrganization(context, {
-  expectedCid: currentCid,
+  organization: { cid: currentCid }, // optional: omit to update whatever is stored (or create the organization)
   legalName: "Phobjikha Conservation Society",
   visibility: "public",
   publicEmail: null, // `null` clears an optional field; omitted fields stay untouched
@@ -133,8 +133,9 @@ updated.created; // false: the organization existed and was updated; true when t
 
 - The result is the organization's `{ uri, cid }`, `created` (`true` when the repository had no organization and the call created it, `false` when it updated the existing one), and `location`, `additionalLocations` and `longDescription` when the call set them.
 - Only modifies `app.certified.actor.organization/self` — it never updates `app.certified.actor.profile/self` (use `updateProfile` for display name, avatar, banner, website and short description).
-- At least one patchable field is required (`{}` or `{ expectedCid }` alone throws `TypeError`).
-- `expectedCid`: pass a CID string to guard against concurrent edits, `null` to assert no organization exists yet, or omit (`undefined`) to guard against changes between read and write. It is checked before the first upload and again before the write, so a change that lands during the uploads fails with `InvalidSwap` after the blobs are uploaded. A stale `expectedCid` fails every time: call again with the current CID, or without it.
+- At least one patchable field is required (`{}` or `{ organization }` alone throws `TypeError`).
+- `organization: { cid }` (strict: only `cid`, a CID string): the update is written only if the stored organization has that CID. A mismatch, or a `cid` given when no organization exists, throws `WriteRejectedError` (`code: "InvalidSwap"`, `attempted: []`), nothing written. Omitted: the SDK updates whatever is stored, creates the organization if absent, and still fails if it changed between its read and its write. `organization.cid` is checked before the first upload and again before the write, so a change that lands during the uploads fails with `InvalidSwap` after the blobs are uploaded. A stale `cid` fails every time: call again with the current CID, or without `organization`.
+- There is no "must not exist" mode: to create an organization and fail if one exists, use `createOrganization` (it throws `OrganizationAlreadyExistsError`).
 - `{ uri }` in `location`, `additionalLocations` and `longDescription` are strong references: each record is read and its CID pinned. URL strings in `logo` and `urls` are stored as given.
 - Scalar fields and supporting slots (`{ uri }` reads, new locations) are validated/prepared before uploading a `logo` blob.
 - Uses `putRecord` + `swapRecord` when no new locations are created, or atomic `applyWrites` + `swapCommit` when creating new locations (on CGS, writes go record by record with `swapRecord` on updates and no `swapCommit`; mid-batch failures throw `PartialWriteError`).
@@ -147,7 +148,7 @@ updated.created; // false: the organization existed and was updated; true when t
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `expectedCid` | `string \| null` | Optional: expected CID, `null` for absent, or omit. Fails if the record changed since it was read. |
+| `organization` | `{ cid }` | Optional. Write only if the stored organization has this CID (`InvalidSwap` otherwise, also when none exists). Omitted: update whatever is stored. Fails if the record changed since it was read. |
 | `legalName` | `string \| null` | Optional. Max 256 graphemes, or `null` to clear. |
 | `publicEmail` | `string \| null` | Optional. Max 254 chars, or `null` to clear. |
 | `organizationType` | `string[] \| null` | Optional. Max 10 items, or `null` to clear. |

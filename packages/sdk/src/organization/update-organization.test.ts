@@ -56,7 +56,7 @@ describe("updateOrganization", () => {
     const storedCid = await cidOf(baseOrg);
 
     const res = await updateOrganization(context, {
-      expectedCid: storedCid,
+      organization: { cid: storedCid },
       legalName: "Phobjikha Conservation Society",
       visibility: "unlisted",
       urls: [{ url: "https://example.org/about" }],
@@ -108,7 +108,6 @@ describe("updateOrganization", () => {
     // Record-only create -> putRecord with swapRecord: null
     const simple = fakeRepo();
     const simpleRes = await updateOrganization(simple.context, {
-      expectedCid: null,
       legalName: "New Org",
       longDescription: "Plain text description",
     });
@@ -127,7 +126,6 @@ describe("updateOrganization", () => {
     // With new inline locations -> one atomic applyWrites guarded by swapCommit
     const withLocs = fakeRepo();
     const locsRes = await updateOrganization(withLocs.context, {
-      expectedCid: null,
       legalName: "Org With Locations",
       location: newLocation,
       additionalLocations: [newLocation],
@@ -251,18 +249,34 @@ describe("updateOrganization", () => {
     expect(valid.puts[0]?.value.logo).toMatchObject({ $type: "org.hypercerts.defs#smallImage" });
   });
 
-  it("enforces expectedCid and converts lost first-time creation race into retryable InvalidSwap", async () => {
+  it("enforces organization.cid (stale, or given when no organization exists) and converts a lost first-time creation race into a retryable InvalidSwap", async () => {
     const logoBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
     const existing = fakeRepo({ records: { [orgUri]: baseOrg } });
 
     const staleErr = await updateOrganization(existing.context, {
-      expectedCid: OTHER_CID,
+      organization: { cid: OTHER_CID },
       logo: logoBlob,
     }).catch((e: unknown) => e);
     expect(staleErr).toBeInstanceOf(WriteRejectedError);
     expect((staleErr as WriteRejectedError).code).toBe("InvalidSwap");
     expect((staleErr as WriteRejectedError).attempted).toEqual([]);
     expect(methods(existing.requests)).toEqual(["com.atproto.repo.getRecord"]);
+
+    // A cid given when the organization does not exist is refused too, not created.
+    const absent = fakeRepo();
+    const absentErr = await updateOrganization(absent.context, {
+      organization: { cid: CID },
+      logo: logoBlob,
+    }).catch((e: unknown) => e);
+    expect(absentErr).toBeInstanceOf(WriteRejectedError);
+    expect(absentErr).toMatchObject({ status: 400, code: "InvalidSwap", attempted: [] });
+    expect((absentErr as WriteRejectedError).message).toContain(
+      `does not exist, but input.organization.cid was ${CID}, so nothing was written`,
+    );
+    expect((absentErr as WriteRejectedError).message).toContain(
+      "Leave out input.organization to create it",
+    );
+    expect(methods(absent.requests)).toEqual(["com.atproto.repo.getRecord"]);
 
     const raced = fakeRepo({
       putRecord: () => json(400, { error: "InvalidSwap", message: "Record already exists" }),
@@ -301,10 +315,10 @@ describe("updateOrganization", () => {
     expect(puts).toHaveLength(0);
   });
 
-  it("handles concurrent creation between Read 1 and Read 2 (merges when unpinned, rejects when expectedCid: null)", async () => {
+  it("handles concurrent creation between Read 1 and Read 2: updates the organization that appeared", async () => {
     const logoBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
 
-    // Unpinned: org didn't exist on Read 1, appeared before Read 2 -> updates it with swapRecord
+    // Org didn't exist on Read 1, appeared before Read 2 -> updates it with swapRecord
     const records: Record<string, LexMap> = {};
     const unpinned = fakeRepo({
       records,
@@ -318,29 +332,31 @@ describe("updateOrganization", () => {
     expect(merged.created).toBe(false);
     expect(unpinned.puts[0]?.swapRecord).toBe(await cidOf(baseOrg));
     expect(unpinned.puts[0]?.value.legalName).toBe("Phobjikha Society");
+  });
 
-    // Pinned expectedCid: null -> rejects with InvalidSwap on Read 2
-    const pinnedRecords: Record<string, LexMap> = {};
-    const pinned = fakeRepo({
-      records: pinnedRecords,
+  it("fails with InvalidSwap after the upload, naming the blobs, when the organization with the given cid is removed meanwhile", async () => {
+    const logoBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const records: Record<string, LexMap> = { [orgUri]: baseOrg };
+    const { context, puts } = fakeRepo({
+      records,
       onRequest: (method) => {
-        if (method === "com.atproto.repo.uploadBlob") {
-          pinnedRecords[orgUri] = baseOrg;
-        }
+        if (method === "com.atproto.repo.uploadBlob") delete records[orgUri];
       },
     });
-    const err = await updateOrganization(pinned.context, {
-      expectedCid: null,
+
+    const error = await updateOrganization(context, {
+      organization: { cid: await cidOf(baseOrg) },
       logo: logoBlob,
     }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(WriteRejectedError);
-    expect((err as WriteRejectedError).code).toBe("InvalidSwap");
-    // The logo was uploaded before this second read, and the message says uploads are not rolled back.
-    expect((err as WriteRejectedError).message).toMatch(
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap", attempted: [] });
+    expect((error as Error).message).toMatch(/does not exist, but input\.organization\.cid was/);
+    expect((error as Error).message).toMatch(
       /blobs uploaded earlier in this call are not rolled back/,
     );
-    expect((err as WriteRejectedError).message).toMatch(/or without expectedCid\./);
-    expect(pinned.puts).toHaveLength(0);
+    expect((error as Error).message).toMatch(/Leave out input\.organization to create it\./);
+    expect(puts).toHaveLength(0);
   });
 
   it("rejects empty input, unknown fields, malformed/unreadable stored org, and unauthenticated client", async () => {
@@ -349,10 +365,27 @@ describe("updateOrganization", () => {
     });
 
     await expect(updateOrganization(context, {})).rejects.toThrow(TypeError);
-    await expect(updateOrganization(context, { expectedCid: null })).rejects.toThrow(TypeError);
+    await expect(updateOrganization(context, { organization: { cid: CID } })).rejects.toThrow(
+      TypeError,
+    );
     await expect(
       updateOrganization(context, { legalName: "A", extra: true } as never),
     ).rejects.toThrow(TypeError);
+    // The target is a strict `{ cid }` with a CID string; `null` (create-only) and the old flat
+    // `expectedCid` are no longer accepted.
+    for (const bad of [
+      { organization: { cid: "not-a-cid" } },
+      { organization: {} },
+      { organization: { cid: CID, extra: 1 } },
+      { organization: null },
+      { organization: CID },
+      { expectedCid: CID },
+      { expectedCid: null },
+    ]) {
+      await expect(
+        updateOrganization(context, { legalName: "A", ...bad } as never),
+      ).rejects.toThrow(TypeError);
+    }
     expect(requests).toHaveLength(0);
 
     const malformed = await updateOrganization(context, { legalName: "Fix" }).catch(
@@ -383,7 +416,7 @@ describe("updateOrganization", () => {
     const existing = fakeCgs({ records: { [orgSelfUri]: baseOrg } });
     const updated = await updateOrganization(
       existing.context,
-      { expectedCid: storedCid, legalName: "Updated Org" },
+      { organization: { cid: storedCid }, legalName: "Updated Org" },
       { repo: ORG },
     );
     expect(updated.uri).toBe(orgSelfUri);
@@ -394,11 +427,7 @@ describe("updateOrganization", () => {
 
     // Create absent via createRecord
     const absent = fakeCgs();
-    await updateOrganization(
-      absent.context,
-      { expectedCid: null, legalName: "Fresh Org" },
-      { repo: ORG },
-    );
+    await updateOrganization(absent.context, { legalName: "Fresh Org" }, { repo: ORG });
     expect(absent.requests[0]?.method).toBe("app.certified.group.repo.createRecord");
 
     // PartialWriteError when new location lands and organization putRecord fails
@@ -451,19 +480,18 @@ describe("updateOrganization", () => {
     });
     const partialErr = await updateOrganization(
       cgsPartial.context,
-      { expectedCid: null, location: newLocation },
+      { location: newLocation },
       { repo: ORG },
     ).catch((e: unknown) => e);
     expect(partialErr).toBeInstanceOf(PartialWriteError);
     expect((partialErr as PartialWriteError).written).toHaveLength(1);
     expect((partialErr as PartialWriteError).failure).toBeInstanceOf(RecordAlreadyExistsError);
 
-    // 3. >10 organizationType with expectedCid: null + logo Blob rejects BEFORE uploading logo
+    // 3. >10 organizationType + logo Blob rejects BEFORE uploading logo
     const logoBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
     const tooManyTypes = fakeRepo();
     await expect(
       updateOrganization(tooManyTypes.context, {
-        expectedCid: null,
         organizationType: Array.from({ length: 11 }, (_, i) => `type-${i}`),
         logo: logoBlob,
       }),

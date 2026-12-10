@@ -138,7 +138,7 @@ export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undef
  *
  * Ordering guarantees:
  * 1. Validates media blob size/MIME limits offline before any network call.
- * 2. Reads the target record first (checking existence and any pinned `cid`/`expectedCid`).
+ * 2. Reads the target record first (checking existence and any pinned target `cid`).
  * 3. Validates direct scalar/inline fields against the lexicon before any supporting reads/uploads.
  * 4. Prepares supporting slots (`{ uri }` reads, key checks, new supporting records) BEFORE
  *    uploading the updated record's own blobs, preventing orphan blob uploads on pre-write errors.

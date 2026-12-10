@@ -10,7 +10,7 @@ import {
 import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
-import { expectedCidSchema, runSingletonPatch } from "../internal/singleton.js";
+import { runSingletonPatch, singletonTargetSchema } from "../internal/singleton.js";
 import { type ExistingRecord, recordRef, type SupportingRecordRef } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import type { WriteOptions } from "../write-options.js";
@@ -35,15 +35,14 @@ import { type OrganizationUrl, urlItem } from "./build-organization.js";
  */
 export interface UpdateOrganizationInput {
   /**
-   * Optional guard: the update fails if the organization changed since it was read
-   * (`WriteRejectedError`, `InvalidSwap`).
-   * - A CID string: the update applies only if `app.certified.actor.organization/self` exists and
-   *   still has this CID.
-   * - `null`: the update applies only if no organization record exists yet.
-   * - Omitted (`undefined`): reads the current state and guards the write against concurrent
-   *   changes since that read.
+   * Optional: the version of the organization to update, `{ cid }`. The update is written only if
+   * `app.certified.actor.organization/self` exists and still has this CID; otherwise it fails with
+   * {@link WriteRejectedError} (`InvalidSwap`), also when no organization exists. Omitted: the SDK
+   * reads the current organization, creates it if absent, and fails if it changed between its read
+   * and its write. To create an organization and fail if one exists, use
+   * {@link createOrganization}.
    */
-  expectedCid?: string | null | undefined;
+  organization?: { cid: string } | undefined;
   /** The organization's registered legal name (at most 256 graphemes), or `null` to clear it. */
   legalName?: string | null | undefined;
   /** Public contact email (at most 254 characters), or `null` to clear it. */
@@ -111,7 +110,7 @@ export interface UpdateOrganizationResult extends StrongRef {
 const MAX_ADDITIONAL_LOCATIONS = 1000;
 
 const updateOrganizationInput = strictObject({
-  expectedCid: expectedCidSchema,
+  organization: singletonTargetSchema,
   legalName: nullableText,
   publicEmail: nullableText,
   organizationType: l.optional(l.nullable(l.array(l.string()))),
@@ -151,8 +150,8 @@ const PATCH_FIELDS = [
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
  * @param input - At least one organization field to set or clear (`null` clears an optional field;
- *   omitted fields stay as they are), plus optional `expectedCid`. Fails if the record changed since
- *   it was read.
+ *   omitted fields stay as they are), plus the optional `organization: { cid }` target. Fails if
+ *   the record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an organization's
  *   record through the Certified Group Service.
  * @returns The organization record's URI (`at://<did>/app.certified.actor.organization/self`) and
@@ -162,8 +161,9 @@ const PATCH_FIELDS = [
  *
  * @throws {@link TypeError} Invalid input, unknown field, no fields to update, invalid blob
  *   size/type, more than 1,000 `additionalLocations`, more than 200 records in one write, invalid
- *   `expectedCid`, or a resulting record that fails lexicon validation. Input, scalar-field and
- *   supporting-record checks run before `logo` upload; nothing is written.
+ *   an `organization.cid` that is not a CID string, or a resulting record that fails lexicon
+ *   validation. Input, scalar-field and supporting-record checks run before `logo` upload; nothing
+ *   is written.
  * @throws {@link RecordResolutionError} The existing organization, a referenced `{ uri }` record,
  *   a repository PDS or its latest commit cannot be read (`reason: "not_found"`, `"invalid"`, or
  *   `"unavailable"`), or the stored organization is not a valid
@@ -173,10 +173,11 @@ const PATCH_FIELDS = [
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
- *   `code: "InvalidSwap"` when `expectedCid` does not match or the organization (or repo, when
- *   also creating new locations) changed concurrently. Nothing was written. Without
- *   `expectedCid`, call again to read afresh; a stale `expectedCid` fails again, so call again with
- *   the organization's current CID, or without it.
+ *   `code: "InvalidSwap"` when `organization.cid` does not match, when it is given and the
+ *   organization does not exist, or when the organization (or repo, when also creating new
+ *   locations) changed concurrently. Nothing was written. Without `organization`, call again to
+ *   read afresh; a stale `organization.cid` fails again, so call again with the organization's
+ *   current CID, or without `organization`.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
@@ -191,8 +192,8 @@ const PATCH_FIELDS = [
  *
  * A `Blob`/`File` `logo` and the `{ blob }` of a new location are uploaded before the write and
  * are not rolled back if it fails; see {@link uploadBlob}. The organization is read again before
- * the write and `expectedCid` is checked again, so a change that lands during the uploads fails
- * after the blobs are uploaded.
+ * the write and `organization.cid` is checked again, so a change that lands during the uploads
+ * fails after the blobs are uploaded.
  *
  * When no new locations are created, the call sends a single `putRecord` guarded by `swapRecord`
  * (the existing CID when updating, or `null` when creating on the account's own PDS), so unrelated
@@ -208,9 +209,9 @@ const PATCH_FIELDS = [
  * ```ts
  * import { updateOrganization } from "@hypercerts-org/sdk/organization";
  *
- * // `context` comes from createSDKContext; `currentCid` is the CID read earlier (or `null` if absent).
+ * // `context` comes from createSDKContext; `currentCid` is the CID of the organization you read earlier.
  * const updated = await updateOrganization(context, {
- *   expectedCid: currentCid,
+ *   organization: { cid: currentCid }, // omit to update whatever is stored (or create the organization)
  *   legalName: "Phobjikha Conservation Society",
  *   visibility: "public",
  *   publicEmail: null, // clears publicEmail while keeping logo, locations, longDescription, etc.
@@ -304,6 +305,7 @@ const ORGANIZATION_SPEC = {
   operation: "updateOrganization",
   schema: organization.main,
   noun: "organization",
+  targetField: "organization",
   inputSchema: updateOrganizationInput,
   patchFields: PATCH_FIELDS,
 } as const;
