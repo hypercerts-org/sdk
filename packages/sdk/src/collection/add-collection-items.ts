@@ -1,5 +1,4 @@
 import { l } from "@atproto/lex";
-import type * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import { property } from "../internal/describe.js";
 import { compact } from "../internal/input.js";
@@ -9,7 +8,6 @@ import type { WriteOptions } from "../write-options.js";
 import {
   type CollectionItemInput,
   type CreateCollectionItemResult,
-  type PlannedCollectionItem,
   planCollectionItem,
 } from "./build-collection.js";
 import {
@@ -18,6 +16,7 @@ import {
   collectionMutationSchema,
   nonEmptyItems,
   readOwnCollection,
+  selectItemsToAdd,
   startCollection,
   submitCollectionUpdate,
 } from "./collection-record.js";
@@ -220,26 +219,4 @@ export async function addCollectionItems(
     skipped: totalSkipped,
     items: secondPass.toAdd.map((item) => item.result(created, refOf)),
   };
-}
-
-function selectItemsToAdd(
-  planned: readonly PlannedCollectionItem[],
-  current: collection.Main,
-  deduplicate: boolean,
-): { readonly toAdd: readonly PlannedCollectionItem[]; readonly skipped: number } {
-  if (!deduplicate) return { toAdd: planned, skipped: 0 };
-  const seen = new Set((current.items ?? []).map((item) => item.itemIdentifier.uri as string));
-  const toAdd: PlannedCollectionItem[] = [];
-  let skipped = 0;
-  for (const item of planned) {
-    if (item.slot.choice.kind === "existing") {
-      if (seen.has(item.slot.choice.uri)) {
-        skipped++;
-        continue;
-      }
-      seen.add(item.slot.choice.uri);
-    }
-    toAdd.push(item);
-  }
-  return { toAdd, skipped };
 }
