@@ -53,7 +53,7 @@ describe("createVocabularyTag", () => {
         uri: "https://example.org/mangrove.pdf",
       },
     });
-    expect(result).toEqual({ ...(put && refTo(put)), created: true });
+    expect(result).toEqual({ ...(put && refTo(put)) });
   });
 
   it("throws RecordAlreadyExistsError, with the URI, when the key is taken", async () => {
@@ -126,7 +126,6 @@ describe("createVocabularyTag", () => {
     // The result mirrors the input, to any depth.
     expect(result).toEqual({
       ...mangrove,
-      created: true,
       broader: [
         { uri: existingUri, cid: CID, created: false },
         { ...wetland, created: true, broader: [{ ...habitat, created: true }] },

@@ -66,7 +66,6 @@ describe("createMeasurement", () => {
     });
     expect(result).toEqual({
       ...refTo(measurement),
-      created: true,
       subjects: [{ uri: activity, cid: CID, created: false }],
       locations: [
         { uri: existingLocation, cid: CID, created: false },
@@ -84,7 +83,7 @@ describe("createMeasurement", () => {
     expect(creates[0]).toHaveLength(1);
     const write = writeOf(creates[0] ?? [], MEASUREMENT);
     expect(write.value.subjects).toBeUndefined();
-    expect(result).toEqual({ ...refTo(write), created: true });
+    expect(result).toEqual({ ...refTo(write) });
   });
 
   it.each(["0.10", "007", "12345678901234567890.123456789"])(

@@ -4,6 +4,7 @@ import * as workScopeTag from "@hypercerts-org/lexicon/org/hypercerts/workscope/
 import { optionalMedia, optionalText } from "../internal/input.js";
 import { mediaTransform } from "../internal/media.js";
 import { type RecordKind, recordKind, references } from "../internal/record-kind.js";
+import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 
 /**
@@ -78,17 +79,31 @@ export interface VocabularyTagInput extends TagFields {
 }
 
 /**
- * What {@link createVocabularyTag} or {@link createFeature} did for a vocabulary tag, and for the
- * tags it points at.
+ * What a call did for a vocabulary tag that appears inside another result, such as the `tags` of a
+ * Feature, an Attachment, a Collection or a Project, or the `broader` of another tag: its URI and
+ * CID, and whether the call created it.
  *
  * @remarks
  * `broader` and `supersededBy` mirror the input and appear only on a tag this call created and
  * only when its input had them. Each entry is a result of the same shape, so a new tag nested at
  * any depth is reported with its URI and CID.
  */
-export interface CreateVocabularyTagResult extends SupportingRecordRef {
-  broader?: readonly CreateVocabularyTagResult[];
-  supersededBy?: CreateVocabularyTagResult;
+export interface VocabularyTagEntryResult extends SupportingRecordRef {
+  broader?: readonly VocabularyTagEntryResult[];
+  supersededBy?: VocabularyTagEntryResult;
+}
+
+/**
+ * The result of {@link createVocabularyTag}: the new tag's URI and CID, and the results for the
+ * tags it points at.
+ *
+ * @remarks
+ * The tag itself is always new, so it has no `created` flag. `broader` and `supersededBy` mirror
+ * the input and appear only when its input had them; each entry says whether it was created.
+ */
+export interface CreateVocabularyTagResult extends StrongRef {
+  broader?: readonly VocabularyTagEntryResult[];
+  supersededBy?: VocabularyTagEntryResult;
 }
 
 // The record key is `<category>.<key>`, so each part must be a record key and have no dot: with one,
@@ -145,16 +160,31 @@ export interface WorkScopeTagInput extends TagFields {
 }
 
 /**
- * What {@link createWorkScopeTag} did for a work-scope tag, and for the tags it points at.
+ * What a call did for a work-scope tag that appears inside another result, such as the `usedTags`
+ * of an Activity's CEL `workScope`, or the `parent` of another tag: its URI and CID, and whether
+ * the call created it.
  *
  * @remarks
  * `parent` and `supersededBy` mirror the input and appear only on a tag this call created and only
  * when its input had them. Each is a result of the same shape, so a new tag nested at any depth is
  * reported with its URI and CID.
  */
-export interface CreateWorkScopeTagResult extends SupportingRecordRef {
-  parent?: CreateWorkScopeTagResult;
-  supersededBy?: CreateWorkScopeTagResult;
+export interface WorkScopeTagEntryResult extends SupportingRecordRef {
+  parent?: WorkScopeTagEntryResult;
+  supersededBy?: WorkScopeTagEntryResult;
+}
+
+/**
+ * The result of {@link createWorkScopeTag}: the new tag's URI and CID, and the results for the tags
+ * it points at.
+ *
+ * @remarks
+ * The tag itself is always new, so it has no `created` flag. `parent` and `supersededBy` mirror the
+ * input and appear only when its input had them; each says whether it was created.
+ */
+export interface CreateWorkScopeTagResult extends StrongRef {
+  parent?: WorkScopeTagEntryResult;
+  supersededBy?: WorkScopeTagEntryResult;
 }
 
 export const workScopeTagKind: RecordKind<WorkScopeTagInput> = recordKind(
