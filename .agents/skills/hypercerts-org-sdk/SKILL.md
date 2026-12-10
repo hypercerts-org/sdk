@@ -228,7 +228,7 @@ try {
 - One write holds at most 200 records on the reference PDS. A larger call throws a `TypeError` before anything is written; the SDK does not split it. Create some records first and pass their URIs.
 - The SDK reads a record you reference only to pin its CID in a strong reference (`{ uri }` inputs, the `subject` of `like` and `repost`, `via`); a record it cannot read stops the call. A plain DID or URI (`followAccount`'s `subject.did`, `followEntity`'s `subject.uri`) is stored as given and never looked up, so a mistyped one is stored too. Check it yourself if that matters.
 - `{ repo }` goes in the **last** argument of every write function (`createProject(context, input, { repo: orgDid })`; for `uploadBlob` it is inside the options). A DID only, never a handle. A DID other than the signed-in account's, without `cgs` on the context, throws a `TypeError` before any request. Details and what is lost on an organization: [references/org-writes.md](references/org-writes.md).
-- Every operation that changes an existing record (the `update*` functions, `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection`, `addActivityToProject`) removes its `signatures`: each covers the exact content it signed, so none is valid for the new version, and the SDK does not sign records.
+- Every operation that changes an existing record (the `update*` functions, `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection`, `addActivityToProject`) keeps the record's stored `signatures` as they are and does not re-sign it: a signature covers the content it signed, so after the change an earlier signature no longer matches.
 - Do not call operations a subpath does not export, even if a TSDoc example mentions them.
 
 ## Verify

@@ -26,8 +26,6 @@ import { type OrganizationUrl, urlItem } from "./build-organization.js";
  * {@link updateOrganization} creates it at `self` with the provided fields and a fresh `createdAt`.
  * When updating an existing organization, `createdAt` and any extra fields on the stored record are
  * preserved untouched.
- * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
- * for the new version, and the SDK does not sign records.
  *
  * This only updates `app.certified.actor.organization/self` and never modifies the account's
  * profile (`app.certified.actor.profile/self`): use `updateProfile` from `@hypercerts-org/sdk/actor`

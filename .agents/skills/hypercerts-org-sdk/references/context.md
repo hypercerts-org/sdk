@@ -147,7 +147,7 @@ Files (`content`, a new tag's `referenceDocument`, a new location's `{ blob }`) 
 
 ## `updateAttachment`
 
-Updates an existing `org.hypercerts.context.attachment` record in your repo (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, Leaflet `description` and any untouched fields (existing `signatures` are removed, because they do not cover the new content):
+Updates an existing `org.hypercerts.context.attachment` record in your repo (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, Leaflet `description`, `signatures` and any untouched fields:
 
 ```ts
 import { updateAttachment } from "@hypercerts-org/sdk/context";

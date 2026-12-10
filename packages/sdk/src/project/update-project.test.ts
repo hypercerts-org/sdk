@@ -73,7 +73,7 @@ describe("updateProject", () => {
     vi.unstubAllGlobals();
   });
 
-  it("updates metadata via putRecord + swapRecord while preserving type, items, Leaflet description and extra fields, and drops signatures", async () => {
+  it("updates metadata via putRecord + swapRecord while preserving type, items, Leaflet description and extra fields, and keeps signatures", async () => {
     const { context, requests, puts } = fakeRepo({
       records: { [projectUri]: baseProject },
     });
@@ -92,8 +92,6 @@ describe("updateProject", () => {
       lexParse(
         JSON.stringify({
           ...baseProject,
-          // The old signatures do not cover the new content, so they are dropped.
-          signatures: undefined,
           title: "Phobjikha Valley Restoration 2026",
           langs: ["en", "dz"],
         }),

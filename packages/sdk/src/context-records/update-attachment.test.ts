@@ -101,8 +101,6 @@ describe("updateAttachment", () => {
       lexParse(
         JSON.stringify({
           ...baseAttachment,
-          // The old signatures do not cover the new content, so they are dropped.
-          signatures: undefined,
           title: "Field survey, June 2026 (final)",
           contentType: "evidence",
         }),

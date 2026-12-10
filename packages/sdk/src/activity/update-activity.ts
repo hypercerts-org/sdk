@@ -52,10 +52,9 @@ import { type RightsInput, rightsKind } from "./create-rights.js";
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including non-plain `description`,
- * structured CEL `workScope`, `rights`, `locations`, `contributors`, `createdAt` and any extra
- * fields on the stored record); `null` removes an optional field.
- * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
- * for the new version, and the SDK does not sign records.
+ * structured CEL `workScope`, `rights`, `locations`, `contributors`, `createdAt`, `signatures` and
+ * any extra fields on the stored record); `null` removes an optional field. `signatures` are
+ * neither checked nor re-signed.
  *
  * When `shortDescription` changes and `shortDescriptionFacets` is omitted, any existing
  * `shortDescriptionFacets` are removed so stale byte offsets are not left behind.
@@ -137,8 +136,8 @@ export interface UpdateActivityResult extends StrongRef {
 
 /**
  * Updates an existing `org.hypercerts.claim.activity` record in the signed-in account's repository
- * (or an organization's with `{ repo: orgDid }`), preserving `createdAt` and any untouched
- * fields. Existing `signatures` are removed.
+ * (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, `signatures` and any
+ * untouched fields.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no

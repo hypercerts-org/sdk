@@ -10,7 +10,6 @@
 - `updateCollection` returns `description` when it is set to `{ uri }`.
 - `DeleteRecord` is renamed to `RecordTarget`; it is the `{ uri, cid? }` target of every update and delete.
 - `CollectionTarget` is removed from `@hypercerts-org/sdk/collection`; use `RecordTarget`.
-- Every `update*` function, `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection` and `addActivityToProject` removes the record's `signatures`, as they no longer match the new content.
 - A `Blob` or `File` with an empty `type` throws `TypeError` in every `create*` and `update*` function that takes a file. Before, the upload failed later.
 - The `usedTags` of a CEL `workScope` allows at most 100 entries; more throws `TypeError` before any request.
 - Updates to an organization through CGS that also create records no longer read the repository's latest commit, so an unreadable commit no longer blocks them.

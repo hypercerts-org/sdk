@@ -9,7 +9,7 @@ import type { ResolvedCgsConfig, SDKContext } from "../context.js";
 import type { WriteOptions } from "../write-options.js";
 import { cgsTarget } from "./cgs-target.js";
 import { describeError, describeValue } from "./describe.js";
-import { type PreparedRecord, prepareRecord, prepareRewrite } from "./prepare-record.js";
+import { type PreparedRecord, prepareRecord, prepareUpdate } from "./prepare-record.js";
 import { assertRecordUriOfType, parseRecordUri } from "./resolve-record-ref.js";
 import { hasClient, pdsTarget, type WriteTarget } from "./write-target.js";
 
@@ -200,7 +200,8 @@ export function invalidUpdatedRecord(
 
 /**
  * Validates the updated version of an existing record against its lexicon and prepares it for
- * writing under the `rkey` it already has, without its stale `signatures` (see `prepareRewrite`).
+ * writing under the `rkey` it already has (see `prepareUpdate`). The record is written as given, so
+ * the `signatures` it carries stay on it.
  *
  * Throws TypeError (see `invalidUpdatedRecord`) when the record is not valid for its lexicon.
  */
@@ -212,7 +213,7 @@ export async function prepareUpdated<S extends l.RecordSchema>(
   rkey: RecordKeyString,
 ): Promise<PreparedRecord> {
   try {
-    return await prepareRewrite(build.did, schema, record, rkey);
+    return await prepareUpdate(build.did, schema, record, rkey);
   } catch (error) {
     throw invalidUpdatedRecord(build, noun, schema, error);
   }

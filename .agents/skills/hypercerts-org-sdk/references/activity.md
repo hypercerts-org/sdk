@@ -174,7 +174,7 @@ Each `usedTags` entry is a new work-scope tag or `{ uri }` of an existing one; s
 - A location's `location: { uri }` is a link to external data (e.g. a GeoJSON file). That is different from a whole location given as `{ uri }`, which reuses an existing location record.
 - Dates are ISO 8601 date-times (`"2024-03-01T00:00:00Z"`), not bare dates. `endDate` must not be before `startDate`.
 - A `description` is a string, a Leaflet document (it needs its `$type`, `"pub.leaflet.pages.linearDocument"`) or `{ uri }` of an existing record of any type. A `{ uri }` is read once and stored as a strong reference; the SDK never creates the document record, and a handle instead of a DID throws a `TypeError`.
-- Not supported yet: `signatures`. Every update operation removes a record's existing `signatures`: each covers the exact content it signed, so none is valid for the new version, and the SDK does not sign.
+- Not supported yet: `signatures`. `updateActivity` keeps a record's existing `signatures` as they are and does not re-sign it, so after an update an earlier signature no longer matches the content.
 
 ## Field reference
 
@@ -235,7 +235,7 @@ See [location.md](location.md#locationinput-appcertifiedlocation) for the fields
 
 ## `updateActivity`
 
-Updates an existing `org.hypercerts.claim.activity` record in your repository (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, Leaflet `description`, CEL `workScope`, untouched fields and any unknown/open fields (existing `signatures` are removed):
+Updates an existing `org.hypercerts.claim.activity` record in your repository (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, Leaflet `description`, CEL `workScope`, `signatures`, untouched fields and any unknown/open fields:
 
 ```ts
 import { updateActivity } from "@hypercerts-org/sdk/activity";

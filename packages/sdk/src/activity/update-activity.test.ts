@@ -85,6 +85,14 @@ describe("updateActivity", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps the stored signatures as they are", async () => {
+    const { context, puts } = fakeRepo({ records: { [activityUri]: baseStored } });
+
+    await updateActivity(context, { activity: { uri: activityUri }, title: "Retitled" });
+
+    expect(puts[0]?.value.signatures).toEqual(lexParse(JSON.stringify(baseStored.signatures)));
+  });
+
   it("updates scalar fields with putRecord + swapRecord and preserves untouched fields", async () => {
     const { context, requests, puts } = fakeRepo({
       records: { [activityUri]: baseStored },
@@ -106,8 +114,6 @@ describe("updateActivity", () => {
       lexParse(
         JSON.stringify({
           ...baseStored,
-          // The old signatures do not cover the new content, so they are dropped.
-          signatures: undefined,
           title: "Reforestation Phase 1 (revised)",
           langs: ["en", "sv"],
         }),

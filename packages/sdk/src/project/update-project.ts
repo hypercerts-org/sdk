@@ -32,9 +32,8 @@ import type { ProjectActivityInput, ProjectActivityResult } from "./build-projec
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including `type`, `createdAt`,
- * non-plain `description`, and untouched `items`); `null` removes an optional field.
- * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
- * for the new version, and the SDK does not sign records.
+ * non-plain `description`, `signatures` and untouched `items`); `null` removes an optional field.
+ * `signatures` are neither checked nor re-signed.
  *
  * When `activities` is given, it replaces only the Project's Activity items while preserving any
  * non-Activity items (such as Features or child Collections) untouched. The new Activities take the
@@ -141,7 +140,7 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * Updates an existing Project (`org.hypercerts.collection` with `type: "project"`) in the
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`), preserving
  * `type`, `createdAt`, untouched fields, non-Activity items and the weights of Activities that are
- * kept. Existing `signatures` are removed.
+ * kept, and `signatures`.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no

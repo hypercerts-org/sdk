@@ -21,3 +21,12 @@ export const location = (name: string) => ({
   location: { string: "90.17,27.47" },
   name,
 });
+
+/** The `signatures` of a stored record: one inline `createdVia` signature, with bytes in it. */
+export const createdViaSignatures = [
+  {
+    $type: "app.certified.signature.defs#createdVia",
+    signature: { $bytes: "AQID" },
+    key: "did:web:app.example#key",
+  },
+];

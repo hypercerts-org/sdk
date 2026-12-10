@@ -1,8 +1,8 @@
-import type { LexMap } from "@atproto/lex";
+import { type LexMap, lexParse } from "@atproto/lex";
 import { describe, expect, it } from "vitest";
 import { CID, DID } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
-import { cidOf } from "../test-utils/records.js";
+import { cidOf, createdViaSignatures } from "../test-utils/records.js";
 import { addActivityToProject } from "./index.js";
 
 const ACTIVITY = "org.hypercerts.claim.activity";
@@ -67,6 +67,22 @@ describe("addActivityToProject", () => {
       { itemIdentifier: { uri: existing, cid: CID } },
     ]);
     expect(result.uri).toBe(projectUri);
+  });
+
+  it("keeps the Project's stored signatures as they are", async () => {
+    const existing = `at://${DID}/${ACTIVITY}/3k2a4b5c6d7e9`;
+    const signed = { ...project, signatures: createdViaSignatures };
+    const { context, puts } = fakeRepo({
+      existing: { [existing]: CID },
+      records: { [projectUri]: signed },
+    });
+
+    await addActivityToProject(context, {
+      project: { uri: projectUri },
+      activity: { uri: existing },
+    });
+
+    expect(puts[0]?.value.signatures).toEqual(lexParse(JSON.stringify(createdViaSignatures)));
   });
 
   describe("when the Activity is already an item", () => {

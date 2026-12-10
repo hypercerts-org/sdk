@@ -35,7 +35,7 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  *
  * @remarks
  * Works like {@link addActivityToCollection}, which also covers the `activity` forms, the
- * concurrency check, `deduplicate` and the removal of the Project's `signatures`. With
+ * concurrency check, `deduplicate` and the handling of the Project's `signatures`. With
  * `activity: { uri }` and `deduplicate` (the default), an Activity whose URI is already an item of
  * the Project is not added again: nothing is written and the call returns the Project as read with
  * `skipped: true`. It also checks that the Collection's type is `project`, before anything else; a

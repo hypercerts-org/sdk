@@ -100,7 +100,7 @@ again.skipped; // true when that Activity was already an item of the Collection
 - `collection.uri` must be `at://<did>/org.hypercerts.collection/<rkey>` with **your** DID. Another type of record, a handle, or another account's Collection throws `TypeError` before anything is sent.
 - `activity` is the Activity's own data or `{ uri }`, not wrapped in another `{ activity }`, and `uri` is never mixed with Activity fields. `weight` goes next to `activity`, not inside it, and is a positive decimal string of at most 100 characters.
 - `activity: { uri }` must be an Activity (a Feature or a Collection is a `TypeError`) with a DID. It is read once for its CID, which the item stores (a strong reference), and never changed. It may belong to another account if public; the PDS is found with the context's `didResolver` ([SKILL.md](../SKILL.md#2-create-the-context-once)).
-- The item is appended last. Everything else in the Collection (`createdAt`, existing items, unknown fields) is kept as it was. Existing `signatures` are removed: after the append they no longer match the content, and the SDK does not sign.
+- The item is appended last. Everything else in the Collection (`createdAt`, existing items, unknown fields, `signatures`) is kept as it was. `signatures` is not re-signed: after the append, an earlier signature no longer matches the content.
 - A Collection that holds 1000 items is full: `Error`, nothing written. A Collection that does not exist or is not a valid `org.hypercerts.collection` record: `RecordResolutionError` (`reason` `"not_found"` or `"invalid"`), nothing written. The repository's latest commit and the second read of the Collection come after a new Activity's uploads, so a `RecordResolutionError` from either leaves those blobs uploaded.
 - Deduplication (`deduplicate`, default `true`, as in `addCollectionItems`): an `activity: { uri }` whose URI is already an item is **skipped**. The URI is compared as a string with the Collection the call reads first, so the Activity is not read, nothing is written, and the call returns `skipped: true` with the Collection as read. The check runs again on the read before the write, in case another writer listed it meanwhile: the Activity has been read by then, but nothing is written. A new Activity (its data) is never skipped: a second call creates a second Activity and a second item. Pass `deduplicate: false` to append an existing Activity that is already listed, which lists it twice. A full Collection (1000 items) still lets a listed Activity be skipped.
 - To add multiple items, Features, child Collections, or records of any other lexicon, use `addCollectionItems` below. Adding to another account's Collection is not supported.
@@ -128,7 +128,7 @@ Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `Write
 
 ## updateCollection
 
-Updates metadata on an existing `org.hypercerts.collection` record while preserving `type`, `items`, `createdAt` and any untouched fields (existing `signatures` are removed, because they do not cover the new content):
+Updates metadata on an existing `org.hypercerts.collection` record while preserving `type`, `items`, `createdAt`, `signatures` and any untouched fields:
 
 ```ts
 import { updateCollection } from "@hypercerts-org/sdk/collection";

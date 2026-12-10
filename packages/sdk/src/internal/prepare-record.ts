@@ -78,19 +78,3 @@ export async function prepareUpdate<S extends l.RecordSchema>(
   const cid = (await cidForLex(value)).toString();
   return { collection: schema.$type, rkey, value, ref: { uri, cid } };
 }
-
-/**
- * Prepares a new version of an existing record, under its `rkey`, without its `signatures`. Each
- * signature covers the CID of the exact content it signed (ATProtocol Attestation Specification),
- * so none is valid for a changed version, and an inline `#createdVia` names the application that
- * wrote that version. The SDK does not sign records, so the new version is unsigned.
- */
-export function prepareRewrite<S extends l.RecordSchema>(
-  did: DidString,
-  schema: S,
-  input: Omit<l.InferInput<S>, "$type">,
-  rkey: RecordKeyString,
-): Promise<PreparedRecord> {
-  const { signatures: _stale, ...unsigned } = input as Record<string, unknown>;
-  return prepareUpdate(did, schema, unsigned as Omit<l.InferInput<S>, "$type">, rkey);
-}

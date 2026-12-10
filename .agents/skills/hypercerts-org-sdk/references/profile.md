@@ -109,7 +109,7 @@ Every field is optional.
 
 ## updateProfile
 
-Updates (or creates at `self` if absent) the account's `app.certified.actor.profile` record, preserving `createdAt` and any untouched or extra fields (existing `signatures` are removed, because they do not cover the new content):
+Updates (or creates at `self` if absent) the account's `app.certified.actor.profile` record, preserving `createdAt` and any untouched or extra fields:
 
 ```ts
 import { updateProfile } from "@hypercerts-org/sdk/actor";

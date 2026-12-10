@@ -25,11 +25,8 @@ import {
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values; `null` removes an optional field.
- * `type`, `items`, `createdAt` and any extra fields on the stored record are always preserved
- * untouched.
- * Existing `signatures` are removed: each covers the exact content it signed, so none is valid
- * for the new version, and the SDK does not sign records.
- * To change `items`, use {@link addCollectionItems},
+ * `type`, `items`, `createdAt`, `signatures` and any extra fields on the stored record are always
+ * preserved untouched. To change `items`, use {@link addCollectionItems},
  * {@link removeCollectionItems} or {@link addActivityToCollection}.
  *
  * When `shortDescription` changes or is cleared and `shortDescriptionFacets` is omitted, any
@@ -103,7 +100,7 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
 /**
  * Updates metadata on an existing `org.hypercerts.collection` record in the signed-in account's
  * repository (or an organization's with `{ repo: orgDid }`), preserving `type`, `items`,
- * `createdAt` and any untouched fields. Existing `signatures` are removed.
+ * `createdAt`, `signatures` and any untouched fields.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no

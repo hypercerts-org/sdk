@@ -112,15 +112,10 @@ describe("addActivityToCollection with a new Activity", () => {
       itemIdentifier: { uri: result.activity.uri, cid: result.activity.cid },
       itemWeight: "0.25",
     };
-    // The old signatures do not cover the new content, so they are dropped.
-    const expected = {
-      ...populated,
-      signatures: undefined,
-      items: [...(populated.items as unknown[]), newItem],
-    };
+    const expected = { ...populated, items: [...(populated.items as unknown[]), newItem] };
     expect(update.value).toEqual(lexParse(JSON.stringify(expected)));
     // The CID the SDK computed for the updated Collection is the one the PDS computed from the wire
-    // bytes, including the blob reference.
+    // bytes, including the blob reference and the signature bytes the SDK carried over.
     expect(result.cid).toBe(update.cid);
   });
 

@@ -5,6 +5,7 @@ import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
+import { createdViaSignatures } from "../test-utils/records.js";
 import { addCollectionItems, RecordResolutionError, WriteRejectedError } from "./index.js";
 
 const COLLECTION = "org.hypercerts.collection";
@@ -82,6 +83,20 @@ describe("addCollectionItems", () => {
     }[];
     expect(writtenItems).toHaveLength(4);
     expect(writtenItems[2]?.itemWeight).toBe("2");
+  });
+
+  it("keeps the stored signatures as they are", async () => {
+    const signed: LexMap = { ...baseStored, signatures: createdViaSignatures };
+    const { context, puts } = fakeRepo({
+      records: { [collectionUri]: signed, ...existingRecords },
+    });
+
+    await addCollectionItems(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: profileUri }],
+    });
+
+    expect(puts[0]?.value.signatures).toEqual(lexParse(JSON.stringify(createdViaSignatures)));
   });
 
   it("deduplicates against stored items and within input.items by default, without fetching skipped duplicates", async () => {
