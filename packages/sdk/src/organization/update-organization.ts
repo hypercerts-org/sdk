@@ -151,7 +151,8 @@ const PATCH_FIELDS = [
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
  * @param input - At least one organization field to set or clear (`null` clears an optional field;
- *   omitted fields stay as they are), plus optional `expectedCid` for optimistic concurrency.
+ *   omitted fields stay as they are), plus optional `expectedCid`. Fails if the record changed since
+ *   it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an organization's
  *   record through the Certified Group Service.
  * @returns The organization record's URI (`at://<did>/app.certified.actor.organization/self`) and
