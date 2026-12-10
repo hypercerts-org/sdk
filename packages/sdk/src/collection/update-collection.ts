@@ -24,7 +24,7 @@ import {
 } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import {
-  type CreateVocabularyTagResult,
+  type VocabularyTagEntryResult,
   type VocabularyTagInput,
   vocabularyTagKind,
 } from "../tag/build-tag.js";
@@ -98,7 +98,7 @@ export interface UpdateCollectionResult extends StrongRef {
   /** Present when the call set `location` to a new or existing location (absent when omitted or cleared). */
   location?: SupportingRecordRef;
   /** Present when the call set `tags` to an array (absent when omitted or cleared). */
-  tags?: readonly CreateVocabularyTagResult[];
+  tags?: readonly VocabularyTagEntryResult[];
 }
 
 const MAX_COLLECTION_TAGS = 20;
@@ -256,7 +256,7 @@ export async function updateCollection(
     ...updated.ref,
     ...compact({
       location: plan.locationSlot && recordRef(plan.locationSlot, created, refOf),
-      tags: plan.tagSlots?.map((tag) => resultOf<CreateVocabularyTagResult>(tag, created, refOf)),
+      tags: plan.tagSlots?.map((tag) => resultOf<VocabularyTagEntryResult>(tag, created, refOf)),
     }),
   };
 }
