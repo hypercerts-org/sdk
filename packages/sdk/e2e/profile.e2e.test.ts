@@ -87,6 +87,7 @@ describe("updateProfile", () => {
       pronouns: "she/her",
       langs: ["en"],
     });
+    expect(created.created).toBe(true);
     const storedAfterCreate = await expectStored(user.client, created);
     expect(storedAfterCreate).toMatchObject({
       description: "Original bio",
@@ -101,6 +102,7 @@ describe("updateProfile", () => {
       pronouns: null,
       avatar: png(),
     });
+    expect(updated.created).toBe(false);
     const storedAfterUpdate = await expectStored(user.client, updated);
     expect(storedAfterUpdate).toMatchObject({
       description: "Original bio",

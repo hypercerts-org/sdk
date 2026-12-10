@@ -121,8 +121,10 @@ const updated = await updateProfile(context, {
   pronouns: null, // `null` clears an optional field; omitted fields stay untouched
   avatar: avatarFile, // Blob/File (uploaded), URL string, or null
 });
+updated.created; // false: the profile existed and was updated; true when the call created it at `self`
 ```
 
+- The result is `{ uri, cid, created }`: the profile's URI and new CID, and `created`, `true` when the repository had no profile and the call created it, `false` when it updated the existing one.
 - At least one patchable field is required (`{}` or `{ expectedCid }` alone throws `TypeError`).
 - `expectedCid`: pass a CID string to guard against concurrent edits, `null` to assert no profile exists yet, or omit (`undefined`) to guard against changes between read and write. A mismatch throws `WriteRejectedError` (`code: "InvalidSwap"`, `attempted: []`). `expectedCid` is checked before the first upload and again before the write, so a change that lands during the upload fails after the blobs are uploaded. A stale `expectedCid` fails every time: call again with the current CID, or without it.
 - Scalar fields and blob limits are validated before uploading `avatar`/`banner`.
