@@ -205,7 +205,7 @@ describe("addActivityToProject", () => {
         project: { uri: "at://did:plc:someoneelse/org.hypercerts.collection/3k2a4b5c6d7e8" },
         activity,
       },
-      /project\.uri is in the repository of did:plc:someoneelse.*own Projects/,
+      /project\.uri is in the repository of did:plc:someoneelse.*own Project records.*Pass the URI of one of them.*Nothing was sent\./,
     ],
   ])("sends nothing for %s", async (_, input, message) => {
     const { context, requests } = fakeRepo({ records: { [projectUri]: project } });

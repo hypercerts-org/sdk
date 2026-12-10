@@ -89,6 +89,7 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
   schema: collection.main,
   noun: "Project",
   targetField: "project",
+  required: ["title"],
   fields: {
     ...collectionMetadataSchemaFields,
     activities: l.optional(l.array(l.unknown(), { maxLength: MAX_COLLECTION_ITEMS })),
@@ -99,6 +100,11 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
       if (field in value) {
         throw new TypeError(`${build.operation}: input.${field} is not accepted: ${advice}.`);
       }
+    }
+    if ((value as { activities?: unknown }).activities === null) {
+      throw new TypeError(
+        `${build.operation}: input.activities cannot be null: pass [] to remove all Activities, or omit it to keep them.`,
+      );
     }
   },
   checkStored: (current, uri) =>

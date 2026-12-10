@@ -96,6 +96,7 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
   schema: collection.main,
   noun: "Collection",
   targetField: "collection",
+  required: ["title"],
   fields: collectionMetadataSchemaFields,
 });
 

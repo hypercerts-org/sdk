@@ -215,13 +215,7 @@ export async function updateActivity(
   options?: WriteOptions,
 ): Promise<UpdateActivityResult> {
   return runRecordPatch(context, ACTIVITY_PATCH_SPEC, input, options, (build, parsed) => {
-    if (
-      typeof parsed.startDate === "string" &&
-      typeof parsed.endDate === "string" &&
-      endsBeforeStart({ startDate: parsed.startDate, endDate: parsed.endDate })
-    ) {
-      throw new TypeError(`${build.operation}: input has an endDate before its startDate.`);
-    }
+    assertDatesInOrder(build.operation, parsed, parsed, parsed.activity.uri);
 
     const descriptionSlot = planNullableLongDescription(
       build,
@@ -257,13 +251,7 @@ export async function updateActivity(
       media: { image: [parsed.image, "image"] as const },
       buildRecord: (current, media, _extra, refOf, skipSlots) => {
         const scalars = patch.applyNullableFields(current, parsed, SCALAR_FIELDS);
-        const startDate = scalars.startDate as string | undefined;
-        const endDate = scalars.endDate as string | undefined;
-        if (endsBeforeStart({ startDate, endDate })) {
-          throw new TypeError(
-            `${build.operation}: the updated Activity has an endDate before its startDate. No record was written.`,
-          );
-        }
+        assertDatesInOrder(build.operation, parsed, scalars, parsed.activity.uri);
 
         const { shortDescription, shortDescriptionFacets } = patch.resolveShortDescription(
           "updateActivity",
@@ -335,6 +323,44 @@ export async function updateActivity(
       }),
     };
   });
+}
+
+// Fails when `result`, the dates the updated Activity would have, has an endDate before its
+// startDate. The message says which date the caller gave and which one the Activity already has,
+// because the stored one can be the cause.
+function assertDatesInOrder(
+  operation: string,
+  given: {
+    readonly startDate?: string | null | undefined;
+    readonly endDate?: string | null | undefined;
+  },
+  result: { readonly startDate?: unknown; readonly endDate?: unknown },
+  uri: string,
+): void {
+  const { startDate, endDate } = result;
+  if (typeof startDate !== "string" || typeof endDate !== "string") return;
+  if (!endsBeforeStart({ startDate, endDate })) return;
+
+  const givenStart = typeof given.startDate === "string";
+  const givenEnd = typeof given.endDate === "string";
+  if (givenStart && givenEnd) {
+    throw new TypeError(
+      `${operation}: input.endDate (${endDate}) is before input.startDate (${startDate}). Pass an endDate that is not before the startDate, or null to clear it. Nothing was sent.`,
+    );
+  }
+  if (givenEnd) {
+    throw new TypeError(
+      `${operation}: input.endDate (${endDate}) is before the startDate already stored on the Activity ${uri} (${startDate}). Pass an endDate that is not before it, or also pass input.startDate (or null to clear it). No record was written.`,
+    );
+  }
+  if (givenStart) {
+    throw new TypeError(
+      `${operation}: input.startDate (${startDate}) is after the endDate already stored on the Activity ${uri} (${endDate}). Pass a startDate that is not after it, or also pass input.endDate (or null to clear it). No record was written.`,
+    );
+  }
+  throw new TypeError(
+    `${operation}: the Activity ${uri} already stores an endDate (${endDate}) before its startDate (${startDate}). Pass input.startDate or input.endDate to correct it, or null to clear one. No record was written.`,
+  );
 }
 
 const MAX_LOCATIONS = 1000;
@@ -418,6 +444,7 @@ const ACTIVITY_PATCH_SPEC = createRecordPatchSpec({
   schema: activity.main,
   noun: "Activity",
   targetField: "activity",
+  required: ["title", "shortDescription"],
   fields: {
     title: optionalText,
     shortDescription: optionalText,

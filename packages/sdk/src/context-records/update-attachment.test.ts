@@ -262,6 +262,17 @@ describe("updateAttachment", () => {
     expect(emptyArr.puts[0]?.value.content).toEqual([]);
   });
 
+  it("refuses title: null, which a required field cannot take, before any request", async () => {
+    const { context, requests } = fakeRepo({ records: { [attachmentUri]: baseAttachment } });
+
+    await expect(
+      updateAttachment(context, { attachment: { uri: attachmentUri }, title: null as never }),
+    ).rejects.toThrow(
+      "updateAttachment: input.title cannot be null: it is required on the record. Omit it to keep the current value.",
+    );
+    expect(requests).toHaveLength(0);
+  });
+
   it("rejects an unknown { blobCid } before uploading any new Blobs", async () => {
     const { context, requests, puts } = fakeRepo({
       records: { [attachmentUri]: baseAttachment },

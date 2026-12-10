@@ -457,6 +457,7 @@ const ATTACHMENT_PATCH_SPEC = createRecordPatchSpec({
   schema: attachment.main,
   noun: "Attachment",
   targetField: "attachment",
+  required: ["title"],
   fields: {
     title: optionalText,
     subjects: nullableUnknownArray(MAX_SUBJECTS),

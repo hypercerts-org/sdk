@@ -120,6 +120,17 @@ describe("updateCollection", () => {
     expect(value.items).toEqual(baseStored.items);
   });
 
+  it("refuses title: null, which a required field cannot take, before any request", async () => {
+    const { context, requests } = fakeRepo({ records: { [collectionUri]: baseStored } });
+
+    await expect(
+      updateCollection(context, { collection: { uri: collectionUri }, title: null as never }),
+    ).rejects.toThrow(
+      "updateCollection: input.title cannot be null: it is required on the record. Omit it to keep the current value.",
+    );
+    expect(requests).toHaveLength(0);
+  });
+
   it("refuses shortDescriptionFacets when the Collection would have no shortDescription", async () => {
     const { context, puts } = fakeRepo({ records: { [collectionUri]: baseStored } });
 

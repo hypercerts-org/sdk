@@ -334,6 +334,22 @@ describe("updateProject", () => {
     expectTypeOf<UpdateProjectInput>().toHaveProperty("activities");
   });
 
+  it("refuses title: null and activities: null with what to do instead, before any request", async () => {
+    const { context, requests } = fakeRepo({ records: { [projectUri]: baseProject } });
+
+    await expect(
+      updateProject(context, { project: { uri: projectUri }, title: null as never }),
+    ).rejects.toThrow(
+      "updateProject: input.title cannot be null: it is required on the record. Omit it to keep the current value.",
+    );
+    await expect(
+      updateProject(context, { project: { uri: projectUri }, activities: null as never }),
+    ).rejects.toThrow(
+      "updateProject: input.activities cannot be null: pass [] to remove all Activities, or omit it to keep them.",
+    );
+    expect(requests).toHaveLength(0);
+  });
+
   it("refuses type and items fields with helpful TypeError before any network call", async () => {
     const { context, requests } = fakeRepo({ records: { [projectUri]: baseProject } });
 

@@ -174,34 +174,115 @@ describe("updateActivity", () => {
     expect("shortDescriptionFacets" in (changed.puts[0]?.value ?? {})).toBe(false);
   });
 
-  it("rejects endDate before startDate offline when both are given", async () => {
+  it("rejects endDate before startDate offline when both are given, naming both inputs", async () => {
     const { context, requests } = fakeRepo({ records: { [activityUri]: baseStored } });
 
-    await expect(
-      updateActivity(context, {
-        activity: { uri: activityUri },
-        startDate: "2026-08-01T00:00:00.000Z",
-        endDate: "2026-07-01T00:00:00.000Z",
-      }),
-    ).rejects.toThrow(TypeError);
+    const error = await updateActivity(context, {
+      activity: { uri: activityUri },
+      startDate: "2026-08-01T00:00:00.000Z",
+      endDate: "2026-07-01T00:00:00.000Z",
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toBe(
+      "updateActivity: input.endDate (2026-07-01T00:00:00.000Z) is before input.startDate (2026-08-01T00:00:00.000Z). Pass an endDate that is not before the startDate, or null to clear it. Nothing was sent.",
+    );
     expect(requests).toHaveLength(0);
   });
 
-  it("rejects endDate before stored startDate before uploading image", async () => {
+  it("rejects endDate before stored startDate before uploading image, saying the stored startDate is the cause", async () => {
     const { context, requests, puts } = fakeRepo({
       records: { [activityUri]: baseStored },
     });
     const image = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
 
-    await expect(
-      updateActivity(context, {
-        activity: { uri: activityUri },
-        endDate: "2025-12-01T00:00:00.000Z",
-        image,
-      }),
-    ).rejects.toThrow(/endDate before its startDate/);
+    const error = await updateActivity(context, {
+      activity: { uri: activityUri },
+      endDate: "2025-12-01T00:00:00.000Z",
+      image,
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toContain(
+      `input.endDate (2025-12-01T00:00:00.000Z) is before the startDate already stored on the Activity ${activityUri} (2026-01-01T00:00:00.000Z)`,
+    );
+    expect((error as Error).message).toContain("also pass input.startDate (or null to clear it)");
     expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
     expect(puts).toHaveLength(0);
+  });
+
+  it("rejects startDate after the stored endDate, saying the stored endDate is the cause", async () => {
+    const { context, puts } = fakeRepo({ records: { [activityUri]: baseStored } });
+
+    const error = await updateActivity(context, {
+      activity: { uri: activityUri },
+      startDate: "2026-09-01T00:00:00.000Z",
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toContain(
+      `input.startDate (2026-09-01T00:00:00.000Z) is after the endDate already stored on the Activity ${activityUri} (2026-06-01T00:00:00.000Z)`,
+    );
+    expect((error as Error).message).toContain("also pass input.endDate (or null to clear it)");
+    expect(puts).toHaveLength(0);
+  });
+
+  it("says what to do when the stored dates are already reversed and the update does not touch them", async () => {
+    const reversed: LexMap = {
+      ...baseStored,
+      startDate: "2026-09-01T00:00:00.000Z",
+      endDate: "2026-06-01T00:00:00.000Z",
+    };
+    const { context, puts } = fakeRepo({ records: { [activityUri]: reversed } });
+
+    const error = await updateActivity(context, {
+      activity: { uri: activityUri },
+      title: "Unrelated change",
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toContain(
+      `the Activity ${activityUri} already stores an endDate (2026-06-01T00:00:00.000Z) before its startDate (2026-09-01T00:00:00.000Z)`,
+    );
+    expect((error as Error).message).toContain(
+      "Pass input.startDate or input.endDate to correct it",
+    );
+    expect(puts).toHaveLength(0);
+  });
+
+  it.each(["title", "shortDescription"] as const)(
+    "refuses %s: null, which a required field cannot take, before any request",
+    async (field) => {
+      const { context, requests } = fakeRepo({ records: { [activityUri]: baseStored } });
+
+      const error = await updateActivity(context, {
+        activity: { uri: activityUri },
+        [field]: null as never,
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as Error).message).toBe(
+        `updateActivity: input.${field} cannot be null: it is required on the record. Omit it to keep the current value.`,
+      );
+      expect(requests).toHaveLength(0);
+    },
+  );
+
+  it("says what to do when the URI is in another repository", async () => {
+    const { context, requests } = fakeRepo({ records: { [activityUri]: baseStored } });
+    const otherUri = `at://did:plc:someoneelse/${ACTIVITY}/3k2a4b5c6d7e8`;
+
+    const error = await updateActivity(context, {
+      activity: { uri: otherUri },
+      title: "Nope",
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toMatch(
+      /input\.activity\.uri is in the repository of did:plc:someoneelse.*own Activity records: at:\/\/did:plc:someoneelse.*Pass the URI of one of them.*Nothing was sent\.$/,
+    );
+    expect((error as Error).message).not.toMatch(/Activitys/);
+    expect(requests).toHaveLength(0);
   });
 
   it("rejects oversized inline-only contributors before uploading image", async () => {

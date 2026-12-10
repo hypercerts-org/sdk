@@ -23,7 +23,7 @@ import {
 } from "./patch.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { readRecord, type StoredRecord } from "./resolve-record-ref.js";
-import type { ReferenceOf, Slot } from "./slots.js";
+import { isInputObject, type ReferenceOf, type Slot } from "./slots.js";
 import { type SubmitOptions, submitWrites } from "./submit-writes.js";
 
 /** Validated target after schema parsing: `cid`, when present, is a CID. */
@@ -50,7 +50,7 @@ export function parseOwnTargetUri(
     {
       collection: `it must be of type ${collection}`,
       repository: (did) =>
-        `${build.operation}: ${field}.uri is in the repository of ${did}, but this operation writes to ${describeWrittenRepo(build)} and changes only that repository's own ${noun}s: ${uri}.`,
+        `${build.operation}: ${field}.uri is in the repository of ${did}, but this operation writes to ${describeWrittenRepo(build)} and changes only that repository's own ${noun} records: ${uri}. Pass the URI of one of them, or pass { repo: orgDid } in the options to write to an organization's repository. Nothing was sent.`,
     },
     `${field}.uri`,
   ).rkey;
@@ -203,6 +203,8 @@ export interface RecordPatchSpec<
   readonly targetField: TField;
   readonly inputSchema: l.Schema<TParsed>;
   readonly patchFields: readonly (keyof TParsed & string)[];
+  /** Patch fields the record requires: `null` cannot clear them. */
+  readonly required: readonly (keyof TParsed & string)[];
   readonly checkStored?: ((current: l.InferOutput<TSchema>, uri: string) => void) | undefined;
   readonly beforeParse?: ((build: BuildContext, input: unknown) => void) | undefined;
 }
@@ -218,6 +220,8 @@ export function createRecordPatchSpec<
   readonly noun: string;
   readonly targetField: TField;
   readonly fields: TFields;
+  /** Fields the record requires, which only a value can change: `null` is refused with advice. */
+  readonly required?: readonly (keyof TFields & string)[] | undefined;
   readonly checkStored?: ((current: l.InferOutput<TSchema>, uri: string) => void) | undefined;
   readonly beforeParse?: ((build: BuildContext, input: unknown) => void) | undefined;
 }): RecordPatchSpec<
@@ -236,9 +240,27 @@ export function createRecordPatchSpec<
     targetField: config.targetField,
     inputSchema: strictObject(shape) as unknown as l.Schema<Parsed>,
     patchFields: Object.keys(config.fields) as (keyof Parsed & string)[],
+    required: config.required ?? [],
     checkStored: config.checkStored,
     beforeParse: config.beforeParse,
   };
+}
+
+// `null` clears an optional field, but a required one has to keep a value. Said here, because the
+// input schema would only report a string expected where `null` was given.
+function assertRequiredNotNull(
+  build: BuildContext,
+  input: unknown,
+  required: readonly string[],
+): void {
+  if (!isInputObject(input)) return;
+  for (const field of required) {
+    if ((input as Record<string, unknown>)[field] === null) {
+      throw new TypeError(
+        `${build.operation}: input.${field} cannot be null: it is required on the record. Omit it to keep the current value.`,
+      );
+    }
+  }
 }
 
 /**
@@ -279,6 +301,7 @@ export async function runRecordPatch<
 ): Promise<TResult> {
   const build = createBuildContext(context, spec.operation, writeOptions);
   spec.beforeParse?.(build, input);
+  assertRequiredNotNull(build, input, spec.required);
   const parsed = parseInput(build, "input", spec.inputSchema, input);
   const target = parsed[spec.targetField];
   const rkey = parseOwnTargetUri(
