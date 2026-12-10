@@ -68,7 +68,8 @@ type AddActivityResult = StrongRef & { activity: ActivityEntryResult; skipped: b
  * that cannot take the item, and what `submitWrites` throws.
  *
  * The second read of step 4 is checked for a listed Activity again, as `addCollectionItems` does,
- * because another writer may have added it since the first read; the call then writes nothing.
+ * because another writer may have added it since the first read; the call then writes nothing, but
+ * the Activity was read in step 3.
  */
 export async function addActivity(
   context: SDKContext,
