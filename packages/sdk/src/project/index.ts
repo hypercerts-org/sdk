@@ -38,9 +38,5 @@ export type {
 export { createProject } from "./create-project.js";
 export type { DeleteProjectInput } from "./delete-project.js";
 export { deleteProject } from "./delete-project.js";
-export type {
-  UpdateProjectActivityInput,
-  UpdateProjectInput,
-  UpdateProjectResult,
-} from "./update-project.js";
+export type { UpdateProjectInput, UpdateProjectResult } from "./update-project.js";
 export { updateProject } from "./update-project.js";

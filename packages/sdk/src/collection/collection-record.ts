@@ -67,7 +67,8 @@ export const validateStoredCollection = (
 /**
  * Fails before writing when appending `addingCount` items would exceed the lexicon's 1,000-item
  * limit. The operations check on their first read, before any upload, and again on their second
- * read, after uploads, so blobs may already be uploaded when the second check fails.
+ * read, after uploads, so blobs may already be uploaded when the second check fails. `counted`
+ * names what `currentCount` counts, for an operation that keeps only some of the items.
  */
 export function assertCollectionCapacity(
   build: BuildContext,
@@ -75,12 +76,13 @@ export function assertCollectionCapacity(
   uri: string,
   currentCount: number,
   addingCount: number,
+  counted = "items",
 ): void {
   if (currentCount + addingCount <= MAX_COLLECTION_ITEMS) return;
   const detail =
     addingCount === 1
-      ? `already lists ${currentCount} items, the most a ${noun} can hold (${MAX_COLLECTION_ITEMS})`
-      : `lists ${currentCount} items and adding ${addingCount} would reach ${currentCount + addingCount}, above the most a ${noun} can hold (${MAX_COLLECTION_ITEMS})`;
+      ? `already lists ${currentCount} ${counted}, the most a ${noun} can hold (${MAX_COLLECTION_ITEMS})`
+      : `lists ${currentCount} ${counted} and adding ${addingCount} would reach ${currentCount + addingCount}, above the most a ${noun} can hold (${MAX_COLLECTION_ITEMS})`;
   throw new Error(`${build.operation}: the ${noun} ${uri} ${detail}. No record was written.`);
 }
 

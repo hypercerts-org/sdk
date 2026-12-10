@@ -200,7 +200,7 @@ describe("addActivityToProject", () => {
 });
 
 describe("updateProject", () => {
-  it("patches metadata and activities while preserving weights, rejects stale cid, and refuses non-project Collections", async () => {
+  it("patches metadata and activities as given, rejects stale cid, and refuses non-project Collections", async () => {
     const act1 = await createActivity(user.context, base());
     const act2 = await createActivity(user.context, base());
     const project = await createProject(user.context, {
@@ -213,7 +213,7 @@ describe("updateProject", () => {
       project: { uri: project.uri, cid: project.cid },
       title: unique("E2E project updated"),
       activities: [
-        { activity: { uri: act1.uri } }, // omits weight -> keeps "3"
+        { activity: { uri: act1.uri } }, // omits weight -> none, though it had "3"
         { activity: { uri: act2.uri }, weight: "5" },
       ],
     });
@@ -223,7 +223,7 @@ describe("updateProject", () => {
     const stored = await expectStored(user.client, updated);
     expect(stored.type).toBe("project");
     expect(itemsOf(stored)).toEqual([
-      { itemIdentifier: refOnly(act1), itemWeight: "3" },
+      { itemIdentifier: refOnly(act1) },
       { itemIdentifier: refOnly(act2), itemWeight: "5" },
     ]);
 
