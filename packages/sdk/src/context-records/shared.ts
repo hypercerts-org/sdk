@@ -1,9 +1,7 @@
 import { l } from "@atproto/lex";
-import { creatorOf, creatorWithoutCreatedOf } from "../internal/create-record.js";
 import { blobOrUrl, strictObject } from "../internal/input.js";
 import { mediaValue } from "../internal/media.js";
 import { type FieldTransform, type ReferenceField, references } from "../internal/record-kind.js";
-import type { StrongRef } from "../internal/resolve-record-ref.js";
 import { type ExistingRecord, isExistingRecord } from "../internal/slots.js";
 import { locationKind } from "../location/create-location.js";
 
@@ -68,4 +66,5 @@ export const locationReference: ReferenceField = references.one(() => locationKi
 export const locationsReference: ReferenceField = references.many(() => locationKind);
 
 /** Re-exported so the context records import everything they share from one place. */
-export { creatorOf, creatorWithoutCreatedOf, type StrongRef };
+export { creatorOf, creatorWithoutCreatedOf } from "../internal/create-record.js";
+export type { StrongRef } from "../internal/resolve-record-ref.js";
