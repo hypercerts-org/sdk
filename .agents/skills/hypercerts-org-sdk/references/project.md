@@ -94,7 +94,7 @@ Not supported: `type` and `items` (a Project is always `type: "project"`; its it
 
 ## addActivityToProject
 
-`addActivityToProject(context, { project: { uri }, activity, weight? })` appends an Activity to an **existing** Project in your repo (one `applyWrites` commit for a new Activity, one `putRecord` for `{ uri }`). It is [`addActivityToCollection`](collection.md#addactivitytocollection) for a Collection of type `project`: the input names it `project`, and the result has the same shape.
+`addActivityToProject(context, { project: { uri }, activity, weight?, deduplicate? })` appends an Activity to an **existing** Project in your repo (one `applyWrites` commit for a new Activity, one `putRecord` for `{ uri }`). It is [`addActivityToCollection`](collection.md#addactivitytocollection) for a Collection of type `project`: the input names it `project`, and the result has the same shape.
 
 ```ts
 import { addActivityToProject } from "@hypercerts-org/sdk/project";
@@ -109,17 +109,19 @@ const added = await addActivityToProject(context, {
 added.activity; // { uri, cid, created: true, locations: [], contributors: [] }
 added.uri; // the Project's URI, unchanged
 added.cid; // the CID of the Project's new version
+added.skipped; // false: the Activity was appended
 
-await addActivityToProject(context, {
+const again = await addActivityToProject(context, {
   project,
   activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" }, // reused
 });
+again.skipped; // true when that Activity was already an item of the Project: nothing was written
 ```
 
-- `activity` is the data of a new Activity or `{ uri }` of an existing one, never both; `weight` goes beside it, not inside. Validation, the item's position and weight, `signatures`, the 1000-item limit, no deduplication, `InvalidSwap` and uploads are all as in [addActivityToCollection](collection.md#addactivitytocollection).
-- The Collection must have `type: "project"`. Any other type, or none, is a `TypeError` that names `addActivityToCollection`; the check also runs on the second read, so a Collection that stopped being a Project in between is refused. A Collection of another type: use `addActivityToCollection`.
+- `activity` is the data of a new Activity or `{ uri }` of an existing one, never both; `weight` goes beside it, not inside. Validation, the item's position and weight, `signatures`, the 1000-item limit, `deduplicate` (default `true`: an `activity: { uri }` that is already an item is skipped without reading it, nothing is written, and the result has `skipped: true`), `InvalidSwap` and uploads are all as in [addActivityToCollection](collection.md#addactivitytocollection).
+- The Collection must have `type: "project"`. Any other type, or none, is a `TypeError` that names `addActivityToCollection`; the check runs before anything else, so also before a listed Activity is skipped, and again on the second read, so a Collection that stopped being a Project in between is refused. A Collection of another type: use `addActivityToCollection`.
 - `project` is `{ uri }`, never a bare string, and must be your own Project, with a DID. Another account's Project is a `TypeError`.
-- After `WriteOutcomeUnknownError`, `attempted` lists the new records and, last, the Project (only the Project for a `{ uri }`). Compare the Project's stored CID with the Project entry of `attempted`: a match means the append applied, so do not retry; any other CID is inconclusive, so reconcile `items` by hand before retrying, or you add a second item.
+- After `WriteOutcomeUnknownError`, `attempted` lists the new records and, last, the Project (only the Project for a `{ uri }`). Compare the Project's stored CID with the Project entry of `attempted`: a match means the append applied, so do not retry; any other CID is inconclusive. With the default `deduplicate`, calling again with a `{ uri }` is safe: if the append applied, it returns `skipped: true` and writes nothing. A new Activity, or `deduplicate: false`, can add a second item, so reconcile `items` by hand first.
 
 ### `AddActivityToProjectInput`
 
@@ -128,6 +130,7 @@ await addActivityToProject(context, {
 | `project`    | `{ uri }`                 | Required. `at://<your did>/org.hypercerts.collection/<rkey>` of a Collection with `type: "project"`.  |
 | `activity`   | `ActivityInput \| { uri }` | Required. The data of a new Activity or `{ uri }` of an existing one. See [activity.md](activity.md).   |
 | `weight`     | `string`                  | Optional. Positive decimal string, at most 100 characters.                                             |
+| `deduplicate` | `boolean`                | Optional, default `true`. Skips an `activity: { uri }` that is already an item; a new Activity is never skipped. |
 
 ## `deleteProject`
 

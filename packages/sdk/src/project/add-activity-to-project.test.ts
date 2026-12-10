@@ -41,6 +41,7 @@ describe("addActivityToProject", () => {
       uri: projectUri,
       cid: update.cid,
       activity: { ...refTo(created), created: true, locations: [], contributors: [] },
+      skipped: false,
     });
   });
 
@@ -66,6 +67,77 @@ describe("addActivityToProject", () => {
       { itemIdentifier: { uri: existing, cid: CID } },
     ]);
     expect(result.uri).toBe(projectUri);
+  });
+
+  describe("when the Activity is already an item", () => {
+    const listedUri = `at://${DID}/${ACTIVITY}/3jzfcijpj2z2a`;
+
+    it("skips it: reads only the Project, writes nothing, and returns the Project as read", async () => {
+      // The Activity is not registered with the fake, so reading it would fail the call.
+      const { context, requests, puts, creates, updates } = fakeRepo({
+        records: { [projectUri]: project },
+      });
+
+      const result = await addActivityToProject(context, {
+        project: { uri: projectUri },
+        activity: { uri: listedUri },
+      });
+
+      expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
+      expect([puts, creates, updates]).toEqual([[], [], []]);
+      expect(result).toEqual({
+        uri: projectUri,
+        cid: await cidOf(project),
+        activity: { uri: listedUri, cid: CID, created: false },
+        skipped: true,
+      });
+    });
+
+    it("appends it again with `deduplicate: false`", async () => {
+      const { context, puts } = fakeRepo({
+        existing: { [listedUri]: CID },
+        records: { [projectUri]: project },
+      });
+
+      const result = await addActivityToProject(context, {
+        project: { uri: projectUri },
+        activity: { uri: listedUri },
+        deduplicate: false,
+      });
+
+      expect(result.skipped).toBe(false);
+      expect(puts[0]?.value.items).toEqual([
+        ...project.items,
+        { itemIdentifier: { uri: listedUri, cid: CID } },
+      ]);
+    });
+
+    it("checks the Project's type before skipping", async () => {
+      const { context, puts } = fakeRepo({
+        records: { [projectUri]: { ...project, type: "portfolio" } },
+      });
+
+      await expect(
+        addActivityToProject(context, {
+          project: { uri: projectUri },
+          activity: { uri: listedUri },
+        }),
+      ).rejects.toThrow(/that has type "portfolio"/);
+
+      expect(puts).toEqual([]);
+    });
+
+    it("never skips a new Activity", async () => {
+      const { context, creates } = fakeRepo({ records: { [projectUri]: project } });
+
+      const result = await addActivityToProject(context, {
+        project: { uri: projectUri },
+        activity,
+      });
+
+      expect(result.skipped).toBe(false);
+      expect(creates[0]).toHaveLength(1);
+    });
   });
 
   it.each([
@@ -124,7 +196,7 @@ describe("addActivityToProject", () => {
     [
       "`collection` in place of `project`",
       { collection: { uri: projectUri }, activity },
-      /Allowed fields: project, activity, weight/,
+      /Allowed fields: project, activity, weight, deduplicate/,
     ],
     ["a bare URI string as `project`", { project: projectUri, activity }, /invalid input\.project/],
     [
