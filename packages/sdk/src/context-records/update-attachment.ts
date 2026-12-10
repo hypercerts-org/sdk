@@ -2,6 +2,8 @@ import { l, type UriString } from "@atproto/lex";
 import * as attachment from "@hypercerts-org/lexicon/org/hypercerts/context/attachment";
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import type { SDKContext } from "../context.js";
+import { WriteRejectedError } from "../errors.js";
+import type { BuildContext } from "../internal/build-context.js";
 import {
   cidString,
   compact,
@@ -162,8 +164,7 @@ export interface UpdateAttachmentResult extends StrongRef {
  *   records in one write, a URI that is not an `org.hypercerts.context.attachment` record or
  *   belongs to another repository, or a resulting record that fails lexicon validation. Input,
  *   scalar, `{ blobCid }` and supporting-record checks run before `content` blob uploads; nothing
- *   is written. A `{ blobCid }` that disappears from the stored Attachment while `content` is
- *   uploading is found after the uploads, which are not rolled back.
+ *   is written.
  * @throws {@link RecordResolutionError} The Attachment, a referenced `{ uri }` record or a
  *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
  *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);
@@ -176,9 +177,10 @@ export interface UpdateAttachmentResult extends StrongRef {
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `attachment.cid` does not match or the Attachment (or repo, when
- *   also creating a new location or tags) changed concurrently. Nothing was written. Without a
- *   pinned `attachment.cid`, call again to read afresh; a stale `attachment.cid` fails again, so
- *   call again without it, or with the Attachment's current CID.
+ *   also creating a new location or tags) changed concurrently, or a `{ blobCid }` that the first
+ *   read found is no longer in the stored `content` on the read after the uploads. Nothing was
+ *   written. Without a pinned `attachment.cid`, call again to read afresh; a stale
+ *   `attachment.cid` fails again, so call again without it, or with the Attachment's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
@@ -201,10 +203,11 @@ export interface UpdateAttachmentResult extends StrongRef {
  * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read before
  * the uploads and again before the write, and every `{ blobCid }` is checked on both reads. With
  * `attachment.cid`, both reads must still have that CID. A change that lands during the uploads
- * therefore fails after the blobs are uploaded: with `InvalidSwap` when `attachment.cid` no longer
- * matches, and with `TypeError` for a `{ blobCid }` that the second read no longer finds in the
- * stored `content`. Without `attachment.cid`, the fields you did not pass are taken from the second
- * read, and the write fails only if the Attachment changes after that read.
+ * therefore fails after the blobs are uploaded, with `InvalidSwap`: when `attachment.cid` no longer
+ * matches, and also for a `{ blobCid }` that the second read no longer finds in the stored
+ * `content`, with or without `attachment.cid`. (A `{ blobCid }` that the first read does not find is
+ * a `TypeError`, before any upload.) Without `attachment.cid`, the fields you did not pass are
+ * taken from the second read, and the write fails only if the Attachment changes after that read.
  *
  * @example
  * ```ts
@@ -255,8 +258,11 @@ export async function updateAttachment(
     );
     const tagSlots = patch.planPatchedSlots(build, "input.tags", parsed.tags, vocabularyTagKind);
 
+    const slots = patch.collectSlots(subjectSlots, descriptionSlot, locationSlot, tagSlots);
+    const rereads = patch.rereadsRecord(slots, hasContentBlobs);
+
     return {
-      slots: patch.collectSlots(subjectSlots, descriptionSlot, locationSlot, tagSlots),
+      slots,
       media: {},
       extraBlobs: hasContentBlobs,
       uploadExtra: hasContentBlobs
@@ -287,13 +293,13 @@ export async function updateAttachment(
           current,
           parsed,
         );
-        const content = buildPatchedContent(
-          current.content,
-          parsed.content,
-          uploadedContent,
-          skipSlots,
-          build.uploads.size > 0,
-        );
+        const content = buildPatchedContent(build, parsed.attachment.uri, current.content, {
+          incoming: parsed.content,
+          uploaded: uploadedContent,
+          skipBlobs: skipSlots,
+          // The final build runs on the second read when there is one, and the preview on the first.
+          secondRead: rereads && !skipSlots,
+        });
 
         return compact({
           ...scalars,
@@ -341,25 +347,25 @@ export async function updateAttachment(
 type StoredContentEntry = NonNullable<attachment.Main["content"]>[number];
 
 function buildPatchedContent(
+  build: BuildContext,
+  uri: string,
   current: attachment.Main["content"] | undefined,
-  incoming: readonly UpdateAttachmentContentItem[] | null | undefined,
-  uploaded: ReadonlyMap<number, l.$Typed<defs.SmallBlob>> | undefined,
-  skipBlobs: boolean,
-  afterUploads: boolean,
+  resolution: ContentInput,
 ): StoredContentEntry[] | undefined {
+  const { incoming } = resolution;
   if (incoming === undefined) return current;
   if (incoming === null) return undefined;
 
-  const resolution: ContentResolution = {
+  const context: ContentResolution = {
+    ...resolution,
+    build,
+    uri,
     storedBlobs: indexStoredBlobs(current),
-    uploaded,
-    skipBlobs,
-    afterUploads,
   };
   const out: StoredContentEntry[] = [];
   // Input order is the order of the stored `content`.
   for (const [i, item] of incoming.entries()) {
-    const entry = resolveContentItem(item, i, resolution);
+    const entry = resolveContentItem(item, i, context);
     if (entry !== undefined) out.push(entry);
   }
   return out;
@@ -378,13 +384,22 @@ function indexStoredBlobs(
   return byCid;
 }
 
-interface ContentResolution {
-  readonly storedBlobs: ReadonlyMap<string, StoredContentEntry>;
+interface ContentInput {
+  readonly incoming: readonly UpdateAttachmentContentItem[] | null | undefined;
   readonly uploaded: ReadonlyMap<number, l.$Typed<defs.SmallBlob>> | undefined;
   /** The pre-upload preview: a Blob has not been uploaded yet, so it has no entry. */
   readonly skipBlobs: boolean;
-  /** Whether blobs were already uploaded, for the message of a failure. */
-  readonly afterUploads: boolean;
+  /**
+   * Whether the stored content comes from the read after the uploads, which the first read already
+   * found a `{ blobCid }` in: one missing now means the Attachment changed during the call.
+   */
+  readonly secondRead: boolean;
+}
+
+interface ContentResolution extends ContentInput {
+  readonly build: BuildContext;
+  readonly uri: string;
+  readonly storedBlobs: ReadonlyMap<string, StoredContentEntry>;
 }
 
 // The stored entry for item `i` of the new `content`: a URL, the blob uploaded for a Blob (none
@@ -392,17 +407,37 @@ interface ContentResolution {
 function resolveContentItem(
   item: UpdateAttachmentContentItem,
   i: number,
-  { storedBlobs, uploaded, skipBlobs, afterUploads }: ContentResolution,
+  context: ContentResolution,
 ): StoredContentEntry | undefined {
   if (typeof item === "string") return defs.uri.build({ uri: item as UriString });
-  if (isBlob(item)) return skipBlobs ? undefined : uploaded?.get(i);
-  const kept = storedBlobs.get(item.blobCid);
-  if (kept === undefined) {
-    throw new TypeError(
-      `updateAttachment: input.content[${i}].blobCid (${item.blobCid}) is not present in the stored Attachment's content. Pass a new Blob to upload or omit it. Nothing was written${afterUploads ? " (blobs uploaded earlier in this call are not rolled back)" : ""}.`,
+  if (isBlob(item)) return context.skipBlobs ? undefined : context.uploaded?.get(i);
+  const kept = context.storedBlobs.get(item.blobCid);
+  if (kept === undefined) throw missingKeptBlob(`input.content[${i}]`, item.blobCid, context);
+  return kept;
+}
+
+// A `{ blobCid }` the first read does not hold is the caller's mistake (`TypeError`). One the first
+// read held and the second does not is a change made by someone else during the call, the conflict
+// a pinned `cid` reports as `InvalidSwap`, so a caller that reads again on it also catches this.
+function missingKeptBlob(
+  field: string,
+  blobCid: string,
+  { build, uri, secondRead }: ContentResolution,
+): TypeError | WriteRejectedError {
+  if (!secondRead) {
+    return new TypeError(
+      `${build.operation}: ${field}.blobCid (${blobCid}) is not present in the stored Attachment's content. Pass a new Blob to upload or omit it. Nothing was written.`,
     );
   }
-  return kept;
+  const outcome =
+    build.uploads.size > 0
+      ? "nothing was written (blobs uploaded earlier in this call are not rolled back)"
+      : "nothing was written";
+  return new WriteRejectedError(
+    `${build.operation}: ${field}.blobCid (${blobCid}) is no longer in the content of the Attachment ${uri}, which changed while this call was running, so ${outcome}. The SDK neither retries nor merges. Read the Attachment afresh and call again.`,
+    [],
+    { status: 400, code: "InvalidSwap" },
+  );
 }
 
 const MAX_SUBJECTS = 100;

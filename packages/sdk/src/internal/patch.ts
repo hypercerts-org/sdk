@@ -121,6 +121,15 @@ export function resolvePatchedSlots<T>(
   return slots?.map((slot) => refOf?.(slot)) as readonly T[] | undefined;
 }
 
+/**
+ * Whether `preparePatchWrites` reads the record a second time: it does when it makes any request
+ * after the first read (supporting slots to prepare, or blobs to upload). An update whose result
+ * depends on what the record held at the first read uses this to tell the two reads apart.
+ */
+export function rereadsRecord(slots: readonly Slot[], uploadsBlobs: boolean): boolean {
+  return slots.length > 0 || uploadsBlobs;
+}
+
 /** Flattens optional single slots and slot arrays into one array for `prepareSlots`. */
 export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undefined)[]): Slot[] {
   const out: Slot[] = [];
@@ -184,7 +193,7 @@ export async function preparePatchWrites<
   const initial = await read({ afterUploads: false });
   let state = initial;
 
-  const hasNetworkWork = slots.length > 0 || uploadsBlobs;
+  const hasNetworkWork = rereadsRecord(slots, uploadsBlobs);
   if (hasNetworkWork) validatePreview(state);
 
   const prepared =

@@ -268,12 +268,16 @@ describe("updateAttachment", () => {
     });
     const newPdf = new Blob([new Uint8Array([1, 2, 3])], { type: "application/pdf" });
 
-    await expect(
-      updateAttachment(context, {
-        attachment: { uri: attachmentUri },
-        content: [{ blobCid: BLOB_CID_B }, newPdf],
-      }),
-    ).rejects.toThrow(/is not present in the stored Attachment/);
+    const error = await updateAttachment(context, {
+      attachment: { uri: attachmentUri },
+      content: [{ blobCid: BLOB_CID_B }, newPdf],
+    }).catch((e: unknown) => e);
+
+    // On the first read it is the caller's mistake, not a change made by someone else.
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toMatch(
+      /is not present in the stored Attachment.*Nothing was written\./,
+    );
     expect(methods(requests)).not.toContain("com.atproto.repo.uploadBlob");
     expect(puts).toHaveLength(0);
   });
@@ -525,45 +529,52 @@ describe("updateAttachment", () => {
     expect(puts).toHaveLength(0);
   });
 
-  it("handles duplicate { blobCid }, deduplicates repeated Blob instances, rejects typeless Blobs, and reports upload / post-upload blobCid errors", async () => {
-    // Typeless Blob rejected offline before any network call
+  it("rejects a Blob without a MIME type before any request", async () => {
     const typeless = new Blob([new Uint8Array([1, 2, 3])]);
     const valid = new Blob([new Uint8Array([4, 5, 6])], { type: "application/pdf" });
-    const noTypeRepo = fakeRepo({ records: { [attachmentUri]: baseAttachment } });
+    const { context, requests } = fakeRepo({ records: { [attachmentUri]: baseAttachment } });
+
     await expect(
-      updateAttachment(noTypeRepo.context, {
+      updateAttachment(context, {
         attachment: { uri: attachmentUri },
         content: [valid, typeless],
       }),
     ).rejects.toThrow(/has no MIME type/);
-    expect(noTypeRepo.requests).toHaveLength(0);
+    expect(requests).toHaveLength(0);
+  });
 
-    // Duplicate { blobCid } and same Blob instance twice -> only 1 upload
-    const dedup = fakeRepo({ records: { [attachmentUri]: baseAttachment } });
-    await updateAttachment(dedup.context, {
+  it("stores a repeated { blobCid } twice and uploads a repeated Blob instance once", async () => {
+    const valid = new Blob([new Uint8Array([4, 5, 6])], { type: "application/pdf" });
+    const { context, requests, puts } = fakeRepo({ records: { [attachmentUri]: baseAttachment } });
+
+    await updateAttachment(context, {
       attachment: { uri: attachmentUri },
       content: [{ blobCid: BLOB_CID_A }, { blobCid: BLOB_CID_A }, valid, valid],
     });
-    expect(methods(dedup.requests).filter((m) => m === "com.atproto.repo.uploadBlob")).toHaveLength(
-      1,
-    );
-    expect(dedup.puts[0]?.value.content).toHaveLength(4);
 
-    // Upload failure names input.content[i]
-    const uploadFail = fakeRepo({
+    expect(methods(requests).filter((m) => m === "com.atproto.repo.uploadBlob")).toHaveLength(1);
+    expect(puts[0]?.value.content).toHaveLength(4);
+  });
+
+  it("names input.content[i] when an upload fails", async () => {
+    const valid = new Blob([new Uint8Array([4, 5, 6])], { type: "application/pdf" });
+    const { context } = fakeRepo({
       records: { [attachmentUri]: baseAttachment },
       uploadBlob: () => json(500, { error: "InternalServerError" }),
     });
+
     await expect(
-      updateAttachment(uploadFail.context, {
+      updateAttachment(context, {
         attachment: { uri: attachmentUri },
         content: ["https://example.org/a", valid],
       }),
     ).rejects.toThrow(/could not upload input\.content\[1\]/);
+  });
 
-    // Concurrent removal of kept { blobCid } between Read 1 & Read 2 notes that uploads are not rolled back
+  it("fails with InvalidSwap when a kept { blobCid } is gone on the read after the uploads", async () => {
+    const valid = new Blob([new Uint8Array([4, 5, 6])], { type: "application/pdf" });
     const raceRecords: Record<string, LexMap> = { [attachmentUri]: baseAttachment };
-    const race = fakeRepo({
+    const { context, puts } = fakeRepo({
       records: raceRecords,
       onRequest: (method) => {
         if (method === "com.atproto.repo.uploadBlob") {
@@ -571,12 +582,46 @@ describe("updateAttachment", () => {
         }
       },
     });
-    await expect(
-      updateAttachment(race.context, {
-        attachment: { uri: attachmentUri },
-        content: [{ blobCid: BLOB_CID_A }, valid],
-      }),
-    ).rejects.toThrow(/blobs uploaded earlier in this call are not rolled back/);
-    expect(race.puts).toHaveLength(0);
+
+    const error = await updateAttachment(context, {
+      attachment: { uri: attachmentUri },
+      content: [{ blobCid: BLOB_CID_A }, valid],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect((error as WriteRejectedError).code).toBe("InvalidSwap");
+    expect((error as WriteRejectedError).attempted).toEqual([]);
+    expect((error as Error).message).toMatch(/input\.content\[0\]\.blobCid \(.*\) is no longer in/);
+    expect((error as Error).message).toMatch(
+      /blobs uploaded earlier in this call are not rolled back/,
+    );
+    expect((error as Error).message).toMatch(/Read the Attachment afresh and call again\./);
+    expect(puts).toHaveLength(0);
+  });
+
+  it("fails with InvalidSwap, not TypeError, when a kept { blobCid } is gone on a second read that uploaded nothing", async () => {
+    const raceRecords: Record<string, LexMap> = { [attachmentUri]: baseAttachment };
+    let reads = 0;
+    const { context, puts } = fakeRepo({
+      records: raceRecords,
+      existing: { [subjectUri]: CID },
+      onRequest: (method) => {
+        // The target is read first, the subject next, then the target again.
+        if (method === "com.atproto.repo.getRecord" && ++reads === 2) {
+          raceRecords[attachmentUri] = { ...baseAttachment, content: [] };
+        }
+      },
+    });
+
+    const error = await updateAttachment(context, {
+      attachment: { uri: attachmentUri },
+      subjects: [{ uri: subjectUri }],
+      content: [{ blobCid: BLOB_CID_A }],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect((error as WriteRejectedError).code).toBe("InvalidSwap");
+    expect((error as Error).message).not.toMatch(/rolled back/);
+    expect(puts).toHaveLength(0);
   });
 });
