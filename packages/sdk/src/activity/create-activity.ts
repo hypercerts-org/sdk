@@ -44,7 +44,7 @@ import {
 import { submitWrites } from "../internal/submit-writes.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import {
-  type CreateWorkScopeTagResult,
+  type WorkScopeTagEntryResult,
   type WorkScopeTagInput,
   workScopeTagKind,
 } from "../tag/build-tag.js";
@@ -164,15 +164,11 @@ export interface ContributorResult {
  * input entry at the same index, whether it was created, reused or inline. Filter on `created`
  * for only the records this call wrote.
  */
-export interface CreateActivityResult {
-  /** The URI of the new Activity. */
-  uri: StrongRef["uri"];
-  /** The CID of the new Activity. */
-  cid: StrongRef["cid"];
+export interface CreateActivityResult extends StrongRef {
   /** The rights record, when the input had `rights`. */
   rights?: SupportingRecordRef;
   /** The work-scope tags of a CEL `workScope`, in input order. Absent for a free-form scope. */
-  workScope?: { usedTags: readonly CreateWorkScopeTagResult[] };
+  workScope?: { usedTags: readonly WorkScopeTagEntryResult[] };
   /** The location records, in input order. */
   locations: readonly SupportingRecordRef[];
   /** The contributors, in input order. */
@@ -623,7 +619,7 @@ function summarise(
       workScope?.kind === "cel"
         ? {
             usedTags: workScope.usedTags.map((tag) =>
-              resultOf<CreateWorkScopeTagResult>(tag, created, refOf),
+              resultOf<WorkScopeTagEntryResult>(tag, created, refOf),
             ),
           }
         : undefined,

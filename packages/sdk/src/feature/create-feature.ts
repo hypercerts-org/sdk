@@ -10,10 +10,11 @@ import {
   longDescriptionTransform,
 } from "../internal/long-description.js";
 import { type RecordKind, recordKind, references } from "../internal/record-kind.js";
+import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import {
-  type CreateVocabularyTagResult,
+  type VocabularyTagEntryResult,
   type VocabularyTagInput,
   vocabularyTagKind,
 } from "../tag/build-tag.js";
@@ -64,13 +65,9 @@ export interface FeatureInput {
  * or reused. A new tag nested in a new tag (`broader`) is reported under it. Filter on `created`
  * for only the records this call wrote.
  */
-export interface CreateFeatureResult {
-  /** The URI of the new Feature. */
-  uri: SupportingRecordRef["uri"];
-  /** The CID of the new Feature. */
-  cid: SupportingRecordRef["cid"];
+export interface CreateFeatureResult extends StrongRef {
   /** The vocabulary tags, in input order. */
-  tags: readonly CreateVocabularyTagResult[];
+  tags: readonly VocabularyTagEntryResult[];
   /** The locations, in input order. */
   locations: readonly SupportingRecordRef[];
 }
@@ -95,7 +92,7 @@ export const featureKind: RecordKind<FeatureInput> = recordKind(
 );
 
 export type FeatureTree = SupportingRecordRef & {
-  tags?: readonly CreateVocabularyTagResult[];
+  tags?: readonly VocabularyTagEntryResult[];
   locations?: readonly SupportingRecordRef[];
 };
 

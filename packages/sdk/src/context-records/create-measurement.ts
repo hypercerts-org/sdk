@@ -2,10 +2,11 @@ import { l } from "@atproto/lex";
 import * as measurement from "@hypercerts-org/lexicon/org/hypercerts/context/measurement";
 import { dateRange, optionalText } from "../internal/input.js";
 import { type RecordKind, recordKind } from "../internal/record-kind.js";
+import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 import type { LocationInput } from "../location/create-location.js";
 import {
-  creatorOf,
+  creatorWithoutCreatedOf,
   decimalString,
   didListInput,
   didListTransform,
@@ -61,17 +62,31 @@ export interface MeasurementInput {
 }
 
 /**
- * The result of {@link createMeasurement}, and what {@link createEvaluation} reports for each of its
- * measurements: the measurement's URI and CID with whether the call created it, and the locations
- * of a new one.
+ * What {@link createEvaluation} reports for each of its measurements: the measurement's URI and CID
+ * with whether the call created it, and the locations of a new one.
  *
  * @remarks
  * `subjects` and `locations` mirror the input and appear only on a measurement this call created
  * and only when its input had them. Each entry belongs to the input entry at the same index,
- * whether it was created or reused. The measurement {@link createMeasurement} returns is always
- * new (`created: true`).
+ * whether it was created or reused.
  */
-export interface CreateMeasurementResult extends SupportingRecordRef {
+export interface MeasurementEntryResult extends SupportingRecordRef {
+  /** The subjects with the CIDs they were pinned at. `created` is `false` for each. */
+  subjects?: readonly SupportingRecordRef[];
+  /** The locations, in input order. */
+  locations?: readonly SupportingRecordRef[];
+}
+
+/**
+ * The result of {@link createMeasurement}: the new measurement's URI and CID, and the references of
+ * its subjects and locations.
+ *
+ * @remarks
+ * `subjects` and `locations` mirror the input and appear only when its input had them. Each entry
+ * belongs to the input entry at the same index, whether it was created or reused. The measurement
+ * itself is always new, so it has no `created` flag.
+ */
+export interface CreateMeasurementResult extends StrongRef {
   /** The subjects with the CIDs they were pinned at. `created` is `false` for each. */
   subjects?: readonly SupportingRecordRef[];
   /** The locations, in input order. */
@@ -138,7 +153,7 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * authenticated; the records are created in that account's repo.
  * @param input - The measurement and the locations it needs. See {@link MeasurementInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
- * @returns The new Measurement's URI and CID with `created: true`, and the references of its
+ * @returns The new Measurement's URI and CID, and the references of its
  * locations in input order. See {@link CreateMeasurementResult}.
  * @throws {@link TypeError} If `input` has an unknown field, a `value` that is not a decimal
  * string (a number, `"1,234"`, `"1e3"`), an `endDate` before its `startDate`, a `measurers` entry
@@ -196,7 +211,7 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * });
  * ```
  */
-export const createMeasurement = creatorOf<MeasurementInput, CreateMeasurementResult>(
+export const createMeasurement = creatorWithoutCreatedOf<MeasurementInput, CreateMeasurementResult>(
   "createMeasurement",
   measurementKind,
 );

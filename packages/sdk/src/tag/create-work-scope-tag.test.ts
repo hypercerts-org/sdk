@@ -36,7 +36,7 @@ describe("createWorkScopeTag", () => {
         blob: { mimeType: "application/pdf", size: 6 },
       },
     });
-    expect(result).toEqual({ ...(write && refTo(write)), created: true });
+    expect(result).toEqual({ ...(write && refTo(write)) });
   });
 
   it("creates a new parent and an existing replacement in one write, parent first", async () => {
@@ -68,7 +68,6 @@ describe("createWorkScopeTag", () => {
     });
     expect(result).toEqual({
       ...mangrove,
-      created: true,
       parent: { ...ecosystem, created: true, parent: { ...restoration, created: true } },
       supersededBy: { uri: replacement, cid: CID, created: false },
     });

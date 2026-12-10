@@ -60,7 +60,7 @@ Every field that points at a record takes either the fields of a new record or `
 | Vocabulary tag | `broader[]`, `supersededBy` | vocabulary tags |
 | Work-scope tag | `parent`, `supersededBy`    | work-scope tags |
 
-New records nest to any depth, and the result mirrors the input (`result.broader[0].broader[0]`). An existing `{ uri }` must be of the right collection (a work-scope tag is not a vocabulary tag) and use a DID, or the call throws a `TypeError` naming the field. Order is kept and nothing is deduplicated. More than 200 new records in one call is a `TypeError` (the reference PDS's `applyWrites` limit); the SDK does not split it.
+The result is `{ uri, cid }` of the new tag, with no `created` (the tag is always new), plus the results for the tags it points at. New records nest to any depth, and the result mirrors the input (`result.broader[0].broader[0]`); each nested entry is `{ uri, cid, created }`, with `created: false` for an existing `{ uri }`. An existing `{ uri }` must be of the right collection (a work-scope tag is not a vocabulary tag) and use a DID, or the call throws a `TypeError` naming the field. Order is kept and nothing is deduplicated. More than 200 new records in one call is a `TypeError` (the reference PDS's `applyWrites` limit); the SDK does not split it.
 
 ## Pitfalls
 

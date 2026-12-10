@@ -53,6 +53,22 @@ export function creatorOf<T extends { createdAt?: string | undefined }, TResult>
 }
 
 /**
+ * Like `creatorOf`, but the top-level result is the new record's `StrongRef` with no `created`
+ * flag: the call always creates that record, so the flag would carry no information. Nested
+ * results keep theirs. `TResult` declares `uri` and `cid` and the nested results.
+ */
+export function creatorWithoutCreatedOf<
+  T extends { createdAt?: string | undefined },
+  TResult extends StrongRef,
+>(operation: string, kind: RecordKind<T>): StandaloneCreator<T, TResult> {
+  const create = creatorOf<T, TResult & { created: true }>(operation, kind);
+  return async (context, input, options) => {
+    const { created: _created, ...result } = await create(context, input, options);
+    return result as unknown as TResult;
+  };
+}
+
+/**
  * Like `creatorOf` for a record that points at no other record: returns only its URI and CID.
  *
  * Used by the standalone creators.

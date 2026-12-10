@@ -37,7 +37,7 @@ describe("createVocabularyTag", () => {
     const result = await createVocabularyTag(user.context, input);
 
     expect(result.uri).toBe(`at://${user.did}/${collections.vocabularyTag}/land-cover.${key}`);
-    expect(result.created).toBe(true);
+    expect("created" in result).toBe(false);
     expect(await expectStored(user.client, result)).toMatchObject({
       ...input,
       createdAt: expect.any(String),
