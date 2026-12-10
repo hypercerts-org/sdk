@@ -1,4 +1,4 @@
-import { creatorOf, type StandaloneCreator } from "../internal/create-record.js";
+import { creatorWithoutCreatedOf, type StandaloneCreator } from "../internal/create-record.js";
 import {
   type CreateWorkScopeTagResult,
   type WorkScopeTagInput,
@@ -24,7 +24,7 @@ import {
  * authenticated.
  * @param input - The tag's data. See {@link WorkScopeTagInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
- * @returns The new tag's URI and CID with `created: true`, and the results for the tags it points
+ * @returns The new tag's URI and CID, and the results for the tags it points
  * at. See {@link CreateWorkScopeTagResult}.
  * @throws {@link TypeError} If `input` has an unknown field, a `parent` or `supersededBy` that is
  * not a tag's data or `{ uri }` (or combines `uri` with other fields, or points at another type of
@@ -71,4 +71,4 @@ import {
  * ```
  */
 export const createWorkScopeTag: StandaloneCreator<WorkScopeTagInput, CreateWorkScopeTagResult> =
-  creatorOf("createWorkScopeTag", workScopeTagKind);
+  creatorWithoutCreatedOf("createWorkScopeTag", workScopeTagKind);

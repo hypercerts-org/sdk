@@ -4,7 +4,7 @@ import { type RecordKind, recordKind, references } from "../internal/record-kind
 import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 import type { LocationInput } from "../location/create-location.js";
 import {
-  type CreateMeasurementResult,
+  type MeasurementEntryResult,
   type MeasurementInput,
   measurementKind,
 } from "./create-measurement.js";
@@ -70,7 +70,7 @@ export interface CreateEvaluationResult extends StrongRef {
   /** The subject with the CID it was pinned at. `created` is `false`. */
   subject?: SupportingRecordRef;
   /** The measurements, in input order. */
-  measurements?: readonly CreateMeasurementResult[];
+  measurements?: readonly MeasurementEntryResult[];
   /** The location. */
   location?: SupportingRecordRef;
 }
