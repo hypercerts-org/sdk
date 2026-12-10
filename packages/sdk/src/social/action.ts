@@ -1,7 +1,7 @@
 import { isDidString, l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import { type RecordTarget, recordUri } from "../internal/delete-record.js";
 import { strictObject } from "../internal/input.js";
+import { type RecordTarget, recordUri } from "../internal/record-target.js";
 import { resolveRecordRef } from "../internal/resolve-record-ref.js";
 
 /** A record the action refers to, as `{ uri }`. */

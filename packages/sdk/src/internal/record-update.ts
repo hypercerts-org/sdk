@@ -10,7 +10,6 @@ import {
   parseOwnRecordUri,
   prepareUpdated,
 } from "./build-context.js";
-import { recordTarget } from "./delete-record.js";
 import { describeError } from "./describe.js";
 import { strictObject } from "./input.js";
 import type { MediaEntry } from "./media.js";
@@ -22,6 +21,7 @@ import {
   preparePatchWrites,
 } from "./patch.js";
 import type { PreparedRecord } from "./prepare-record.js";
+import { recordTarget } from "./record-target.js";
 import { readRecord, type StoredRecord } from "./resolve-record-ref.js";
 import { isInputObject, type ReferenceOf, type Slot } from "./slots.js";
 import { type SubmitOptions, submitWrites } from "./submit-writes.js";

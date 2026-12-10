@@ -2,7 +2,6 @@ import { l } from "@atproto/lex";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import * as cel from "@hypercerts-org/lexicon/org/hypercerts/workscope/cel";
 import type { SDKContext } from "../context.js";
-import type { RecordTarget } from "../internal/delete-record.js";
 import {
   compact,
   endsBeforeStart,
@@ -18,8 +17,10 @@ import {
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
-import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
+import type { MediaPatch } from "../internal/media.js";
+import { resolvePatchedMedia } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
+import type { RecordTarget } from "../internal/record-target.js";
 import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {

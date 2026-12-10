@@ -4,7 +4,6 @@ import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import type { SDKContext } from "../context.js";
 import { WriteRejectedError } from "../errors.js";
 import type { BuildContext } from "../internal/build-context.js";
-import type { RecordTarget } from "../internal/delete-record.js";
 import {
   cidString,
   compact,
@@ -24,6 +23,7 @@ import {
 } from "../internal/long-description.js";
 import { assertWithinLimits, mediaValue } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
+import type { RecordTarget } from "../internal/record-target.js";
 import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {

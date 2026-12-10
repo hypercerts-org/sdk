@@ -2,7 +2,6 @@ import { type CidString, l, type RecordKeyString } from "@atproto/lex";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import { type BuildContext, startCall } from "../internal/build-context.js";
-import { recordTarget } from "../internal/delete-record.js";
 import {
   compact,
   MAX_TAGS,
@@ -21,6 +20,7 @@ import {
 import { resolvePatchedMedia } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
 import type { PreparedRecord } from "../internal/prepare-record.js";
+import { recordTarget } from "../internal/record-target.js";
 import {
   type ParsedRecordTarget,
   parseOwnTargetUri,
@@ -41,7 +41,7 @@ import type { WriteOptions } from "../write-options.js";
  */
 export const MAX_COLLECTION_ITEMS = 1000;
 
-export type { RecordTarget } from "../internal/delete-record.js";
+export type { RecordTarget } from "../internal/record-target.js";
 
 /** Validates a stored `org.hypercerts.collection` record against its lexicon + optional check. */
 export const validateStoredCollection = (

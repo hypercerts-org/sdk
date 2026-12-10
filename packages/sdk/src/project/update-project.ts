@@ -17,9 +17,9 @@ import type {
 } from "../collection/update-collection.js";
 import type { SDKContext } from "../context.js";
 import { parseInput } from "../internal/build-context.js";
-import type { RecordTarget } from "../internal/delete-record.js";
 import { compact, strictObject } from "../internal/input.js";
 import { collectSlots } from "../internal/patch.js";
+import type { RecordTarget } from "../internal/record-target.js";
 import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
 import { collectionOf } from "../internal/resolve-record-ref.js";
 import { isInputObject } from "../internal/slots.js";
