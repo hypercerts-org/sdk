@@ -235,7 +235,7 @@ See [location.md](location.md#locationinput-appcertifiedlocation) for the fields
 
 ## `updateActivity`
 
-Updates an existing `org.hypercerts.claim.activity` record in your repository (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, Leaflet `description`, CEL `workScope`, `signatures`, untouched fields and any unknown/open fields:
+Updates an existing `org.hypercerts.claim.activity` record in your repository (or an organization's with `{ repo: orgDid }`). Omitted fields keep their value; `null` clears an optional field.
 
 ```ts
 import { updateActivity } from "@hypercerts-org/sdk/activity";
@@ -248,12 +248,20 @@ const updated = await updateActivity(context, {
 });
 ```
 
-- Required fields (`title`, `shortDescription`) cannot be set to `null`. At least one patchable field must be provided.
-- When `shortDescription` changes and `shortDescriptionFacets` is omitted, stale facets are dropped automatically. Facets given without `shortDescription` point into the stored summary: if it changes during the uploads, the update fails with `InvalidSwap`.
-- Supporting fields: `rights` accepts new record data, `{ uri }` of an existing record, or `null` to clear; `locations` is an array of new location data or `{ uri }` entries (for example `[{ uri }, newLocation]`), or `null` to clear; `contributors` accepts `{ identity, details?, weight? }` entries (with new record data, `{ uri }`, or `{ inline }`) or `null` to clear; `workScope` accepts a string, a CEL scope (`{ expression, usedTags, version?, createdAt? }`), or `null` to clear; `description` accepts plain text, a Leaflet document, `{ uri }` of an existing record (never new document data), or `null` to clear. When no new supporting records are created, the SDK sends a single `putRecord` + `swapRecord`; when creating new supporting records it sends one atomic `applyWrites` + `swapCommit` (or sequential CGS requests with `PartialWriteError` on `{ repo }`).
-- Updating an Activity does not rewrite Projects or Collections that reference its previous CID.
-- The Activity is read before the first upload and again before the write. With `activity.cid`, both reads must still have that CID, so a change that lands during an upload fails with `InvalidSwap` after the blobs are uploaded, and uploaded blobs are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). Without `cid`, the fields you did not pass are taken from the second read, and the write fails only if the Activity changes after that read. A stale `cid` fails every time: pass the current CID, or none.
-- An Activity or `{ uri }` that cannot be read, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), nothing written.
+- At least one field besides `activity`. `title` and `shortDescription` can't be `null`.
+- `activity`: `{ uri, cid? }`, not the whole result of `createActivity` (`TypeError`).
+- `shortDescription`: changing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
+- `startDate`, `endDate`: ISO 8601 | null. `endDate` can't be before `startDate`, stored dates included.
+- `image`: `Blob`/`File` (JPEG/PNG/WebP, up to 5 MB) | URL string | null
+- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `workScope`: string | `{ expression, usedTags, version?, createdAt? }` | null. `usedTags` entries: new work-scope tag | `{ uri }`.
+- `rights`: new data | `{ uri }` | null
+- `locations`: (new data | `{ uri }`)[] | null. Replaces the list; `[]` stores an empty list, only `null` removes the field.
+- `contributors`: `{ identity, details?, weight? }[]` | null. Replaces the list, like `locations`. `identity`, `details`: new data | `{ uri }` | `{ inline }`.
+- Doesn't touch `createdAt`, `signatures`, unknown fields, or Projects and Collections that point at the old version.
+- With `activity.cid`: fails (`InvalidSwap`) unless the Activity is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
+- Without `cid`: builds on the latest read; fails only if the Activity changes right before the write.
+- Read failures (the Activity, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
 ### `UpdateActivityInput`
 

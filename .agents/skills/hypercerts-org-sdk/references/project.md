@@ -94,7 +94,7 @@ Not supported: `type` and `items` (a Project is always `type: "project"`; its it
 
 ## `updateProject`
 
-Updates metadata and/or `activities` on an existing Project (`org.hypercerts.collection` with `type: "project"`) in your repo (or an organization's with `{ repo: orgDid }`):
+Updates metadata and/or `activities` on an existing Project (`org.hypercerts.collection` with `type: "project"`) in your repo (or an organization's with `{ repo: orgDid }`). Omitted fields keep their value; `null` clears an optional field.
 
 ```ts
 import { updateProject } from "@hypercerts-org/sdk/project";
@@ -111,12 +111,21 @@ const updated = await updateProject(context, {
 });
 ```
 
-- Verifies the stored Collection has `type: "project"`; refuses favorites or other Collection types with `TypeError` advising `updateCollection`. Passing `type` or `items` also throws `TypeError`: to change a Project's non-Activity items (Features, nested Collections), use `addCollectionItems` or `removeCollectionItems` from `@hypercerts-org/sdk/collection`. `updateCollection` changes only metadata, never `items`.
-- When `activities` is given, it replaces **only** `org.hypercerts.claim.activity` items and keeps non-Activity items (Features, nested Collections) in their order: the new Activities take the place of the first existing Activity, so non-Activity items that were before it stay before the new Activities, and the rest, also those that were between Activities, follow them. When the Project had no Activities, the new Activities go after all the other items. Combined count must stay ≤ 1,000. An entry `{ activity: { uri } }` without `weight` keeps the weight that URI has in the Project; `weight: null` removes it; a string sets it. A new Activity (the data of one) never keeps a weight. When the Project lists an Activity more than once, entries and stored items are matched by occurrence: the first entry for a URI takes the first stored weight for it (none if that item has none), the second entry the second, and entries beyond the stored count get none; an entry with its own `weight` still counts as an occurrence. URIs are matched as exact strings: a stored item that names the Activity with a handle (`at://alice.example.com/...`) is replaced, but its weight is not carried to the entry that names the Activity with its DID, so pass `weight` when you replace such an item. Entries are not deduplicated. Passing `activities: []` drops all Activity items; `items` is then stored as `[]` if no non-Activity items remain, never removed.
-- Omitted fields keep their existing values (including `type`, `createdAt`, Leaflet `description`, `signatures` and untouched `items`); `null` clears optional metadata fields (`shortDescription`, `shortDescriptionFacets`, `description`, `langs`, `avatar`, `banner`, `location`, `tags`).
-- Sends `putRecord` + `swapRecord` when no new records are created, or one atomic `applyWrites` + `swapCommit` when creating new Activities, location or tags (sequential CGS requests with `PartialWriteError` on `{ repo }`).
-- The Project is read before the first upload and again before the write. With `project.cid`, both reads must still have that CID, so a change that lands during an upload fails with `InvalidSwap` after the blobs are uploaded, and uploaded blobs are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). Without `cid`, the fields you did not pass are taken from the second read, and the write fails only if the Project changes after that read. A stale `cid` fails every time: pass the current CID, or none.
-- A Project or `{ uri }` that cannot be read, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), nothing written.
+- At least one field besides `project`. `title` can't be `null`. `type` and `items` throw `TypeError`, as does a stored Collection whose `type` is not `"project"` (use `updateCollection`).
+- `project`: `{ uri, cid? }`, not the whole result of `createProject` (`TypeError`).
+- `activities`: `{ activity: new data | { uri }, weight?: string | null }[]`. Replaces the Activity items, not `null`; `[]` stores `items: []` when no other items remain; at most 1000 items in all. Other items (Features, nested Collections) stay in order: the new Activities take the first stored Activity's place, earlier items stay before them, the rest follow. Change those with `addCollectionItems` / `removeCollectionItems`.
+  - `weight` on `{ uri }`: omitted keeps the stored weight of that URI, `null` removes it, a string sets it. A new Activity has none unless you set one.
+  - An Activity listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the 1st stored weight for it (none if that item has none), the 2nd the 2nd, extra entries none. An entry with its own `weight` still counts.
+  - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) is replaced but its weight is not carried to the DID form. Pass `weight` then.
+- `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
+- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `location`: new data | `{ uri }` | null
+- `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
+- `avatar`, `banner`: `Blob`/`File` | URL string | null
+- Doesn't touch `type`, `createdAt`, `signatures`, unknown fields, or non-Activity items (beyond the order above).
+- With `project.cid`: fails (`InvalidSwap`) unless the Project is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
+- Without `cid`: builds on the latest read, weights included; fails only if the Project changes right before the write.
+- Read failures (the Project, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
 ### `UpdateProjectInput`
 

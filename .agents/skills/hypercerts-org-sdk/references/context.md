@@ -147,7 +147,7 @@ Files (`content`, a new tag's `referenceDocument`, a new location's `{ blob }`) 
 
 ## `updateAttachment`
 
-Updates an existing `org.hypercerts.context.attachment` record in your repo (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, Leaflet `description`, `signatures` and any untouched fields:
+Updates an existing `org.hypercerts.context.attachment` record in your repo (or an organization's with `{ repo: orgDid }`). Omitted fields keep their value; `null` clears an optional field.
 
 ```ts
 import { updateAttachment } from "@hypercerts-org/sdk/context";
@@ -164,11 +164,20 @@ const updated = await updateAttachment(context, {
 });
 ```
 
-- Every `{ blobCid }` entry in `content` must match a `smallBlob` already present in the stored Attachment's `content` (checked before any new `Blob`s are uploaded; an unknown CID throws `TypeError`).
-- `title` is required on the record and cannot be `null`. Clearing or changing `shortDescription` without passing `shortDescriptionFacets` removes stale facets automatically; passing non-empty facets when the Attachment would have no `shortDescription` throws `TypeError`. Facets given without `shortDescription` point into the stored summary: if it changes during the uploads, the update fails with `InvalidSwap`.
-- Sends `putRecord` + `swapRecord` when no new `location` or `tags` are created, or one atomic `applyWrites` + `swapCommit` when creating them (sequential CGS requests with `PartialWriteError` on `{ repo }`).
-- The Attachment is read before the first upload and again before the write. With `attachment.cid`, both reads must still have that CID: a change that lands during an upload fails with `InvalidSwap` after the blobs are uploaded. Without `cid`, the fields you did not pass are taken from the second read, and the write fails only if the Attachment changes after that read. A `{ blobCid }` that the first read found but the second read no longer finds in the stored `content` throws `WriteRejectedError` with `code: "InvalidSwap"` (read the Attachment afresh and call again), also after the uploads, with or without `cid`. Uploaded blobs are not rolled back; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A stale `cid` fails every time: pass the current CID, or none.
-- An Attachment or `{ uri }` that cannot be read, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), nothing written.
+- At least one field besides `attachment`. `title` can't be `null`.
+- `attachment`: `{ uri, cid? }`, not the whole result of `createAttachment` (`TypeError`).
+- `content`: (`Blob`/`File` | URL string | `{ blobCid }`)[] | null. Replaces the list, in order (at most 100): a file you leave out is dropped. `{ blobCid }` keeps a file already stored in this Attachment without uploading it again; a CID not stored there throws `TypeError` before any upload.
+- `subjects`: `{ uri }[]` | null. Replaces the list (at most 100, any record type).
+- `contentType`, `capturedAt` (ISO 8601 with timezone), `langs`: value | null
+- `location`: new data | `{ uri }` | null
+- `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20). A taken new tag key throws `RecordAlreadyExistsError` before any upload.
+- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`); facets for an Attachment that would have no `shortDescription` throw `TypeError`. (`createAttachment` has no facets; `updateAttachment` does.)
+- For every list (`content`, `subjects`, `tags`), `[]` stores an empty list; only `null` removes the field.
+- Doesn't touch `createdAt`, `signatures` or unknown fields.
+- With `attachment.cid`: fails (`InvalidSwap`) unless the Attachment is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
+- Without `cid`: builds on the latest read; fails only if the Attachment changes right before the write. A `{ blobCid }` found on the first read but gone on the read after the uploads fails (`InvalidSwap`) with or without `cid`: read the Attachment afresh and call again.
+- Read failures (the Attachment, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
 ### `UpdateAttachmentInput`
 

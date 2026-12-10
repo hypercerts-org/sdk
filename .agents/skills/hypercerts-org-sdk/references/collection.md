@@ -128,7 +128,7 @@ Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `Write
 
 ## updateCollection
 
-Updates metadata on an existing `org.hypercerts.collection` record while preserving `type`, `items`, `createdAt`, `signatures` and any untouched fields:
+Updates metadata on an existing `org.hypercerts.collection` record (any `type`). Omitted fields keep their value; `null` clears an optional field.
 
 ```ts
 import { updateCollection } from "@hypercerts-org/sdk/collection";
@@ -142,13 +142,17 @@ const updated = await updateCollection(context, {
 });
 ```
 
-- Pass `{ uri, cid? }` — passing the full `CreateCollectionResult` throws `TypeError` because of its extra keys.
-- At least one patchable field is required (`{ collection }` alone throws `TypeError`). Omitted (`undefined`) fields keep their existing values; `null` removes optional fields. `type` cannot be changed.
-- Changing or clearing `shortDescription` without passing `shortDescriptionFacets` clears stale facets automatically; keeping the same `shortDescription` preserves existing facets. Facets given without `shortDescription` point into the stored summary: if it changes during the uploads, the update fails with `InvalidSwap`.
-- `{ uri }` in `description`, `location` and `tags` are strong references (read to pin their CID); URL strings in `avatar`/`banner` are stored as given. Supporting-record checks and `{ uri }` reads run before `avatar`/`banner` blobs are uploaded.
-- A Collection that does not exist or is not a valid `org.hypercerts.collection` record, an unreadable `{ uri }`, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"not_found"`, `"invalid"` or `"unavailable"`), nothing written. A taken tag key throws `RecordAlreadyExistsError` before anything is uploaded.
-- `Blob`/`File` values are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). The Collection is read before the uploads and again before the write, and a pinned `collection.cid` is checked both times: a change during the uploads fails with `InvalidSwap` after the blobs are uploaded. A stale `cid` fails every time, so pass the current CID or none.
-- Sends a single `putRecord` + `swapRecord` when no new `location`/`tags` are created, or one atomic `applyWrites` + `swapCommit` when creating them (on CGS, writes go record by record with `swapRecord` on the Collection and no `swapCommit`).
+- At least one field besides `collection`. `title` can't be `null`. `type` can't be changed, and `items` are never touched here (use `addCollectionItems` / `removeCollectionItems`).
+- `collection`: `{ uri, cid? }`, not the whole result of `createCollection` (`TypeError`).
+- `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`; keeping the same text keeps them. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
+- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `location`: new data | `{ uri }` | null
+- `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
+- `avatar`, `banner`: `Blob`/`File` | URL string | null
+- Doesn't touch `type`, `items`, `createdAt`, `signatures` or unknown fields.
+- With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
+- Without `cid`: builds on the latest read; fails only if the Collection changes right before the write.
+- Read failures (the Collection, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
 ### `UpdateCollectionInput`
 
@@ -182,12 +186,13 @@ const res = await addCollectionItems(context, {
 // res: { uri, cid, added, skipped, items }
 ```
 
-- All entries in `items` are validated before any network call (malformed URIs, invalid weights or unknown fields throw `TypeError` even if they would have been deduplicated).
-- With `deduplicate: true` (the default), `{ uri }` items already in the Collection or repeated earlier in `items` are skipped without fetching them. If every item is skipped, no write is sent and `added` is `0`. Pass `deduplicate: false` to append duplicates.
-- Enforces the 1,000-item lexicon cap after deduplication and the 200-record per-write cap before uploads.
-- A Collection that does not exist or is not a valid `org.hypercerts.collection` record, an unreadable `{ uri }` item, a new tag's key the SDK cannot check, or an unreadable latest commit throws `RecordResolutionError` (`reason` `"not_found"`, `"invalid"` or `"unavailable"`), nothing written. A taken tag key throws `RecordAlreadyExistsError` before anything is uploaded.
-- Files of new inline items are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). The Collection is read before the uploads and again before the write, and the pinned `collection.cid` and the 1,000-item cap are checked both times, so a change during the uploads fails after the blobs are uploaded. A stale `cid` fails every time, so pass the current CID or none.
-- Uses `putRecord` + `swapRecord` for `{ uri }`-only batches, or `applyWrites` + `swapCommit` when creating inline new items.
+- `collection`: `{ uri, cid? }`. `items`: `CollectionItemInput[]`, at least one: `{ activity | feature | collection | uri, weight? }`. All entries are validated before any request, so a bad URI or weight throws `TypeError` even for an entry that would be skipped.
+- `deduplicate` (default `true`): a `{ uri }` item already in the Collection, or listed earlier in `items`, is skipped without being read. Nothing is written when every item is skipped (`added: 0`). New inline items are never skipped; `deduplicate: false` appends duplicates.
+- At most 1000 items after deduplication and 200 new records per call, checked before any upload.
+- Doesn't touch the Collection's other fields, `signatures` included.
+- With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version, even if it changes during an upload of a new item's files; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
+- Without `cid`: builds on the latest read; fails only if the Collection changes right before the write.
+- Read failures (the Collection, a `{ uri }` item, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 
 ### `AddCollectionItemsInput`
 
@@ -211,11 +216,13 @@ const res = await removeCollectionItems(context, {
 // res: { uri, cid, removed }
 ```
 
-- Each entry in `items` must be strictly `{ uri }` (any AT-URI, including one with a handle, since it is only compared with what is stored) — passing `{ uri, cid }` (for example `item.itemIdentifier` directly) throws `TypeError`. Pass `{ uri: item.itemIdentifier.uri }`.
-- URIs are matched directly against stored `itemIdentifier.uri` values without fetching or deleting the referenced records.
-- Stores `items: []` when the last item is removed; returns `removed: 0` without writing when none of the URIs are present.
-- Uses a single `putRecord` + `swapRecord`. Safe to call again after `WriteOutcomeUnknownError`: a retry writes nothing if the items are already gone, and its error message says so. If you passed `collection.cid` and the first attempt did apply, the retry fails with `InvalidSwap`; leave `cid` out or pass the current one.
-- A Collection that does not exist or is not a valid `org.hypercerts.collection` record throws `RecordResolutionError` (`reason` `"not_found"`, `"invalid"` or `"unavailable"`), nothing written.
+- `items`: `{ uri }[]`, at least one, strictly `{ uri }`: `{ uri, cid }` (for example `item.itemIdentifier`) throws `TypeError`; pass `{ uri: item.itemIdentifier.uri }`. Any AT-URI works, handle form included. URIs are compared with the stored `itemIdentifier.uri` strings; the referenced records are not read or deleted.
+- Removes every matching entry. Returns `removed: 0` without writing when none match. Removing the last item stores `items: []`.
+- Doesn't touch the Collection's other fields, `signatures` included, or the records the items point at.
+- With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version. A stale `cid` always fails: pass the current one, or none.
+- Without `cid`: builds on the latest read; fails only if the Collection changes right before the write.
+- Read failures (the Collection) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
+- Safe to repeat after `WriteOutcomeUnknownError`: a repeat finds the items gone and writes nothing. If you passed `collection.cid` and the first attempt did apply, the repeat fails (`InvalidSwap`): leave `cid` out or pass the current one.
 
 ### `RemoveCollectionItemsInput`
 

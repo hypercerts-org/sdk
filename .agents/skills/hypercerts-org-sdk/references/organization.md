@@ -115,7 +115,7 @@ Every field is optional.
 
 ## updateOrganization
 
-Updates (or creates at `self` if absent) `app.certified.actor.organization/self`, preserving `createdAt`, non-plain `longDescription` values (such as a `LeafletDocument` or external record ref) when omitted, and any extra fields:
+Updates (or creates at `self` if absent) `app.certified.actor.organization/self`. Omitted fields keep their value; `null` clears an optional field.
 
 ```ts
 import { updateOrganization } from "@hypercerts-org/sdk/organization";
@@ -131,18 +131,21 @@ const updated = await updateOrganization(context, {
 updated.created; // false: the organization existed and was updated; true when the call created it at `self`
 ```
 
-- The result is the organization's `{ uri, cid }`, `created` (`true` when the repository had no organization and the call created it, `false` when it updated the existing one), and `location`, `additionalLocations` and `longDescription` when the call set them.
-- Only modifies `app.certified.actor.organization/self` — it never updates `app.certified.actor.profile/self` (use `updateProfile` for display name, avatar, banner, website and short description).
-- At least one patchable field is required (`{}` or `{ organization }` alone throws `TypeError`).
-- `organization: { cid }` (strict: only `cid`, a CID string): the update is written only if the stored organization has that CID. A mismatch, or a `cid` given when no organization exists, throws `WriteRejectedError` (`code: "InvalidSwap"`, `attempted: []`), nothing written. Omitted: the SDK updates whatever is stored, creates the organization if absent, and still fails if it changed between its read and its write. `organization.cid` is checked before the first upload and again before the write, so a change that lands during the uploads fails with `InvalidSwap` after the blobs are uploaded. A stale `cid` fails every time: call again with the current CID, or without `organization`.
-- There is no "must not exist" mode: to create an organization and fail if one exists, use `createOrganization` (it throws `OrganizationAlreadyExistsError`).
-- `{ uri }` in `location`, `additionalLocations` and `longDescription` are strong references: each record is read and its CID pinned. URL strings in `logo` and `urls` are stored as given.
-- Scalar fields and supporting slots (`{ uri }` reads, new locations) are validated/prepared before uploading a `logo` blob.
-- Uses `putRecord` + `swapRecord` when no new locations are created, or atomic `applyWrites` + `swapCommit` when creating new locations (on CGS, writes go record by record with `swapRecord` on updates and no `swapCommit`; mid-batch failures throw `PartialWriteError`).
-- With OAuth, the session needs both `create` and `update` on `app.certified.actor.organization` (plus `create` on `app.certified.location` when creating new locations).
-- An organization or `{ uri }` that cannot be read, a stored organization that is not valid, or an unreadable latest commit (when creating new locations) throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`); only `"unavailable"` is worth retrying. Nothing is written; if the read that fails is the one after a `logo` or new-location blob upload, the uploaded blobs are not rolled back.
-- A `logo` `Blob`/`File` and a new location's `{ blob }` are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
-- After `WriteOutcomeUnknownError`, `attempted` lists the new locations (if any) and, last, the organization; through CGS it lists only the request whose outcome is unknown. **Do not call again blindly**: a repeat reads the organization again and applies your patch to it, so it applies the change a second time if the first attempt succeeded, and creates the new locations again under new keys. Read the organization with `getRecord` first; pass locations that exist as `{ uri }`.
+- At least one field besides `organization` (`{}` or `{ organization }` alone throws `TypeError`).
+- `organization`: `{ cid }` only | omitted. Not `{ uri }`: the organization is always `self` in your repo.
+- `legalName`, `publicEmail`, `foundedDate`, `visibility`, `langs`: value | null (limits in the table)
+- `organizationType`: string[] | null. `urls`: `OrganizationUrl[]` | null. Both replace the list.
+- `logo`: `Blob`/`File` | URL string | null
+- `location`: new data | `{ uri }` | null
+- `additionalLocations`: (new data | `{ uri }`)[] | null. Replaces the list; at most 200 new records per call.
+- `longDescription`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- Creates the organization when none exists (`created: true`). The result is `{ uri, cid, created }` plus `location`, `additionalLocations` and `longDescription` when the call set them. To fail when one exists, use `createOrganization`.
+- Doesn't touch `createdAt`, `signatures`, unknown fields, or the account's profile (`updateProfile` changes that).
+- With `organization.cid`: fails (`InvalidSwap`) unless the stored organization has that CID, also when none exists, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or omit `organization`.
+- Without `cid`: builds on the latest read; fails only if the organization changes right before the write.
+- Read failures (the organization, a `{ uri }` you passed, the repository's latest commit when creating locations) or an invalid stored organization → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
+- With OAuth the session needs `create` and `update` on `app.certified.actor.organization` (plus `create` on `app.certified.location` for new locations).
+- After `WriteOutcomeUnknownError`, don't call again blindly: a repeat applies your patch again and creates new locations again under new keys. Read the organization first; pass existing locations as `{ uri }`.
 
 ### `UpdateOrganizationInput`
 

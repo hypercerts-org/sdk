@@ -109,7 +109,7 @@ Every field is optional.
 
 ## updateProfile
 
-Updates (or creates at `self` if absent) the account's `app.certified.actor.profile` record, preserving `createdAt` and any untouched or extra fields:
+Updates (or creates at `self` if absent) the account's `app.certified.actor.profile` record. Omitted fields keep their value; `null` clears an optional field.
 
 ```ts
 import { updateProfile } from "@hypercerts-org/sdk/actor";
@@ -124,15 +124,16 @@ const updated = await updateProfile(context, {
 updated.created; // false: the profile existed and was updated; true when the call created it at `self`
 ```
 
-- The result is `{ uri, cid, created }`: the profile's URI and new CID, and `created`, `true` when the repository had no profile and the call created it, `false` when it updated the existing one.
-- At least one patchable field is required (`{}` or `{ profile }` alone throws `TypeError`).
-- `profile: { cid }` (strict: only `cid`, a CID string): the update is written only if the stored profile has that CID. A mismatch, or a `cid` given when no profile exists, throws `WriteRejectedError` (`code: "InvalidSwap"`, `attempted: []`), nothing written. Omitted: the SDK updates whatever is stored, creates the profile if absent, and still fails if it changed between its read and its write. `profile.cid` is checked before the first upload and again before the write, so a change that lands during the upload fails after the blobs are uploaded. A stale `cid` fails every time: call again with the current CID, or without `profile`.
-- There is no "must not exist" mode: to create a profile and fail if one exists, use `createProfile` (it throws `ProfileAlreadyExistsError`).
-- Scalar fields and blob limits are validated before uploading `avatar`/`banner`.
-- Uses `putRecord` + `swapRecord` (existing CID or `null` on create); a concurrent first-time creation throws a retryable `WriteRejectedError` (`code: "InvalidSwap"`), not `RecordAlreadyExistsError`.
-- A profile that cannot be read, or is not a valid `app.certified.actor.profile` record, throws `RecordResolutionError` (`reason` `"unavailable"`, `"not_found"` or `"invalid"`), never taken as absent. Nothing is written; if the read that fails is the one after an `avatar`/`banner` upload, the uploaded blobs are not rolled back.
-- An `avatar`/`banner` `Blob`/`File` is uploaded before the write and is not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
-- After `WriteOutcomeUnknownError`, `attempted` lists the profile. **Do not call again blindly**: a repeat reads the profile again and applies your patch to it, so it applies the change a second time if the first attempt succeeded. Read the profile with `getRecord` first.
+- At least one field besides `profile` (`{}` or `{ profile }` alone throws `TypeError`).
+- `profile`: `{ cid }` only | omitted. Not `{ uri }`: the profile is always `self` in your repo.
+- `displayName`, `description`, `pronouns`, `langs`, `website`: value | null (limits in the table)
+- `avatar`, `banner`: `Blob`/`File` | URL string | null
+- Creates the profile when none exists (`created: true`; the result is `{ uri, cid, created }`). To fail when one exists, use `createProfile`.
+- Doesn't touch `createdAt`, `signatures` or unknown stored fields.
+- With `profile.cid`: fails (`InvalidSwap`) unless the stored profile has that CID, also when none exists, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or omit `profile`.
+- Without `cid`: builds on the latest read; fails only if the profile changes right before the write. Two first-time creates racing: one fails with a retryable `InvalidSwap`.
+- A profile that can't be read or isn't a valid `app.certified.actor.profile` → `RecordResolutionError`, never taken as absent; nothing is written. Retry only on `reason: "unavailable"`.
+- After `WriteOutcomeUnknownError`, don't call again blindly: a repeat applies your patch to the stored profile a second time if the first attempt succeeded. Read the profile first.
 
 ### `UpdateProfileInput`
 
