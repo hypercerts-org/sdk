@@ -300,9 +300,10 @@ export function createRecordPatchSpec<
 }
 
 /**
- * Full lifecycle for a CAS-guarded partial update of an existing record by `{ uri, cid? }`:
- * auth & input check → own-URI check → patch-field check → offline plan → read/CAS → preview
- * validation → supporting slots → media uploads → `readHead` / re-read → atomic write.
+ * Full lifecycle for a partial update of an existing record by `{ uri, cid? }`, which fails if the
+ * record changed since it was read: auth & input check → own-URI check → patch-field check →
+ * offline plan → read/check CID → preview validation → supporting slots → media uploads →
+ * `readHead` / re-read → atomic write.
  */
 export async function runRecordPatch<
   TSchema extends l.RecordSchema,
