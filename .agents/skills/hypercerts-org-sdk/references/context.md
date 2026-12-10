@@ -4,7 +4,8 @@ Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling
 
 | Function                | Creates                                  | Returns (a field only when the input had it)                      |
 | ----------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
-| `createAttachment`      | `org.hypercerts.context.attachment`      | `{ uri, cid, subjects?, location?, tags? }`                     |
+| `createAttachment`      | `org.hypercerts.context.attachment`      | `{ uri, cid, subjects?, location?, description?, tags? }`       |
+| `updateAttachment`      | updates `org.hypercerts.context.attachment` | `{ uri, cid, subjects?, location?, description?, tags? }`    |
 | `deleteAttachment`      | deletes `org.hypercerts.context.attachment` | `void`                                                        |
 | `createMeasurement`     | `org.hypercerts.context.measurement`     | `{ uri, cid, subjects?, locations? }`                            |
 | `createEvaluation`      | `org.hypercerts.context.evaluation`      | `{ uri, cid, subject?, measurements?, location? }`              |
@@ -12,7 +13,7 @@ Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling
 
 None of the four results has a top-level `created`, because the record is always new. A measurement nested in an evaluation (`evaluation.measurements[i]`) does carry `created`, because it can be reused. Each nested reference in a result is `{ uri, cid, created }`: `created: false` for an existing `{ uri }` record, with the CID it was pinned at.
 
-All four write a TID-keyed record to the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)). The first three also create the new locations, tags and measurements they are given, in the same write as the record. On the signed-in account's repo this is one `applyWrites`: all of it exists, or none. For organization writes through CGS the write is not atomic: the supporting records are written first, one request each, and if a later write fails the records already written stay in the repo and the call throws `PartialWriteError`. With nothing new to create, the call is a write of one record. For the location and tag fields see [location.md](location.md) and [tag.md](tag.md).
+All four create functions write a TID-keyed record to the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)). `createAttachment`, `createMeasurement` and `createEvaluation` also create the new locations, tags and measurements they are given, in the same write as the record. On the signed-in account's repo this is one `applyWrites`: all of it exists, or none. For organization writes through CGS the write is not atomic: the supporting records are written first, one request each, and if a later write fails the records already written stay in the repo and the call throws `PartialWriteError`. With nothing new to create, the call is a write of one record. For the location and tag fields see [location.md](location.md) and [tag.md](tag.md).
 
 ## Linking to records
 
@@ -136,13 +137,68 @@ await createAcknowledgement(context, {
 | `context`, `comment` | acknowledgement | `string \| { uri }`, `string` | |
 | `createdAt` | all | ISO 8601 | Defaults to the time of the call. Nested new records get the call's time. |
 
-Not supported: `signatures`, `shortDescriptionFacets`, and `commentFacets`.
+Not supported: `signatures`, `shortDescriptionFacets` (on `createAttachment`), and `commentFacets`.
 
 ## Failures
 
 Input errors, unresolved or wrongly typed `{ uri }` records and files the lexicon would reject fail before any record is written. Existing `{ uri }` records are read first (so a `getRecord` request can precede the error), and files are uploaded only after those reads succeed. See [Handle failures](../SKILL.md#6-handle-failures) for the write errors. After `WriteOutcomeUnknownError` the primary record is last in `attempted`, and calling again would create new records under new keys: check the URIs first.
 
 Files (`content`, a new tag's `referenceDocument`, a new location's `{ blob }`) are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+
+## `updateAttachment`
+
+Updates an existing `org.hypercerts.context.attachment` record in your repo (or an organization's with `{ repo: orgDid }`). Omitted fields keep their value; `null` clears an optional field.
+
+```ts
+import { updateAttachment } from "@hypercerts-org/sdk/context";
+
+const updated = await updateAttachment(context, {
+  attachment: { uri: attachment.uri, cid: attachment.cid }, // `cid` optional: a stale one fails with InvalidSwap, also after uploads
+  title: "Field survey, June 2026 (final)",
+  content: [
+    { blobCid: existingBlobCid }, // keeps an existing smallBlob from the stored Attachment without re-uploading
+    newReportFile, // uploads a new Blob/File (up to 10 MB)
+    "https://example.org/survey/2026-06", // stored as a URI
+  ],
+  capturedAt: null, // `null` clears optional fields; omitted fields stay as they are
+});
+```
+
+- At least one field besides `attachment`. `title` can't be `null`.
+- `attachment`: `{ uri, cid? }`, not the whole result of `createAttachment` (`TypeError`).
+- `content`: (`Blob`/`File` | URL string | `{ blobCid }`)[] | null. Replaces the list, in order (at most 100): a file you leave out is dropped. `{ blobCid }` keeps a file already stored in this Attachment without uploading it again; a CID not stored there throws `TypeError` before any upload.
+- `subjects`: `{ uri }[]` | null. Replaces the list (at most 100, any record type).
+- `contentType`, `capturedAt` (ISO 8601 with timezone), `langs`: value | null
+- `location`: new data | `{ uri }` | null
+- `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20). A taken new tag key throws `RecordAlreadyExistsError` before any upload.
+- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`); facets for an Attachment that would have no `shortDescription` throw `TypeError`. (`createAttachment` has no facets; `updateAttachment` does.)
+- For every list (`content`, `subjects`, `tags`), `[]` stores an empty list; only `null` removes the field.
+- `{ uri }` values (`subjects`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `content` are stored as given.
+- Doesn't touch `createdAt`, `signatures` or unknown fields.
+- With `attachment.cid`: fails (`InvalidSwap`) unless the Attachment is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
+- Without `cid`: builds on the latest read; the Attachment itself conflicts only if it changes right before the write. A `{ blobCid }` found on the first read but gone on a later read fails (`InvalidSwap`) with or without `cid`: read the Attachment afresh and call again.
+- A new location or tags are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Attachment is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
+- Read failures (the Attachment, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
+
+### `UpdateAttachmentInput`
+
+| Field                    | Type                                      | Notes                                                                                                   |
+| ------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `attachment`             | `{ uri, cid? }`                           | Required. `at://<did>/org.hypercerts.context.attachment/<rkey>` in the written repo. `cid`: fail unless the record still has it. |
+| `title`                  | `string`                                  | Optional. At most 256 chars; cannot be `null`.                                                          |
+| `subjects`               | `{ uri }[] \| null`                       | Optional. At most 100, any record type. `[]` stores an empty list; only `null` removes the field.      |
+| `contentType`            | `string \| null`                          | Optional. At most 64 chars, or `null` to clear.                                                         |
+| `content`                | `(Blob \| string \| { blobCid })[] \| null` | Optional. At most 100, in order. `Blob`/`File` is uploaded (up to 10 MB), a string is a URL, `{ blobCid }` keeps a blob already stored in the Attachment. `[]` stores an empty list; only `null` removes the field. |
+| `capturedAt`             | `string \| null`                          | Optional. ISO 8601 with timezone, or `null` to clear.                                                   |
+| `location`               | `LocationInput \| { uri } \| null`        | Optional. New location, or `{ uri }` of an existing one (read, CID pinned), or `null` to clear.         |
+| `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20; `{ uri }` entries are read and their CID pinned. `[]` stores an empty list; only `null` removes the field. |
+| `langs`                  | `string[] \| null`                        | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                      |
+| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.               |
+| `shortDescription`       | `string \| null`                          | Optional. At most 3000 chars and 300 graphemes, or `null` to clear.                                     |
+| `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`       | Optional. Cleared automatically if `shortDescription` changes or is cleared and you pass none. `updateAttachment` accepts it though `createAttachment` does not. |
+
+Omitted fields keep their stored values.
 
 ## `deleteAttachment`
 

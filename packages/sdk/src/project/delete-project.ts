@@ -1,7 +1,8 @@
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import { RecordResolutionError } from "../errors.js";
-import { type DeleteRecord, deleterOf } from "../internal/delete-record.js";
+import { deleterOf } from "../internal/delete-record.js";
+import type { RecordTarget } from "../internal/record-target.js";
 import { readRecord } from "../internal/resolve-record-ref.js";
 import { assertIsProject } from "./assert-is-project.js";
 
@@ -14,7 +15,7 @@ export interface DeleteProjectInput {
    * {@link CreateProjectResult} object from {@link createProject}, which carries extra fields and
    * is rejected with `TypeError`).
    */
-  project: DeleteRecord;
+  project: RecordTarget;
 }
 
 async function ensureProject(

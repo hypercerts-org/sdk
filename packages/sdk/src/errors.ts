@@ -109,11 +109,11 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * `respondToBadgeAward`, `followAccount`, `followEntity`, `like` and `repost`. Check `attempted`
  * first.
  *
- * `updateProfile` and `updateOrganization` are not safe to repeat either, for another reason: their
- * records have a fixed key, but a repeat reads the stored record again and applies your patch to it,
- * so it applies the change a second time if the first attempt succeeded, and `updateOrganization`
- * creates its new locations again under new keys. Read the record with `com.atproto.repo.getRecord`
- * first.
+ * `updateProfile`, `updateOrganization`, `updateActivity`, `updateProject` and `updateAttachment`
+ * are not safe to repeat either, for another reason: a repeat reads the stored record again and
+ * applies your patch to it, so it applies the change a second time if the first attempt succeeded,
+ * and creates any new supporting records (new locations, tags or Activities) again under new keys.
+ * Read the record with `com.atproto.repo.getRecord` first.
  *
  * Calling again is safe for these, because they only create what is absent:
  * - `createProfile` and `createVocabularyTag`: their keys are fixed or decided by their data. A

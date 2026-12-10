@@ -1,6 +1,6 @@
 import type { DidString, LexMap } from "@atproto/lex";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createActivity, createRights } from "./activity/index.js";
+import { createActivity, createRights, updateActivity } from "./activity/index.js";
 import { createProfile } from "./actor/index.js";
 import { awardBadge, respondToBadgeAward } from "./badge/index.js";
 import { addActivityToCollection, createCollection } from "./collection/index.js";
@@ -110,6 +110,45 @@ describe("writes with { repo: orgDid }", () => {
     expect(put.record.items).toHaveLength(1);
     expect(cgs.requests.every((request) => request.body?.swapCommit === undefined)).toBe(true);
     expect(result.uri).toBe(uri);
+  });
+
+  it("does not read the org's head commit for a write that creates records beside an update, so a failing head request cannot block it", async () => {
+    const collectionUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
+    const activityUri = `at://${ORG}/${ACTIVITY}/3k2a4b5c6d7e9`;
+    const headDown = (url: URL) =>
+      url.pathname.endsWith("com.atproto.sync.getLatestCommit")
+        ? json(500, { error: "InternalServerError", message: "down" })
+        : undefined;
+    const cgs = fakeCgs({
+      records: {
+        [collectionUri]: {
+          $type: COLLECTION,
+          title: "Portfolio",
+          createdAt: "2024-01-01T00:00:00.000Z",
+        },
+        [activityUri]: {
+          $type: ACTIVITY,
+          title: "Trees",
+          shortDescription: "Planting trees",
+          createdAt: "2024-01-01T00:00:00.000Z",
+        },
+      },
+      answerOrgPds: headDown,
+    });
+
+    await addActivityToCollection(
+      cgs.context,
+      { collection: { uri: collectionUri }, activity: { title: "More", shortDescription: "More" } },
+      { repo },
+    );
+    await updateActivity(
+      cgs.context,
+      { activity: { uri: activityUri }, rights: rightsInput },
+      { repo },
+    );
+
+    expect(cgs.requests.map((request) => request.method)).toEqual([CREATE, PUT, CREATE, PUT]);
+    expect(cgs.calls).not.toContain("org com.atproto.sync.getLatestCommit");
   });
 
   it("refuses a Collection in another repo than the org", async () => {

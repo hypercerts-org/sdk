@@ -5,6 +5,8 @@ import {
   createActivity,
   createRights,
   type SupportingRecordRef,
+  updateActivity,
+  WriteRejectedError,
 } from "../src/activity/index.js";
 import { createWorkScopeTag } from "../src/tag/index.js";
 import { readE2eEnv } from "./env.js";
@@ -407,5 +409,43 @@ describe("createActivity with invalid input", () => {
     ).rejects.toMatchObject({ name: "TypeError", message: expect.stringMatching(message) });
 
     expect(await snapshotCounts(user.client)).toEqual(before);
+  });
+});
+
+describe("updateActivity", () => {
+  it("patches fields, uploads an image, clears optional fields, and rejects a stale cid", async () => {
+    const created = await createActivity(user.context, {
+      ...base(),
+      description: "Initial details",
+      langs: ["en"],
+      startDate: "2024-03-01T00:00:00Z",
+      endDate: "2024-09-01T00:00:00Z",
+    });
+
+    const updated = await updateActivity(user.context, {
+      activity: { uri: created.uri, cid: created.cid },
+      title: unique("Updated activity"),
+      image: png(),
+      langs: null,
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    expect(updated.cid).not.toBe(created.cid);
+    const stored = await expectStored(user.client, updated);
+    expect(stored).toMatchObject({
+      description: { value: "Initial details" },
+      startDate: "2024-03-01T00:00:00Z",
+      endDate: "2024-09-01T00:00:00Z",
+      image: { $type: "org.hypercerts.defs#smallImage" },
+    });
+    expect("langs" in stored).toBe(false);
+    await expectBlobServed(user.client, user.did, blobIn(stored.image, "image"), PNG);
+
+    const stale = await updateActivity(user.context, {
+      activity: { uri: created.uri, cid: created.cid },
+      title: "Should fail",
+    }).catch((err: unknown) => err);
+    expect(stale).toBeInstanceOf(WriteRejectedError);
+    expect((stale as WriteRejectedError).code).toBe("InvalidSwap");
   });
 });

@@ -1,4 +1,4 @@
-import { type CidString, l } from "@atproto/lex";
+import type { CidString, l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
 import type { WriteOptions } from "../write-options.js";
 import {
@@ -7,45 +7,14 @@ import {
   parseOwnRecordUri,
   startCall,
 } from "./build-context.js";
-import { cidString, strictObject } from "./input.js";
-import { tryParseRecordUri } from "./resolve-record-ref.js";
+import { strictObject } from "./input.js";
+import { type RecordTarget, recordTarget } from "./record-target.js";
 import { submitDelete } from "./submit-writes.js";
-
-/**
- * The record a delete operation removes: `{ uri, cid? }`. Take `uri` and `cid` from the result of
- * the create function; do not pass the whole result, which is rejected with `TypeError` when it has
- * fields besides `uri` and `cid`, as most create results do.
- */
-export interface DeleteRecord {
-  /**
-   * The URI of the record to delete (`at://<did>/<collection>/<rkey>`), in the repository written
-   * to (the signed-in account's own repository, or `{ repo }` for an organization).
-   */
-  uri: string;
-  /**
-   * The CID of the record to delete, as returned with its URI. When given, the PDS deletes the
-   * record only if it still has this CID, so a record that was replaced in the meantime is not
-   * deleted (`WriteRejectedError` with `code: "InvalidSwap"`). Absent: the record is deleted
-   * whatever its version. A string that is not a CID is rejected.
-   */
-  cid?: string | undefined;
-}
 
 /** Validated shape of a delete input after schema parsing: `cid`, when present, is a CID. */
 export type ValidatedDeleteInput<TField extends string> = {
   [K in TField]: { uri: string; cid?: CidString | undefined };
 };
-
-/** Strict validator for a full record AT-URI (`at://<did>/<collection>/<rkey>`). */
-export const recordUri = l.custom<string>(
-  (value): value is string => typeof value === "string" && tryParseRecordUri(value) !== undefined,
-  "must be a full record URI, at://<did>/<collection>/<rkey>, with a DID (not a handle) as the authority; a bare DID or a URI without a collection and record key is not accepted",
-);
-
-const cid = l.optional(cidString);
-
-/** Strict validator for a record target `{ uri, cid? }` used by delete and update operations. */
-export const recordTarget = strictObject({ uri: recordUri, cid });
 
 /** Builds the strict input validator `{ [field]: { uri, cid? } }` for a delete operation. */
 export function deleteInputSchema<TField extends string>(
@@ -60,7 +29,7 @@ export interface DeleteSpec<TField extends string> {
   readonly operation: string;
   /** Lexicon NSID of the only collection this operation may delete from. */
   readonly collection: string;
-  /** Input property holding the {@link DeleteRecord}. */
+  /** Input property holding the {@link RecordTarget}. */
   readonly field: TField;
   /** Cached schema from {@link deleteInputSchema}. */
   readonly schema: l.Schema<ValidatedDeleteInput<TField>>;
@@ -91,7 +60,7 @@ export type RecordDeleter<TInput> = (
  * running any `beforeDelete` check, and calling `submitDelete`.
  */
 export function deleterOf<
-  TInput extends { [K in TField]: DeleteRecord },
+  TInput extends { [K in TField]: RecordTarget },
   TField extends keyof TInput & string = keyof TInput & string,
 >(
   operation: string,

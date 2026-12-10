@@ -1,13 +1,7 @@
 import { l } from "@atproto/lex";
 import * as organization from "@hypercerts-org/lexicon/app/certified/actor/organization";
 import type { SDKContext } from "../context.js";
-import {
-  compact,
-  nullableMedia,
-  nullableText,
-  optionalText,
-  strictObject,
-} from "../internal/input.js";
+import { compact, nullableMedia, nullableText, strictObject } from "../internal/input.js";
 import {
   type LeafletDocument,
   patchedLongDescription,
@@ -20,7 +14,7 @@ import { runSingletonPatch, singletonTargetSchema } from "../internal/singleton.
 import { type ExistingRecord, recordRef, type SupportingRecordRef } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import type { WriteOptions } from "../write-options.js";
-import type { OrganizationUrl } from "./build-organization.js";
+import { type OrganizationUrl, urlItem } from "./build-organization.js";
 
 /**
  * Fields to set or clear on the account's `app.certified.actor.organization` record at key `self`.
@@ -70,7 +64,7 @@ export interface UpdateOrganizationInput {
   location?: LocationInput | ExistingRecord | null | undefined;
   /**
    * Replacement additional locations (at most 1000, each a new location or `{ uri }` of an
-   * existing one), or `null` to clear `additionalLocations`.
+   * existing one), or `null` to clear `additionalLocations`. `[]` stores an empty list; only `null` removes the field.
    */
   additionalLocations?: readonly (LocationInput | ExistingRecord)[] | null | undefined;
   /**
@@ -112,7 +106,6 @@ export interface UpdateOrganizationResult extends StrongRef {
 }
 
 const MAX_ADDITIONAL_LOCATIONS = 1000;
-const urlItem = strictObject({ url: l.string(), label: optionalText });
 
 const updateOrganizationInput = strictObject({
   organization: singletonTargetSchema,
@@ -153,7 +146,9 @@ const PATCH_FIELDS = [
  * Updates (or creates if absent) the `app.certified.actor.organization` record at key `self` in
  * the signed-in account's repository (or an organization's with `{ repo: orgDid }`).
  *
- * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - At least one organization field to set or clear (`null` clears an optional field;
  *   omitted fields stay as they are), plus the optional `organization: { cid }` target. Fails if
  *   the record changed since it was read.

@@ -10,8 +10,8 @@ export {
   WriteRejectedError,
   WriteResultMismatchError,
 } from "../errors.js";
-export type { DeleteRecord } from "../internal/delete-record.js";
 export type { LeafletDocument } from "../internal/long-description.js";
+export type { RecordTarget } from "../internal/record-target.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
 export type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 export type { LocationInput, LocationValue } from "../location/create-location.js";
@@ -38,3 +38,5 @@ export type { RightsInput } from "./create-rights.js";
 export { createRights } from "./create-rights.js";
 export type { DeleteActivityInput } from "./delete-activity.js";
 export { deleteActivity } from "./delete-activity.js";
+export type { UpdateActivityInput, UpdateActivityResult } from "./update-activity.js";
+export { updateActivity } from "./update-activity.js";

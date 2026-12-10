@@ -1,9 +1,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createActivity } from "../src/activity/index.js";
+import { createCollection } from "../src/collection/index.js";
 import {
   addActivityToProject,
   createProject,
   RecordAlreadyExistsError,
+  updateProject,
+  WriteRejectedError,
 } from "../src/project/index.js";
 import { createVocabularyTag } from "../src/tag/index.js";
 import { coordinates, PNG, png, unique } from "./fixtures.js";
@@ -193,5 +196,50 @@ describe("addActivityToProject", () => {
       activity: counts.activity + 1,
       location: counts.location + 1,
     });
+  });
+});
+
+describe("updateProject", () => {
+  it("patches metadata and activities, keeps the weight of an omitted one, rejects stale cid, and refuses non-project Collections", async () => {
+    const act1 = await createActivity(user.context, base());
+    const act2 = await createActivity(user.context, base());
+    const project = await createProject(user.context, {
+      title: unique("E2E project"),
+      shortDescription: "Before edit",
+      activities: [{ activity: { uri: act1.uri }, weight: "3" }],
+    });
+
+    const updated = await updateProject(user.context, {
+      project: { uri: project.uri, cid: project.cid },
+      title: unique("E2E project updated"),
+      activities: [
+        { activity: { uri: act1.uri } }, // omits weight -> keeps the stored "3"
+        { activity: { uri: act2.uri }, weight: "5" },
+      ],
+    });
+
+    expect(updated.uri).toBe(project.uri);
+    expect(updated.cid).not.toBe(project.cid);
+    const stored = await expectStored(user.client, updated);
+    expect(stored.type).toBe("project");
+    expect(itemsOf(stored)).toEqual([
+      { itemIdentifier: refOnly(act1), itemWeight: "3" },
+      { itemIdentifier: refOnly(act2), itemWeight: "5" },
+    ]);
+
+    const stale = await updateProject(user.context, {
+      project: { uri: project.uri, cid: project.cid },
+      title: "Stale write",
+    }).catch((err: unknown) => err);
+    expect(stale).toBeInstanceOf(WriteRejectedError);
+    expect((stale as WriteRejectedError).code).toBe("InvalidSwap");
+
+    const plain = await createCollection(user.context, {
+      type: "favorites",
+      title: unique("Not a project"),
+    });
+    await expect(
+      updateProject(user.context, { project: { uri: plain.uri }, title: "Nope" }),
+    ).rejects.toThrow(/updateCollection/);
   });
 });

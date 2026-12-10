@@ -1,9 +1,45 @@
-import type { CidString } from "@atproto/lex";
-import type { BuildContext } from "./build-context.js";
+import type { CidString, l } from "@atproto/lex";
+import { type BuildContext, invalidUpdatedRecord } from "./build-context.js";
 import { assertPatchedMediaLimits, type MediaEntry, uploadPatchedMedia } from "./media.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import type { RecordKind } from "./record-kind.js";
+import type { StrongRef } from "./resolve-record-ref.js";
 import { prepareSlots, type ReferenceOf, type Slot, toSlot } from "./slots.js";
+import { readCommitGuard } from "./submit-writes.js";
+
+/** Result builder callback shared by singleton and targeted record patch runners. */
+export type PatchToResult<TResult> = (
+  written: StrongRef,
+  created: ReadonlyMap<Slot, PreparedRecord>,
+  refOf: ReferenceOf,
+) => TResult;
+
+/** Ensures at least one patchable field in `fields` is defined on `parsed`, else throws `TypeError`. */
+export function assertHasPatchField<T extends object>(
+  build: BuildContext,
+  parsed: T,
+  fields: readonly (keyof T & string)[],
+): void {
+  if (fields.some((field) => parsed[field] !== undefined)) return;
+  throw new TypeError(
+    `${build.operation}: input must set at least one field to update (${fields.join(", ")}). Nothing was sent.`,
+  );
+}
+
+/**
+ * Validates `preview` against `schema` before network work (blob uploads or slot preparation),
+ * throwing `TypeError` if any scalar/inline field violates the lexicon.
+ */
+export function assertValidPatchPreview<S extends l.RecordSchema>(
+  build: BuildContext,
+  schema: S,
+  noun: string,
+  preview: Omit<l.InferInput<S>, "$type">,
+): void {
+  const checked = schema.safeValidate(schema.build(preview));
+  if (checked.success) return;
+  throw invalidUpdatedRecord(build, noun, schema, checked.reason);
+}
 
 /**
  * Copies `current` (dropping `$type`), removes any field in `keys` cleared with `null`, and
@@ -26,6 +62,72 @@ export function applyNullableFields<T extends Record<string, unknown>>(
   return out;
 }
 
+interface StoredShortDescription<TFacets extends readonly unknown[]> {
+  readonly shortDescription?: string | undefined;
+  readonly shortDescriptionFacets?: TFacets | undefined;
+}
+
+export interface ParsedShortDescription {
+  readonly shortDescription?: string | null | undefined;
+  readonly shortDescriptionFacets?: readonly unknown[] | null | undefined;
+}
+
+/**
+ * Resolves `shortDescription` and `shortDescriptionFacets` for a partial record patch:
+ * - Drops stale facets automatically when `shortDescription` changes or is cleared (`null`) and
+ *   no replacement facets are given.
+ * - Preserves existing facets when `shortDescription` is omitted or unchanged.
+ * - Throws `TypeError` when non-empty facets are given but the record would have no `shortDescription`.
+ */
+export function resolveShortDescription<TFacets extends readonly unknown[]>(
+  operation: string,
+  noun: string,
+  current: StoredShortDescription<TFacets>,
+  parsed: ParsedShortDescription,
+): {
+  readonly shortDescription: string | undefined;
+  readonly shortDescriptionFacets: TFacets | undefined;
+} {
+  const shortDescription =
+    parsed.shortDescription === undefined
+      ? current.shortDescription
+      : (parsed.shortDescription ?? undefined);
+  const shortDescriptionFacets = patchedFacets(current, parsed, shortDescription);
+  if (shortDescriptionFacets?.length && shortDescription === undefined) {
+    throw new TypeError(
+      `${operation}: input.shortDescriptionFacets is given, but the ${noun} would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.`,
+    );
+  }
+  return { shortDescription, shortDescriptionFacets };
+}
+
+// Facets index into `shortDescription`, so they survive only when neither changed: given facets
+// are taken as they are, and any change to or removal of the summary drops the stored ones.
+function patchedFacets<TFacets extends readonly unknown[]>(
+  current: StoredShortDescription<TFacets>,
+  parsed: ParsedShortDescription,
+  shortDescription: string | undefined,
+): TFacets | undefined {
+  if (parsed.shortDescriptionFacets !== undefined) {
+    return (parsed.shortDescriptionFacets ?? undefined) as TFacets | undefined;
+  }
+  if (parsed.shortDescription === null || shortDescription !== current.shortDescription) {
+    return undefined;
+  }
+  return current.shortDescriptionFacets;
+}
+
+/**
+ * Plans a field only when the update sets it: an omitted (`undefined`) field keeps the stored value
+ * and `null` removes it, so neither needs a plan.
+ */
+export function planWhenSet<TInput, TPlan>(
+  input: TInput | null | undefined,
+  plan: (input: TInput) => TPlan,
+): TPlan | undefined {
+  return input === undefined || input === null ? undefined : plan(input);
+}
+
 /** Plans one nullable reference field (`undefined`/`null` → `undefined`). */
 export function planPatchedSlot<T extends { createdAt?: string | undefined }>(
   build: BuildContext,
@@ -33,9 +135,7 @@ export function planPatchedSlot<T extends { createdAt?: string | undefined }>(
   value: unknown,
   kind: RecordKind<T>,
 ): Slot | undefined {
-  return value === undefined || value === null
-    ? undefined
-    : toSlot(build, field, value, kind, false);
+  return planWhenSet(value, (set) => toSlot(build, field, set, kind, false));
 }
 
 /** Plans a nullable array reference field (`undefined`/`null` → `undefined`). */
@@ -45,9 +145,9 @@ export function planPatchedSlots<T extends { createdAt?: string | undefined }>(
   values: readonly unknown[] | null | undefined,
   kind: RecordKind<T>,
 ): readonly Slot[] | undefined {
-  return values === undefined || values === null
-    ? undefined
-    : values.map((item, i) => toSlot(build, `${field}[${i}]`, item, kind, false));
+  return planWhenSet(values, (set) =>
+    set.map((item, i) => toSlot(build, `${field}[${i}]`, item, kind, false)),
+  );
 }
 
 /** Resolves a nullable single-slot reference field for either pre-upload preview or final build. */
@@ -76,6 +176,15 @@ export function resolvePatchedSlots<T>(
   return slots?.map((slot) => refOf?.(slot)) as readonly T[] | undefined;
 }
 
+/**
+ * Whether `preparePatchWrites` reads the record a second time: it does when it makes any request
+ * after the first read (supporting slots to prepare, or blobs to upload). An update whose result
+ * depends on what the record held at the first read uses this to tell the two reads apart.
+ */
+export function rereadsRecord(slots: readonly Slot[], uploadsBlobs: boolean): boolean {
+  return slots.length > 0 || uploadsBlobs;
+}
+
 /** Flattens optional single slots and slot arrays into one array for `prepareSlots`. */
 export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undefined)[]): Slot[] {
   const out: Slot[] = [];
@@ -98,49 +207,68 @@ export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undef
  * 3. Validates direct scalar/inline fields against the lexicon before any supporting reads/uploads.
  * 4. Prepares supporting slots (`{ uri }` reads, key checks, new supporting records) BEFORE
  *    uploading the updated record's own blobs, preventing orphan blob uploads on pre-write errors.
- * 5. Reads the repo head only when new supporting records are created (`created.size > 0`), and
+ * 5. Reads the repo head only when new supporting records are created and the target applies them
+ *    in one commit (see `readCommitGuard`; the Certified Group Service never uses a head), and
  *    re-reads the target record whenever any network work occurred so concurrent changes are either
  *    merged safely (unpinned) or rejected with `InvalidSwap` (pinned).
  */
 export async function preparePatchWrites<
   TState,
   TMedia extends Readonly<Record<string, MediaEntry>>,
+  TExtra = undefined,
 >(options: {
   readonly build: BuildContext;
   readonly slots: readonly Slot[];
   readonly media: TMedia;
+  readonly extraBlobs?: boolean | undefined;
+  readonly uploadExtra?: (() => Promise<TExtra>) | undefined;
   /** Reads the target record; `afterUploads` is true when this patch's blobs are already uploaded. */
   readonly read: (stage: { readonly afterUploads: boolean }) => Promise<TState>;
   readonly validatePreview: (state: TState) => void;
 }): Promise<{
+  /** The record as read before any upload; the same object as `state` when nothing was uploaded. */
+  readonly initial: TState;
   readonly state: TState;
   readonly media: { [K in keyof TMedia]: unknown };
+  readonly extra: TExtra;
   readonly created: ReadonlyMap<Slot, PreparedRecord>;
   readonly refOf: ReferenceOf;
   readonly head: CidString | undefined;
 }> {
-  const { build, slots, media: mediaEntries, read, validatePreview } = options;
-  const uploadsBlobs = assertPatchedMediaLimits(build, mediaEntries);
-  let state = await read({ afterUploads: false });
+  const {
+    build,
+    slots,
+    media: mediaEntries,
+    extraBlobs,
+    uploadExtra,
+    read,
+    validatePreview,
+  } = options;
+  const uploadsBlobs = assertPatchedMediaLimits(build, mediaEntries) || extraBlobs === true;
+  const initial = await read({ afterUploads: false });
+  let state = initial;
 
-  const hasNetworkWork = slots.length > 0 || uploadsBlobs;
+  const hasNetworkWork = rereadsRecord(slots, uploadsBlobs);
   if (hasNetworkWork) validatePreview(state);
 
   const prepared =
     slots.length > 0
       ? await prepareSlots(build, slots, { checkKeys: true, otherWrites: 1 })
       : undefined;
-  const media = await uploadPatchedMedia(build, mediaEntries);
+  const [media, extra] = await Promise.all([
+    uploadPatchedMedia(build, mediaEntries),
+    uploadExtra ? uploadExtra() : Promise.resolve(undefined as TExtra),
+  ]);
 
   const created = prepared?.created ?? new Map<Slot, PreparedRecord>();
   const refOf: ReferenceOf = prepared?.refOf ?? missingRef;
-  const head = created.size === 0 ? undefined : await build.target.readHead();
+  const head = await readCommitGuard(build, created);
 
   // `prepareSlots` uploads the blobs of new supporting records too, so ask what was uploaded, not
   // only whether the record's own media were.
   if (hasNetworkWork) state = await read({ afterUploads: build.uploads.size > 0 });
 
-  return { state, media, created, refOf, head };
+  return { initial, state, media, extra, created, refOf, head };
 }
 
 function missingRef(): never {

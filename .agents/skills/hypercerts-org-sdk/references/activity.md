@@ -174,7 +174,7 @@ Each `usedTags` entry is a new work-scope tag or `{ uri }` of an existing one; s
 - A location's `location: { uri }` is a link to external data (e.g. a GeoJSON file). That is different from a whole location given as `{ uri }`, which reuses an existing location record.
 - Dates are ISO 8601 date-times (`"2024-03-01T00:00:00Z"`), not bare dates. `endDate` must not be before `startDate`.
 - A `description` is a string, a Leaflet document (it needs its `$type`, `"pub.leaflet.pages.linearDocument"`) or `{ uri }` of an existing record of any type. A `{ uri }` is read once and stored as a strong reference; the SDK never creates the document record, and a handle instead of a DID throws a `TypeError`.
-- Not supported yet: `signatures` and updates.
+- Not supported yet: `signatures`. `updateActivity` keeps a record's existing `signatures` as they are and does not re-sign it, so after an update an earlier signature no longer matches the content.
 
 ## Field reference
 
@@ -232,6 +232,57 @@ Dates are ISO 8601 date-times. `createdAt` is optional on every record and defau
 ### `LocationInput` (`app.certified.location`)
 
 See [location.md](location.md#locationinput-appcertifiedlocation) for the fields and the three `location` shapes.
+
+## `updateActivity`
+
+Updates an existing `org.hypercerts.claim.activity` record in your repository (or an organization's with `{ repo: orgDid }`). Omitted fields keep their value; `null` clears an optional field.
+
+```ts
+import { updateActivity } from "@hypercerts-org/sdk/activity";
+
+const updated = await updateActivity(context, {
+  activity: { uri: created.uri, cid: created.cid }, // `cid` optional: a stale one fails with InvalidSwap, also after uploads
+  title: "Reforestation — Phase 1 (revised)",
+  endDate: "2024-12-15T00:00:00Z", // checked against startDate (including stored startDate) before image upload
+  langs: null, // `null` clears optional fields; `undefined`/omitted keeps them
+});
+```
+
+- At least one field besides `activity`. `title` and `shortDescription` can't be `null`.
+- `activity`: `{ uri, cid? }`, not the whole result of `createActivity` (`TypeError`).
+- `shortDescription`: changing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
+- `startDate`, `endDate`: ISO 8601 | null. `endDate` can't be before `startDate`, stored dates included.
+- `image`: `Blob`/`File` (JPEG/PNG/WebP, up to 5 MB) | URL string | null
+- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `workScope`: string | `{ expression, usedTags, version?, createdAt? }` | null. `usedTags` entries: new work-scope tag | `{ uri }`.
+- `rights`: new data | `{ uri }` | null
+- `locations`: (new data | `{ uri }`)[] | null. Replaces the list; `[]` stores an empty list, only `null` removes the field.
+- `contributors`: `{ identity, details?, weight? }[]` | null. Replaces the list, like `locations`. `identity`, `details`: new data | `{ uri }` | `{ inline }`.
+- `{ uri }` values (`description`, `rights`, `locations`, `usedTags`, `contributors`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `image` are stored as given.
+- Doesn't touch `createdAt`, `signatures`, unknown fields, or Projects and Collections that point at the old version.
+- With `activity.cid`: fails (`InvalidSwap`) unless the Activity is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
+- Without `cid`: builds on the latest read; the Activity itself conflicts only if it changes right before the write.
+- New supporting records (a new location, rights, contributor or work-scope tag) are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Activity is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
+- Read failures (the Activity, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
+
+### `UpdateActivityInput`
+
+| Field                    | Type                                   | Notes                                                                                                         |
+| ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `activity`               | `{ uri, cid? }`                        | Required. `at://<did>/org.hypercerts.claim.activity/<rkey>` in the written repo. `cid`: fail unless the record still has it. |
+| `title`                  | `string`                               | Optional. Max 256 chars; cannot be `null`.                                                                    |
+| `shortDescription`       | `string`                               | Optional. Max 3000 chars and 300 graphemes; cannot be `null`.                                                 |
+| `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`    | Optional. Cleared automatically if `shortDescription` changes and you pass none.                              |
+| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
+| `langs`                  | `string[] \| null`                     | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                            |
+| `image`                  | `Blob \| string \| null`               | Optional. Uploaded JPEG/PNG/WebP up to 5 MB, a URL stored as is, or `null` to clear.                          |
+| `workScope`              | `string \| CelWorkScopeInput \| null`  | Optional. Free-form string or a CEL scope, or `null` to clear.                                                |
+| `startDate`, `endDate`   | `string \| null`                       | Optional. ISO 8601 date-times; the resulting `endDate` must not be before the resulting `startDate`, stored dates included. `null` clears. |
+| `rights`                 | `RightsInput \| { uri } \| null`       | Optional. New or existing rights record, or `null` to clear.                                                  |
+| `locations`              | `(LocationInput \| { uri })[] \| null` | Optional. At most 1000; replaces the list. `[]` stores an empty list; only `null` removes the field.         |
+| `contributors`           | `ContributorInput[] \| null`           | Optional. Replaces the list. `[]` stores an empty list; only `null` removes the field.                        |
+
+Omitted fields keep their stored values. `createdAt` and unknown stored fields cannot be changed.
 
 ## `deleteActivity`
 

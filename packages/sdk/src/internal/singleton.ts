@@ -1,15 +1,21 @@
 import { type CidString, l, type NsidString, type RecordKeyString } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import { RecordAlreadyExistsError, RecordResolutionError, WriteRejectedError } from "../errors.js";
+import { RecordAlreadyExistsError, WriteRejectedError } from "../errors.js";
 import type { WriteOptions } from "../write-options.js";
-import { type BuildContext, startCall } from "./build-context.js";
+import { type BuildContext, prepareUpdated, startCall } from "./build-context.js";
 import { describeError, isRecordNotFound } from "./describe.js";
 import { cidString, strictObject } from "./input.js";
 import type { MediaEntry } from "./media.js";
-import { preparePatchWrites } from "./patch.js";
-import { type PreparedRecord, prepareUpdate } from "./prepare-record.js";
+import {
+  assertHasPatchField,
+  assertValidPatchPreview,
+  type PatchToResult,
+  preparePatchWrites,
+} from "./patch.js";
+import type { PreparedRecord } from "./prepare-record.js";
+import { assertExpectedRecordCid, validateStoredRecord } from "./record-update.js";
 import { resolutionFailure } from "./resolution.js";
-import { readRecord, type StoredRecord, type StrongRef } from "./resolve-record-ref.js";
+import { readRecord, type StoredRecord } from "./resolve-record-ref.js";
 import type { ReferenceOf, Slot } from "./slots.js";
 import { submitCreateOnly, submitWrites } from "./submit-writes.js";
 
@@ -72,19 +78,9 @@ export async function readAndCheckSingleton<S extends l.RecordSchema>(
 }> {
   const uri = singletonUri(build, schema.$type);
   const stored = await readOptionalSingleton(build, schema.$type, afterUploads);
-  let current: l.InferOutput<S> | undefined;
-  if (stored !== undefined) {
-    const validated = schema.safeValidate(stored.value);
-    if (!validated.success) {
-      throw new RecordResolutionError(
-        `${build.operation}: the ${noun} ${uri} is not a valid ${schema.$type} record (${describeError(validated.reason)}), so the SDK does not change it. No record was written.`,
-        { target: uri, reason: "invalid" },
-        { cause: validated.reason },
-      );
-    }
-    current = validated.value as l.InferOutput<S>;
-  }
-  assertExpectedSingletonCid(build, noun, uri, stored, target);
+  const current =
+    stored === undefined ? undefined : validateStoredRecord(build, schema, noun, stored);
+  assertSingletonTarget(build, noun, uri, stored, target, afterUploads);
   return { uri, stored, current };
 }
 
@@ -99,60 +95,30 @@ export interface SingletonTarget {
 
 /**
  * Enforces the target `cid` against the read singleton state before writing: the stored record must
- * exist and have exactly that CID. The upserts read twice, before and after their uploads, so this
- * can fail after blobs were uploaded. Throws {@link WriteRejectedError} (`status: 400`,
- * `code: "InvalidSwap"`, `attempted: []`), also for a record that does not exist.
+ * exist and have exactly that CID. The upserts read twice, before and after their uploads
+ * (`afterUploads`), so this can fail after blobs were uploaded. Throws {@link WriteRejectedError}
+ * (`status: 400`, `code: "InvalidSwap"`, `attempted: []`), also for a record that does not exist.
  */
-export function assertExpectedSingletonCid(
+function assertSingletonTarget(
   build: BuildContext,
   noun: string,
   uri: string,
   stored: StoredRecord | undefined,
   { field, cid }: SingletonTarget,
+  afterUploads: boolean,
 ): void {
-  if (cid === undefined || stored?.ref.cid === cid) return;
-  const reason =
-    stored === undefined
-      ? `does not exist, but input.${field}.cid was ${cid}`
-      : `no longer has the version (CID ${cid}) that was given (current CID is ${stored.ref.cid})`;
-  const advice =
-    stored === undefined
-      ? `Leave out input.${field} to create it`
-      : `Read the ${noun} afresh and call again with its current CID, or without input.${field}`;
+  if (cid === undefined) return;
+  if (stored !== undefined) {
+    assertExpectedRecordCid(build, noun, uri, stored, cid, afterUploads, `input.${field}`);
+    return;
+  }
+  const outcome = afterUploads
+    ? "so nothing was written (blobs uploaded earlier in this call are not rolled back)."
+    : "so nothing was written.";
   throw new WriteRejectedError(
-    `${build.operation}: the ${noun} ${uri} ${reason}, so nothing was written. The SDK neither retries nor merges. ${advice}.`,
+    `${build.operation}: the ${noun} ${uri} does not exist, but input.${field}.cid was ${cid}, ${outcome} The SDK neither retries nor merges. Leave out input.${field} to create it.`,
     [],
     { status: 400, code: "InvalidSwap" },
-  );
-}
-
-/** Ensures at least one patchable field in `fields` is defined on `parsed`, else throws `TypeError`. */
-export function assertHasPatchField<T extends object>(
-  build: BuildContext,
-  parsed: T,
-  fields: readonly (keyof T & string)[],
-): void {
-  if (fields.some((field) => parsed[field] !== undefined)) return;
-  throw new TypeError(
-    `${build.operation}: input must set at least one field to update (${fields.join(", ")}). Nothing was sent.`,
-  );
-}
-
-/**
- * Validates `preview` against `schema` before network work (blob uploads or slot preparation),
- * throwing `TypeError` if any scalar/inline field violates the lexicon.
- */
-export function assertValidPatchPreview<S extends l.RecordSchema>(
-  build: BuildContext,
-  schema: S,
-  noun: string,
-  preview: Omit<l.InferInput<S>, "$type">,
-): void {
-  const checked = schema.safeValidate(schema.build(preview));
-  if (checked.success) return;
-  throw new TypeError(
-    `${build.operation}: the updated ${noun} is not a valid ${schema.$type} record: ${describeError(checked.reason)}. No record was written.`,
-    { cause: checked.reason },
   );
 }
 
@@ -176,15 +142,7 @@ export async function submitSingletonWrite<S extends l.RecordSchema>(
   creates: readonly PreparedRecord[] = [],
   swapCommit?: CidString | undefined,
 ): Promise<PreparedRecord> {
-  let prepared: PreparedRecord;
-  try {
-    prepared = await prepareUpdate(build.did, schema, record, SELF);
-  } catch (error) {
-    throw new TypeError(
-      `${build.operation}: the updated ${noun} is not a valid ${schema.$type} record: ${describeError(error)}. No record was written.`,
-      { cause: error },
-    );
-  }
+  const prepared = await prepareUpdated(build, noun, schema, record, SELF);
 
   if (stored !== undefined) {
     await submitWrites(build, creates, {
@@ -265,11 +223,7 @@ export async function runSingletonPatch<
       refOf: ReferenceOf | undefined,
       skipSlots: boolean,
     ) => Omit<l.InferInput<TSchema>, "$type">;
-    readonly toResult: (
-      written: StrongRef,
-      created: ReadonlyMap<Slot, PreparedRecord>,
-      refOf: ReferenceOf,
-    ) => TResult;
+    readonly toResult: PatchToResult<TResult>;
   },
 ): Promise<TResult & { readonly created: boolean }> {
   const { build, parsed } = startCall(

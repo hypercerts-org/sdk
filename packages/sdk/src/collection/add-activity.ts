@@ -1,22 +1,26 @@
 import { l, type RecordKeyString } from "@atproto/lex";
-import type * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
+import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import {
   type ActivityEntryResult,
   entryWeight,
   planActivityEntry,
 } from "../activity/activity-entry.js";
 import type { SDKContext } from "../context.js";
-import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
+import {
+  type BuildContext,
+  createBuildContext,
+  parseInput,
+  prepareUpdated,
+} from "../internal/build-context.js";
 import { compact, strictObject } from "../internal/input.js";
 import type { PreparedRecord } from "../internal/prepare-record.js";
+import { parseOwnTargetUri } from "../internal/record-update.js";
 import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
 import { type Planned, prepareSlots } from "../internal/slots.js";
-import { submitWrites } from "../internal/submit-writes.js";
+import { readCommitGuard, submitWrites } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   assertCollectionCapacity,
-  parseOwnCollectionUri,
-  prepareCollectionUpdate,
   selectItemsToAdd,
   validateStoredCollection,
 } from "./collection-record.js";
@@ -85,7 +89,7 @@ export async function addActivity(
     weight,
     deduplicate,
   } = parseAddInput(build, target.field, input);
-  const rkey = parseOwnCollectionUri(build, target.field, target.noun, uri);
+  const rkey = parseOwnTargetUri(build, target.field, collection.main.$type, target.noun, uri);
   const planned = planActivityEntry(build, "input.activity", activityValue);
   const first = await readCollection(context, build, target, uri, planned, deduplicate);
   if (first.skipped !== undefined) return first.skipped;
@@ -99,7 +103,7 @@ export async function addActivity(
   });
   // Only a request that also creates records needs the whole repo's head: it is one `applyWrites`,
   // which has no per-record check. An update alone is guarded by the Collection's own CID.
-  const head = created.size === 0 ? undefined : await build.target.readHead();
+  const head = await readCommitGuard(build, created);
   const second = await readCollection(context, build, target, uri, planned, deduplicate);
   if (second.skipped !== undefined) return second.skipped;
   const item = compact({ itemIdentifier: refOf(planned.slot), itemWeight: weight });
@@ -186,7 +190,7 @@ type Item = NonNullable<collection.Main["items"]>[number];
 
 // The Collection as it will be written: the stored record with `item` added at the end of `items`
 // and everything else untouched.
-function appendItem(
+async function appendItem(
   build: BuildContext,
   target: AddActivityTarget,
   current: collection.Main,
@@ -194,5 +198,11 @@ function appendItem(
   item: Item,
 ): Promise<PreparedRecord> {
   const items = current.items ?? [];
-  return prepareCollectionUpdate(build, target.noun, { ...current, items: [...items, item] }, rkey);
+  return prepareUpdated(
+    build,
+    target.noun,
+    collection.main,
+    { ...current, items: [...items, item] },
+    rkey,
+  );
 }

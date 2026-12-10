@@ -1,5 +1,6 @@
 import * as attachment from "@hypercerts-org/lexicon/org/hypercerts/context/attachment";
-import { type DeleteRecord, deleterOf } from "../internal/delete-record.js";
+import { deleterOf } from "../internal/delete-record.js";
+import type { RecordTarget } from "../internal/record-target.js";
 
 /** The input of {@link deleteAttachment}: the `org.hypercerts.context.attachment` record to delete. */
 export interface DeleteAttachmentInput {
@@ -8,7 +9,7 @@ export interface DeleteAttachmentInput {
    * Pass only `{ uri, cid }` (not the full {@link CreateAttachmentResult} object from
    * {@link createAttachment}, which can carry extra fields and is rejected with `TypeError`).
    */
-  attachment: DeleteRecord;
+  attachment: RecordTarget;
 }
 
 /**

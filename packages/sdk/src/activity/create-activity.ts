@@ -177,7 +177,7 @@ export interface CreateActivityResult extends StrongRef {
 
 // The choices of `rights`, `locations` and a contributor's fields are read by `toSlot`, which
 // knows what each may hold, so the schema only says where they are.
-const contributorShape = strictObject({
+export const contributorShape = strictObject({
   identity: l.unknown(),
   details: l.optional(l.unknown()),
   weight: l.optional(weightString(WEIGHT_MAX_LENGTH)),
@@ -185,7 +185,7 @@ const contributorShape = strictObject({
 
 const celWorkScope = strictObject({
   expression: l.string(),
-  usedTags: l.array(l.unknown()),
+  usedTags: l.array(l.unknown(), { maxLength: 100 }),
   version: l.optional(l.string()),
   createdAt: l.optional(l.string()),
 });
@@ -218,13 +218,13 @@ const activityInput = l.refine(
   dateRange,
 );
 
-interface ContributorPlan {
+export interface ContributorPlan {
   identity: Slot;
   details: Slot | undefined;
   weight: string | undefined;
 }
 
-type WorkScopePlan =
+export type WorkScopePlan =
   | { kind: "text"; scope: string }
   | {
       kind: "cel";
@@ -256,27 +256,40 @@ function planActivity(build: BuildContext, input: l.InferOutput<typeof activityI
     locations: (input.locations ?? []).map((value, i) =>
       toSlot(build, `${at}locations[${i}]`, value, locationKind, false),
     ),
-    contributors: (input.contributors ?? []).map((contributor, i): ContributorPlan => {
-      const field = `${at}contributors[${i}]`;
-      return {
-        identity: toSlot(
-          build,
-          `${field}.identity`,
-          contributor.identity,
-          contributorInformationKind,
-          true,
-        ),
-        details:
-          contributor.details === undefined
-            ? undefined
-            : toSlot(build, `${field}.details`, contributor.details, contributionKind, true),
-        weight: contributor.weight,
-      };
-    }),
+    contributors: planContributors(build, input.contributors ?? [], at),
   } satisfies ActivityPlan;
 }
 
-function planWorkScope(build: BuildContext, value: unknown, at: string): WorkScopePlan | undefined {
+/** Plans contributor entries (`identity`, optional `details`, optional `weight`) without requests. */
+export function planContributors(
+  build: BuildContext,
+  contributors: readonly l.InferOutput<typeof contributorShape>[],
+  at: string,
+): ContributorPlan[] {
+  return contributors.map((contributor, i): ContributorPlan => {
+    const field = `${at}contributors[${i}]`;
+    return {
+      identity: toSlot(
+        build,
+        `${field}.identity`,
+        contributor.identity,
+        contributorInformationKind,
+        true,
+      ),
+      details:
+        contributor.details === undefined
+          ? undefined
+          : toSlot(build, `${field}.details`, contributor.details, contributionKind, true),
+      weight: contributor.weight,
+    };
+  });
+}
+
+export function planWorkScope(
+  build: BuildContext,
+  value: unknown,
+  at: string,
+): WorkScopePlan | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "string") return { kind: "text", scope: value };
   if (!isInputObject(value)) {
@@ -572,7 +585,7 @@ function activityRecord(
   });
 }
 
-function workScopeValue(scope: WorkScopePlan, refOf: ReferenceOf) {
+export function workScopeValue(scope: WorkScopePlan, refOf: ReferenceOf) {
   if (scope.kind === "text") return activity.workScopeString.build({ scope: scope.scope });
   return cel.main.build({
     expression: scope.expression,
@@ -582,7 +595,10 @@ function workScopeValue(scope: WorkScopePlan, refOf: ReferenceOf) {
   });
 }
 
-function contributorEntry({ identity, details, weight }: ContributorPlan, refOf: ReferenceOf) {
+export function contributorEntry(
+  { identity, details, weight }: ContributorPlan,
+  refOf: ReferenceOf,
+) {
   return compact({
     contributorIdentity: inlineOrReference(identity, refOf, (identity) =>
       activity.contributorIdentity.build({ identity }),
@@ -603,6 +619,30 @@ function inlineOrReference<T>(slot: Slot, refOf: ReferenceOf, inline: (value: st
     : strongRef.main.build(refOf(slot));
 }
 
+export function summariseContributor(
+  { identity, details }: ContributorPlan,
+  created: ReadonlyMap<Slot, PreparedRecord>,
+  refOf: ReferenceOf,
+): ContributorResult {
+  const entry = (slot: Slot): SupportingRecordRef | InlineValue =>
+    slot.choice.kind === "inline" ? { inline: slot.choice.value } : recordRef(slot, created, refOf);
+  return compact({ identity: entry(identity), details: details && entry(details) });
+}
+
+export function summariseWorkScope(
+  workScope: WorkScopePlan | undefined,
+  created: ReadonlyMap<Slot, PreparedRecord>,
+  refOf: ReferenceOf,
+): { usedTags: readonly WorkScopeTagEntryResult[] } | undefined {
+  return workScope?.kind === "cel"
+    ? {
+        usedTags: workScope.usedTags.map((tag) =>
+          resultOf<WorkScopeTagEntryResult>(tag, created, refOf),
+        ),
+      }
+    : undefined;
+}
+
 // Mirrors the input's shape so callers can match each result to the entry they passed.
 function summarise(
   plan: ActivityPlan,
@@ -610,22 +650,10 @@ function summarise(
   refOf: ReferenceOf,
 ): Omit<CreateActivityResult, "uri" | "cid"> {
   const reference = (slot: Slot): SupportingRecordRef => recordRef(slot, created, refOf);
-  const entry = (slot: Slot): SupportingRecordRef | InlineValue =>
-    slot.choice.kind === "inline" ? { inline: slot.choice.value } : reference(slot);
-  const { workScope } = plan;
   return compact({
     rights: plan.rights && reference(plan.rights),
-    workScope:
-      workScope?.kind === "cel"
-        ? {
-            usedTags: workScope.usedTags.map((tag) =>
-              resultOf<WorkScopeTagEntryResult>(tag, created, refOf),
-            ),
-          }
-        : undefined,
+    workScope: summariseWorkScope(plan.workScope, created, refOf),
     locations: plan.locations.map(reference),
-    contributors: plan.contributors.map(({ identity, details }) =>
-      compact({ identity: entry(identity), details: details && entry(details) }),
-    ),
+    contributors: plan.contributors.map((c) => summariseContributor(c, created, refOf)),
   });
 }

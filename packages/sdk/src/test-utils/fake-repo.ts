@@ -42,8 +42,8 @@ export interface FakeRepoOptions {
   getLatestCommit?: (request: RecordedRequest) => Response;
   /** Answers `deleteRecord`; without it the fake answers HTTP 404, as it does for any method it does not know. */
   deleteRecord?: (request: RecordedRequest) => Response | Promise<Response>;
-  /** Replaces the fake's answer to `uploadBlob`, to simulate failures. */
-  uploadBlob?: (request: RecordedRequest) => Response;
+  /** Replaces the fake's answer to `uploadBlob`, to simulate failures or a slow upload. */
+  uploadBlob?: (request: RecordedRequest) => Response | Promise<Response>;
   /** Replaces the fake's answer to `applyWrites`, to simulate failures. */
   applyWrites?: (request: RecordedRequest) => Response;
 }

@@ -5,9 +5,9 @@ import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord } from "../internal/slots.js";
 import type { WriteOptions } from "../write-options.js";
 import {
-  type CollectionTarget,
   collectionMutationSchema,
   nonEmptyItems,
+  type RecordTarget,
   readOwnCollection,
   startCollection,
   submitCollectionUpdate,
@@ -26,7 +26,7 @@ export interface RemoveCollectionItemsInput {
    * `{ uri: created.uri, cid: created.cid }` rather than the full result of
    * {@link createCollection}.
    */
-  collection: CollectionTarget;
+  collection: RecordTarget;
   /**
    * The items to remove, each strictly as `{ uri }`, any AT-URI (a handle authority is accepted, so
    * an item another app stored that way can be removed). At least one item is required.
@@ -53,7 +53,9 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`), preserving all
  * remaining items, their weights, and every other field on the Collection.
  *
- * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - The Collection target `{ uri, cid? }` and a non-empty list of `{ uri }` items to
  *   remove.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
@@ -85,7 +87,8 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  * Removing items never fetches or deletes the referenced records themselves; it matches URIs
  * against stored `itemIdentifier.uri` entries and updates only the Collection's `items` array
  * (storing `items: []` when the last item is removed). Sends a single `putRecord` guarded by
- * `swapRecord`, so unrelated writes to the repository do not conflict.
+ * `swapRecord`, so unrelated writes to the repository do not conflict. The Collection's
+ * `signatures` are kept as they are, neither checked nor re-signed.
  *
  * @example
  * ```ts
@@ -124,8 +127,6 @@ export async function removeCollectionItems(
     { ...current, items: nextItems },
     rkey,
     stored.ref.cid,
-    [],
-    undefined,
     { retrySafe: true, retrySafeReason: RETRY_SAFE_REASON },
   );
 

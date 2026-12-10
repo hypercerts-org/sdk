@@ -42,6 +42,12 @@ export async function uploadVia(
 const MIME_TYPE =
   /^[A-Za-z0-9][\w!#$&^.+-]{0,126}\/[A-Za-z0-9][\w!#$&^.+-]{0,126}(?:[ \t]*;[\x20-\x7e]*)?$/;
 
+/**
+ * Whether `type` is a MIME type the upload accepts (`type/subtype`, optionally with parameters), so
+ * that a file can be checked before any upload starts, as `uploadBlob` checks it.
+ */
+export const isUploadMimeType = (type: string): boolean => MIME_TYPE.test(type);
+
 function resolveMimeType(data: BlobData, mimeType: string | undefined): `${string}/${string}` {
   // Checked by tag, not `instanceof`, so values from another realm (an iframe, jsdom, a polyfill)
   // are accepted. Node's Buffer is tagged Uint8Array. See `asBody` for ArrayBuffers.
@@ -60,7 +66,7 @@ function resolveMimeType(data: BlobData, mimeType: string | undefined): `${strin
       'uploadBlob: the content\'s MIME type is unknown. Pass it as `{ mimeType }`, for example `{ mimeType: "image/png" }`.',
     );
   }
-  if (!MIME_TYPE.test(type)) {
+  if (!isUploadMimeType(type)) {
     throw new TypeError(
       `uploadBlob: \`mimeType\` must look like \`type/subtype\` (for example \`image/png\`), but received ${JSON.stringify(type)}.`,
     );

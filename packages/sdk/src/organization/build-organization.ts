@@ -78,7 +78,8 @@ export interface OrganizationInput {
   createdAt?: string | undefined;
 }
 
-const urlItem = strictObject({ url: l.string(), label: optionalText });
+/** One reference link of an organization: `{ url, label? }`. Shared with `updateOrganization`. */
+export const urlItem = strictObject({ url: l.string(), label: optionalText });
 
 export const organizationKind: RecordKind<OrganizationInput> = recordKind(
   organization.main,

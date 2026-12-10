@@ -4,6 +4,7 @@ import { property } from "../internal/describe.js";
 import { compact } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import { prepareSlots } from "../internal/slots.js";
+import { readCommitGuard } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   type CollectionItemInput,
@@ -12,9 +13,9 @@ import {
 } from "./build-collection.js";
 import {
   assertCollectionCapacity,
-  type CollectionTarget,
   collectionMutationSchema,
   nonEmptyItems,
+  type RecordTarget,
   readOwnCollection,
   selectItemsToAdd,
   startCollection,
@@ -30,7 +31,7 @@ export interface AddCollectionItemsInput {
    * The Collection to add items to: `{ uri, cid? }`. Pass `{ uri: created.uri, cid: created.cid }`
    * rather than the full result of {@link createCollection}.
    */
-  collection: CollectionTarget;
+  collection: RecordTarget;
   /**
    * The items to append, in order (at least one). Each entry is a new Activity, Feature or child
    * Collection, or `{ uri }` of an existing record of any lexicon (for example an Activity,
@@ -74,7 +75,9 @@ const addCollectionItemsSpec = {
  * to existing records of any lexicon) to an existing `org.hypercerts.collection` record in the
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`).
  *
- * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - The Collection target `{ uri, cid? }`, a non-empty list of items, and optional
  *   `deduplicate` (default `true`).
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
@@ -115,7 +118,8 @@ const addCollectionItemsSpec = {
  * network request (so malformed URIs or weights fail with `TypeError` even if they would have been
  * deduplicated). With `deduplicate: true` (the default), skipped duplicate `{ uri }` items are not
  * fetched; if every item is skipped, no write is sent and the Collection's existing `{ uri, cid }`
- * is returned with `added: 0`.
+ * is returned with `added: 0`. The Collection's `signatures` are kept as they are, neither checked
+ * nor re-signed.
  *
  * When all appended items are existing `{ uri }` references, the SDK sends a single `putRecord`
  * guarded by `swapRecord`. When any item creates new records, it sends one atomic `applyWrites`
@@ -181,7 +185,7 @@ export async function addCollectionItems(
     { checkKeys: true, otherWrites: 1 },
   );
 
-  const head = created.size === 0 ? undefined : await build.target.readHead();
+  const head = await readCommitGuard(build, created);
   const second = await readOwnCollection(build, parsed.collection, build.uploads.size > 0);
 
   // Re-check deduplication and capacity against the fresh Collection in case another write
@@ -209,8 +213,7 @@ export async function addCollectionItems(
     { ...second.current, items: [...existingItems, ...appended] },
     rkey,
     second.stored.ref.cid,
-    [...created.values()],
-    head,
+    { creates: [...created.values()], swapCommit: head },
   );
 
   return {

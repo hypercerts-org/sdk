@@ -1,8 +1,9 @@
 import type { DidString } from "@atproto/lex";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createActivity, createRights } from "./activity/index.js";
+import { createActivity, createRights, updateActivity } from "./activity/index.js";
 import { uploadBlob } from "./blob/index.js";
 import { createSDKContext } from "./context.js";
+import { updateAttachment } from "./context-records/index.js";
 import { PartialWriteError, WriteRejectedError } from "./errors.js";
 import { like, unlike } from "./social/index.js";
 import { CGS_DID, CGS_URL, fakeCgs, ORG } from "./test-utils/fake-cgs.js";
@@ -70,6 +71,41 @@ describe("writes with a CGS API key", () => {
     expect(cgs.tokens).toEqual([]);
     expect(cgs.calls.some((call) => call.startsWith("account "))).toBe(false);
     expect(result.uri.startsWith(`at://${ORG}/${ACTIVITY}/`)).toBe(true);
+  });
+
+  it("updates an organization's Activity and Attachment with no client, reading from the org's PDS", async () => {
+    const activityUri = `at://${ORG}/${ACTIVITY}/3k2a4b5c6d7e8`;
+    const attachmentUri = `at://${ORG}/org.hypercerts.context.attachment/3k2a4b5c6d7e9`;
+    const cgs = fakeCgs({
+      apiKey: KEY,
+      records: {
+        [activityUri]: {
+          $type: ACTIVITY,
+          title: "T",
+          shortDescription: "s",
+          createdAt: "2024-01-01T00:00:00.000Z",
+        },
+        [attachmentUri]: {
+          $type: "org.hypercerts.context.attachment",
+          title: "A",
+          createdAt: "2024-01-01T00:00:00.000Z",
+        },
+      },
+    });
+
+    await updateActivity(cgs.context, { activity: { uri: activityUri }, title: "New" }, { repo });
+    await updateAttachment(
+      cgs.context,
+      { attachment: { uri: attachmentUri }, title: "New" },
+      { repo },
+    );
+
+    expect(cgs.requests.map((request) => request.method.split(".").pop())).toEqual([
+      "putRecord",
+      "putRecord",
+    ]);
+    expect(cgs.requests.every((request) => request.headers.get("x-api-key") === KEY)).toBe(true);
+    expect(cgs.calls.some((call) => call.startsWith("account "))).toBe(false);
   });
 
   it("without { repo } throws a TypeError before any request, with or without a client", async () => {

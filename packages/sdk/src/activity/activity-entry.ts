@@ -25,6 +25,12 @@ export type ActivityEntryResult =
 export const entryWeight = l.optional(weightString(WEIGHT_MAX_LENGTH));
 
 /**
+ * Like {@link entryWeight}, for an entry of a list that replaces stored items: `null` is accepted
+ * too, and clears the weight the entry would otherwise take from the stored item.
+ */
+export const clearableEntryWeight = l.optional(l.nullable(weightString(WEIGHT_MAX_LENGTH)));
+
+/**
  * The slot of an existing Activity: `value` is `{ uri }`, and the URI must name an Activity (not a
  * Feature or a Collection) and use a DID.
  *

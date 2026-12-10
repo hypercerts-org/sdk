@@ -5,6 +5,7 @@ import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
+import { createdViaSignatures } from "../test-utils/records.js";
 import {
   PartialWriteError,
   RecordAlreadyExistsError,
@@ -73,6 +74,15 @@ describe("updateOrganization", () => {
       urls: [{ url: "https://example.org/about" }],
     });
     expect(res).toEqual({ uri: orgUri, cid: put?.cid, created: false });
+  });
+
+  it("keeps the stored signatures as they are", async () => {
+    const signed: LexMap = { ...baseOrg, signatures: createdViaSignatures };
+    const { context, puts } = fakeRepo({ records: { [orgUri]: signed } });
+
+    await updateOrganization(context, { legalName: "Phobjikha Conservation Society" });
+
+    expect(puts[0]?.value.signatures).toEqual(lexParse(JSON.stringify(createdViaSignatures)));
   });
 
   it("clears optional fields with null while preserving createdAt and open fields", async () => {
@@ -332,6 +342,31 @@ describe("updateOrganization", () => {
     expect(merged.created).toBe(false);
     expect(unpinned.puts[0]?.swapRecord).toBe(await cidOf(baseOrg));
     expect(unpinned.puts[0]?.value.legalName).toBe("Phobjikha Society");
+  });
+
+  it("fails with InvalidSwap after the upload, naming the blobs, when the organization with the given cid is removed meanwhile", async () => {
+    const logoBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const records: Record<string, LexMap> = { [orgUri]: baseOrg };
+    const { context, puts } = fakeRepo({
+      records,
+      onRequest: (method) => {
+        if (method === "com.atproto.repo.uploadBlob") delete records[orgUri];
+      },
+    });
+
+    const error = await updateOrganization(context, {
+      organization: { cid: await cidOf(baseOrg) },
+      logo: logoBlob,
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap", attempted: [] });
+    expect((error as Error).message).toMatch(/does not exist, but input\.organization\.cid was/);
+    expect((error as Error).message).toMatch(
+      /blobs uploaded earlier in this call are not rolled back/,
+    );
+    expect((error as Error).message).toMatch(/Leave out input\.organization to create it\./);
+    expect(puts).toHaveLength(0);
   });
 
   it("rejects empty input, unknown fields, malformed/unreadable stored org, and unauthenticated client", async () => {

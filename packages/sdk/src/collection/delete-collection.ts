@@ -1,5 +1,6 @@
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
-import { type DeleteRecord, deleterOf } from "../internal/delete-record.js";
+import { deleterOf } from "../internal/delete-record.js";
+import type { RecordTarget } from "../internal/record-target.js";
 
 /** The input of {@link deleteCollection}: the `org.hypercerts.collection` record to delete. */
 export interface DeleteCollectionInput {
@@ -8,7 +9,7 @@ export interface DeleteCollectionInput {
    * {@link CreateCollectionResult} object from {@link createCollection}, which carries extra
    * fields and is rejected with `TypeError`).
    */
-  collection: DeleteRecord;
+  collection: RecordTarget;
 }
 
 /**

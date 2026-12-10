@@ -4,7 +4,7 @@ Read [../SKILL.md](../SKILL.md) first for setup and error handling, [activity.md
 
 Create a project with `createProject`. An Activity on its own may not show up or work in other apps in the ecosystem; apps expect a project (a collection with type `project` that holds its activities). That is why `createProject` exists.
 
-Three operations: `createProject` creates a **new** Project with its Activities; `addActivityToProject` adds an Activity (new or existing) to a Project that **already exists**; `deleteProject` deletes an existing Project (verifying `type: "project"`). For Features, child Collections or another `type`, use `createCollection` / `deleteCollection`.
+Four operations: `createProject` creates a **new** Project with its Activities; `updateProject` updates an existing Project's metadata and/or `activities` (verifying `type: "project"`); `addActivityToProject` appends an Activity (new or existing) to a Project that **already exists**; `deleteProject` deletes an existing Project (verifying `type: "project"`). For Features, child Collections or another `type`, use `@hypercerts-org/sdk/collection`.
 
 ## createProject
 
@@ -90,7 +90,61 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[]`            | Rich-text facets of `shortDescription`, passed as given. Copied into the default Activity.                                      |
 | `createdAt`              | `string`                               | ISO 8601; defaults to the time of the call, for every new record.                                                               |
 
-Not supported: `type` and `items` (a Project is always `type: "project"`; its items are its `activities`), Features and child Collections in a Project (use `createCollection`), `signatures`, adding Activities to a Project that exists (use `addActivityToProject`), changing an existing record.
+Not supported: `type` and `items` (a Project is always `type: "project"`; its items are its `activities`), Features and child Collections in a Project (use `createCollection`), `signatures`, adding Activities to a Project that exists (use `addActivityToProject`), changing an existing Project (use `updateProject`).
+
+## `updateProject`
+
+Updates metadata and/or `activities` on an existing Project (`org.hypercerts.collection` with `type: "project"`) in your repo (or an organization's with `{ repo: orgDid }`). Omitted fields keep their value; `null` clears an optional field.
+
+```ts
+import { updateProject } from "@hypercerts-org/sdk/project";
+
+const updated = await updateProject(context, {
+  project: { uri: project.uri, cid: project.cid }, // `cid` optional: a stale one fails with InvalidSwap, also after uploads
+  title: "Phobjikha valley restoration — 2026",
+  shortDescription: null, // clears summary and stale shortDescriptionFacets
+  activities: [
+    { activity: { uri: existingActivityUri } }, // omits weight -> keeps the weight it has in the Project
+    { activity: { uri: otherActivityUri }, weight: null }, // null removes the weight it has
+    { activity: { title: "Wetland monitoring", shortDescription: "Water sampling" }, weight: "2" },
+  ],
+});
+```
+
+- At least one field besides `project`. `title` can't be `null`. `type` and `items` throw `TypeError`, as does a stored Collection whose `type` is not `"project"` (use `updateCollection`).
+- `project`: `{ uri, cid? }`, not the whole result of `createProject` (`TypeError`).
+- `activities`: `{ activity: new data | { uri }, weight?: string | null }[]`. Replaces the Activity items, not `null`; `[]` stores `items: []` when no other items remain; at most 1000 items in all. Other items (Features, nested Collections) stay in order: the new Activities take the first stored Activity's place, earlier items stay before them, the rest follow. Change those with `addCollectionItems` / `removeCollectionItems`.
+  - `weight` on `{ uri }`: omitted keeps the stored weight of that URI, `null` removes it, a string sets it. A new Activity has none unless you set one.
+  - An Activity listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the 1st stored weight for it (none if that item has none), the 2nd the 2nd, extra entries none. An entry with its own `weight` still counts.
+  - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) is replaced but its weight is not carried to the DID form. Pass `weight` then.
+- `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
+- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `location`: new data | `{ uri }` | null
+- `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
+- `avatar`, `banner`: `Blob`/`File` | URL string | null
+- `{ uri }` values (`activities`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `avatar` and `banner` are stored as given.
+- Doesn't touch `type`, `createdAt`, `signatures`, unknown fields, or non-Activity items (beyond the order above).
+- With `project.cid`: fails (`InvalidSwap`) unless the Project is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
+- Without `cid`: builds on the latest read, weights included; the Project itself conflicts only if it changes right before the write.
+- New records (a new Activity, location or tag) are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Project is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
+- Read failures (the Project, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
+
+### `UpdateProjectInput`
+
+| Field                    | Type                                   | Notes                                                                                                         |
+| ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `project`                | `{ uri, cid? }`                        | Required. `at://<did>/org.hypercerts.collection/<rkey>` of a Collection with `type: "project"` in the written repo. |
+| `title`                  | `string`                               | Optional. At most 800 bytes and 80 graphemes; cannot be `null`.                                               |
+| `shortDescription`       | `string \| null`                       | Optional. At most 3000 bytes and 300 graphemes, or `null` to clear.                                           |
+| `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`    | Optional. Cleared automatically if `shortDescription` changes or is cleared and you pass none.                |
+| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
+| `langs`                  | `string[] \| null`                     | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                            |
+| `avatar` / `banner`      | `string \| Blob \| null`               | Optional. URL stored as is, uploaded image (5 MB / 10 MB), or `null` to clear.                                |
+| `location`               | `LocationInput \| { uri } \| null`     | Optional. New or existing `app.certified.location`, or `null` to clear.                                       |
+| `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20; `[]` stores an empty list; only `null` removes the field.                         |
+| `activities`             | `UpdateProjectActivityInput[]`         | Optional. Replaces the Project's Activity items; non-Activity items stay. At most 1000 in all. `{ activity, weight?: string \| null }`: an omitted `weight` on `{ uri }` keeps the stored one, `null` removes it, a new Activity has none. `[]` removes the Activities and stores `items: []` if no other items remain. Not `null`. |
+
+Not accepted: `type` and `items` (`TypeError`). Omitted fields keep their stored values.
 
 ## addActivityToProject
 

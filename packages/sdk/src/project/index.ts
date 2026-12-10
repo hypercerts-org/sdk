@@ -12,8 +12,8 @@ export {
   WriteRejectedError,
   WriteResultMismatchError,
 } from "../errors.js";
-export type { DeleteRecord } from "../internal/delete-record.js";
 export type { LeafletDocument } from "../internal/long-description.js";
+export type { RecordTarget } from "../internal/record-target.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
 export type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 export type { LocationInput } from "../location/create-location.js";
@@ -37,3 +37,9 @@ export type {
 export { createProject } from "./create-project.js";
 export type { DeleteProjectInput } from "./delete-project.js";
 export { deleteProject } from "./delete-project.js";
+export type {
+  UpdateProjectActivityInput,
+  UpdateProjectInput,
+  UpdateProjectResult,
+} from "./update-project.js";
+export { updateProject } from "./update-project.js";

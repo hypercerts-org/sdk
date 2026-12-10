@@ -35,11 +35,11 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  *
  * @remarks
  * Works like {@link addActivityToCollection}, which also covers the `activity` forms, the
- * concurrency check, `deduplicate` and what is not re-signed. With `activity: { uri }` and
- * `deduplicate` (the default), an Activity whose URI is already an item of the Project is not added
- * again: nothing is written and the call returns the Project as read with `skipped: true`. It also
- * checks that the Collection's type is `project`, before anything else; a Collection of another type
- * is refused with a `TypeError`.
+ * concurrency check, `deduplicate` and the handling of the Project's `signatures`. With
+ * `activity: { uri }` and `deduplicate` (the default), an Activity whose URI is already an item of
+ * the Project is not added again: nothing is written and the call returns the Project as read with
+ * `skipped: true`. It also checks that the Collection's type is `project`, before anything else; a
+ * Collection of another type is refused with a `TypeError`.
  *
  * With `{ repo: orgDid }` the Project must be in the organization's repository. A new Activity is
  * created first, then the Project is replaced with one `putRecord` guarded by the Project's own
@@ -53,7 +53,9 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * second item, and so does an existing one with `deduplicate: false`. Replacing a
  * Project that another member created needs the admin role.
  *
- * @param context - The shared context from {@link createSDKContext}, with an authenticated client.
+ * @param context - The shared context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - The Project, the Activity and an optional weight.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  * @returns The Project's new version as `uri` and `cid`, and the Activity as `activity` (`created` is
