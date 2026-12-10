@@ -75,7 +75,7 @@ describe("removeCollectionItems", () => {
     );
   });
 
-  it("omits items from the stored record when the last item is removed", async () => {
+  it("stores an empty items list when the last item is removed", async () => {
     const { context, puts } = fakeRepo({
       records: { [collectionUri]: populatedStored },
     });
@@ -87,7 +87,7 @@ describe("removeCollectionItems", () => {
 
     expect(result.removed).toBe(4);
     const value = puts[0]?.value ?? {};
-    expect("items" in value).toBe(false);
+    expect(value.items).toEqual([]);
     expect(value.type).toBe("favorites");
     expect(value.title).toBe("Saved items");
   });
