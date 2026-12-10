@@ -180,9 +180,10 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *
  * `Blob`/`File` values (`avatar`, `banner`, and the files of new Activities, locations and tags)
  * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}. The
- * Project is read before the uploads and again before the write, and `project.cid` and the
- * Project's `type` are checked both times, so a change that lands during the uploads fails after
- * the blobs are uploaded.
+ * Project is read before the uploads and again before the write, and its `type` is checked on both
+ * reads. With `project.cid`, both reads must still have that CID, so a change that lands during the
+ * uploads fails after the blobs are uploaded. Without it, the fields you did not pass are taken
+ * from the second read, and the write fails only if the Project changes after that read.
  *
  * When the Project stores an Activity more than once, an entry that omits `weight` takes the first
  * stored weight the Activity has (an occurrence without a weight is skipped), so every such entry

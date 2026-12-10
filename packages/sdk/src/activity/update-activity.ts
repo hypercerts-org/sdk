@@ -190,9 +190,10 @@ export interface UpdateActivityResult extends StrongRef {
  *
  * A `Blob`/`File` `image` and the files of new supporting records (for example a new location's
  * `{ blob }`) are uploaded before the write and are not rolled back if it fails; see
- * {@link uploadBlob}. The Activity is read before the uploads and again before the write, and
- * `activity.cid` is checked both times, so a change that lands during the uploads fails after the
- * blobs are uploaded.
+ * {@link uploadBlob}. The Activity is read before the uploads and again before the write. With
+ * `activity.cid`, both reads must still have that CID, so a change that lands during the uploads
+ * fails after the blobs are uploaded. Without it, the fields you did not pass are taken from the
+ * second read, and the write fails only if the Activity changes after that read.
  *
  * Updating an Activity does not rewrite any Project or Collection that references its previous CID.
  *

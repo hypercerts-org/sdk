@@ -195,10 +195,12 @@ export interface UpdateAttachmentResult extends StrongRef {
  *
  * New `Blob`/`File` entries of `content` (and a new location's `{ blob }`) are uploaded before the
  * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read before
- * the uploads and again before the write, and `attachment.cid` and every `{ blobCid }` are checked
- * both times. A change that lands during the uploads therefore fails after the blobs are uploaded:
- * with `InvalidSwap` for `attachment.cid`, and with `TypeError` for a `{ blobCid }` that the second
- * read no longer finds in the stored `content`.
+ * the uploads and again before the write, and every `{ blobCid }` is checked on both reads. With
+ * `attachment.cid`, both reads must still have that CID. A change that lands during the uploads
+ * therefore fails after the blobs are uploaded: with `InvalidSwap` when `attachment.cid` no longer
+ * matches, and with `TypeError` for a `{ blobCid }` that the second read no longer finds in the
+ * stored `content`. Without `attachment.cid`, the fields you did not pass are taken from the second
+ * read, and the write fails only if the Attachment changes after that read.
  *
  * @example
  * ```ts
