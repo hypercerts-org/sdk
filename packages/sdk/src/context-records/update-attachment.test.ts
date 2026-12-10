@@ -1,4 +1,4 @@
-import { Client, type LexMap, lexParse } from "@atproto/lex";
+import { Client, cidForRawBytes, type LexMap, lexParse } from "@atproto/lex";
 import { cidForLex } from "@atproto/lex-cbor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSDKContext } from "../context.js";
@@ -29,6 +29,10 @@ const existingTagUri = `at://${DID}/${TAG}/evidence.photo`;
 
 const cidOf = async (record: LexMap) =>
   (await cidForLex(lexParse(JSON.stringify(record)))).toString();
+
+// The CID of the blob that entry `i` of an Attachment's `content` holds, as the PDS decoded it.
+const blobCidAt = (content: LexMap[], i: number) =>
+  String((content[i] as unknown as { blob: { ref: unknown } }).blob.ref);
 
 const storedBlobA: LexMap = {
   $type: "org.hypercerts.defs#smallBlob",
@@ -176,6 +180,50 @@ describe("updateAttachment", () => {
     });
     expect(content[1]).toEqual(lexParse(JSON.stringify(storedBlobA)));
     expect(content[2]?.$type).toBe("org.hypercerts.defs#smallBlob");
+    expect(blobCidAt(content, 2)).toBe(
+      (await cidForRawBytes(new Uint8Array([9, 8, 7]))).toString(),
+    );
+  });
+
+  it("puts each uploaded file at its own position, even when the later upload finishes first", async () => {
+    const firstBytes = new Uint8Array([1, 1, 1]);
+    const secondBytes = new Uint8Array([2, 2, 2, 2]);
+    // The upload of the first file is answered only after the second one has been.
+    let secondAnswered: () => void = () => {};
+    const waitForSecond = new Promise<void>((resolve) => {
+      secondAnswered = resolve;
+    });
+    const { context, puts } = fakeRepo({
+      records: { [attachmentUri]: baseAttachment },
+      uploadBlob: async (request) => {
+        const bytes = request.body ?? new Uint8Array();
+        if (bytes.byteLength === firstBytes.byteLength) await waitForSecond;
+        else secondAnswered();
+        return json(200, {
+          blob: {
+            $type: "blob",
+            ref: { $link: (await cidForRawBytes(bytes)).toString() },
+            mimeType: "application/pdf",
+            size: bytes.byteLength,
+          },
+        });
+      },
+    });
+
+    await updateAttachment(context, {
+      attachment: { uri: attachmentUri },
+      content: [
+        new Blob([firstBytes], { type: "application/pdf" }),
+        "https://example.org/between",
+        new Blob([secondBytes], { type: "application/pdf" }),
+      ],
+    });
+
+    const content = puts[0]?.value.content as LexMap[];
+    expect(content).toHaveLength(3);
+    expect(blobCidAt(content, 0)).toBe((await cidForRawBytes(firstBytes)).toString());
+    expect(content[1]?.uri).toBe("https://example.org/between");
+    expect(blobCidAt(content, 2)).toBe((await cidForRawBytes(secondBytes)).toString());
   });
 
   it("keeps the first stored entry when two blobs share a CID, matching { blobCid } past URL entries", async () => {
