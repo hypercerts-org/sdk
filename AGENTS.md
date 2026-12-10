@@ -21,7 +21,7 @@ Put detailed guides, design notes and decision records in dedicated documentatio
 - Create a new package only when a domain has its own setup or dependencies (for example the planned `@hypercerts-org/auth`). `@hypercerts-org/sdk` must not depend on auth helpers; it receives an already-authenticated client.
 - Packages are ESM-only. Every public entry point must be listed in the package's `exports` field.
 - Keep packages free of import-time side effects so unused operations can be tree-shaken (`sideEffects: false`).
-- Helpers shared by several operations usually live in `packages/sdk/src/internal/` and are not exported. Check there, and search the package, before writing a private helper (see below for where shared code goes). `pnpm check:duplicates` (also run in CI) reports copied code, including renamed copies and functions with the same structure. When `check:duplicates` finds a clone, share the code rather than loosening the check.
+- Helpers shared by several operations usually live in `packages/sdk/src/internal/` and are not exported. Check there, and search the package, before writing a private helper; share code rather than copying it (see below for where shared code goes).
 - Name a file after the public `create*`/`add*`/`award*` operation it holds (`create-x.ts`, `add-x.ts`, `award-x.ts`); a file holding several operations is split. `build-*.ts` holds planning helpers, input types and record kinds only.
 - Put code where a reader would look for it. Code shared by several domains usually belongs in `internal/`, but use judgement: if it is really one domain's logic that another domain builds on (for example `addActivityToProject` reusing the collection domain's `addActivity`), keep it in its domain and import it from there. Move code when its home stops making sense, not by rule. Avoid circular imports between domains. When `internal/` grows too large to scan, group it into subfolders by concern (for example `internal/records/`, `internal/writes/`) rather than by domain.
 
@@ -84,7 +84,6 @@ pnpm format:check
 pnpm typecheck
 pnpm test
 pnpm check:package
-pnpm check:duplicates
 ```
 
 Add a changeset (`pnpm changeset`) for any change that affects a published package. Do not document SDK operations as available until they are implemented.
