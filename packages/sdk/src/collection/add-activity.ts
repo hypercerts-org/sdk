@@ -17,7 +17,7 @@ import type { PreparedRecord } from "../internal/prepare-record.js";
 import { parseOwnTargetUri } from "../internal/record-update.js";
 import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
 import { type Planned, prepareSlots } from "../internal/slots.js";
-import { submitWrites } from "../internal/submit-writes.js";
+import { readCommitGuard, submitWrites } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   assertCollectionCapacity,
@@ -103,7 +103,7 @@ export async function addActivity(
   });
   // Only a request that also creates records needs the whole repo's head: it is one `applyWrites`,
   // which has no per-record check. An update alone is guarded by the Collection's own CID.
-  const head = created.size === 0 ? undefined : await build.target.readHead();
+  const head = await readCommitGuard(build, created);
   const second = await readCollection(context, build, target, uri, planned, deduplicate);
   if (second.skipped !== undefined) return second.skipped;
   const item = compact({ itemIdentifier: refOf(planned.slot), itemWeight: weight });

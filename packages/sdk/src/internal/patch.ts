@@ -5,6 +5,7 @@ import type { PreparedRecord } from "./prepare-record.js";
 import type { RecordKind } from "./record-kind.js";
 import type { StrongRef } from "./resolve-record-ref.js";
 import { prepareSlots, type ReferenceOf, type Slot, toSlot } from "./slots.js";
+import { readCommitGuard } from "./submit-writes.js";
 
 /** Result builder callback shared by singleton and targeted record patch runners. */
 export type PatchToResult<TResult> = (
@@ -142,7 +143,8 @@ export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undef
  * 3. Validates direct scalar/inline fields against the lexicon before any supporting reads/uploads.
  * 4. Prepares supporting slots (`{ uri }` reads, key checks, new supporting records) BEFORE
  *    uploading the updated record's own blobs, preventing orphan blob uploads on pre-write errors.
- * 5. Reads the repo head only when new supporting records are created (`created.size > 0`), and
+ * 5. Reads the repo head only when new supporting records are created and the target applies them
+ *    in one commit (see `readCommitGuard`; the Certified Group Service never uses a head), and
  *    re-reads the target record whenever any network work occurred so concurrent changes are either
  *    merged safely (unpinned) or rejected with `InvalidSwap` (pinned).
  */
@@ -193,7 +195,7 @@ export async function preparePatchWrites<
 
   const created = prepared?.created ?? new Map<Slot, PreparedRecord>();
   const refOf: ReferenceOf = prepared?.refOf ?? missingRef;
-  const head = created.size === 0 ? undefined : await build.target.readHead();
+  const head = await readCommitGuard(build, created);
 
   // `prepareSlots` uploads the blobs of new supporting records too, so ask what was uploaded, not
   // only whether the record's own media were.

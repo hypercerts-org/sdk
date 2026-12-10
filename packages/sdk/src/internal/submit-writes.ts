@@ -62,6 +62,26 @@ export function assertWithinWriteLimit(operation: string, count: number): void {
 }
 
 /**
+ * The head commit to pass as `SubmitOptions.swapCommit` for a call that updates a record it read and
+ * also creates `created` records, or undefined when no commit guard applies. Call it before the
+ * record is read again, as `WriteTarget.readHead` explains.
+ *
+ * Nothing is created: the update's own `swapRecord` is the guard, and other writes to the account
+ * must not fail it. The target is not atomic (the Certified Group Service): it sends one request
+ * per record and never sends `swapCommit`, so reading the head would only add a request that can
+ * fail.
+ *
+ * Throws RecordResolutionError when the head cannot be read.
+ */
+export async function readCommitGuard(
+  build: BuildContext,
+  created: ReadonlyMap<unknown, unknown>,
+): Promise<CidString | undefined> {
+  if (created.size === 0 || !build.target.atomic) return undefined;
+  return build.target.readHead();
+}
+
+/**
  * Creates all `records` in the target's repo, and replaces the records in `options.updates`, as one
  * `WritePlan` (the PDS target applies it as a single commit: every write happens or none does).
  * For the boundaries, see `pdsTarget`.

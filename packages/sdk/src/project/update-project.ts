@@ -176,8 +176,8 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *
  * Sends a single `putRecord` + `swapRecord` when no new records are created, or one atomic
  * `applyWrites` + `swapCommit` when creating new Activities, locations or tags (on CGS, writes go
- * one record per request without `swapCommit`, with `swapRecord` on the Project update and
- * {@link PartialWriteError} on mid-batch failure).
+ * one record per request without `swapCommit` and without reading the latest commit, with
+ * `swapRecord` on the Project update and {@link PartialWriteError} on mid-batch failure).
  *
  * `Blob`/`File` values (`avatar`, `banner`, and the files of new Activities, locations and tags)
  * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}. The

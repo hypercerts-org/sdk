@@ -190,8 +190,8 @@ export interface UpdateAttachmentResult extends StrongRef {
  *
  * Sends a single `putRecord` + `swapRecord` when no new `location` or `tags` are created, or one
  * atomic `applyWrites` + `swapCommit` when creating them (on CGS, writes go one record per request
- * without `swapCommit`, with `swapRecord` on the Attachment update and {@link PartialWriteError} on
- * mid-batch failure).
+ * without `swapCommit` and without reading the latest commit, with `swapRecord` on the Attachment
+ * update and {@link PartialWriteError} on mid-batch failure).
  *
  * New `Blob`/`File` entries of `content` (and a new location's `{ blob }`) are uploaded before the
  * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read before

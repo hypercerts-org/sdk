@@ -4,6 +4,7 @@ import { property } from "../internal/describe.js";
 import { compact } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import { prepareSlots } from "../internal/slots.js";
+import { readCommitGuard } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   type CollectionItemInput,
@@ -183,7 +184,7 @@ export async function addCollectionItems(
     { checkKeys: true, otherWrites: 1 },
   );
 
-  const head = created.size === 0 ? undefined : await build.target.readHead();
+  const head = await readCommitGuard(build, created);
   const second = await readOwnCollection(build, parsed.collection, build.uploads.size > 0);
 
   // Re-check deduplication and capacity against the fresh Collection in case another write

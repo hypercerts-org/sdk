@@ -184,9 +184,9 @@ export interface UpdateActivityResult extends StrongRef {
  * `swapRecord` so unrelated writes to the repository do not conflict. When new supporting records
  * are created (for example a new location, rights, contributor or work-scope tag), it sends one
  * atomic `applyWrites` guarded by `swapCommit` on the account's own PDS. For organization writes
- * through CGS (`{ repo: orgDid }`), writes go one record per request without `swapCommit` (though
- * `swapRecord` still guards the Activity update, and a mid-batch failure throws
- * {@link PartialWriteError}).
+ * through CGS (`{ repo: orgDid }`), writes go one record per request without `swapCommit`, so the
+ * repository's latest commit is not read either (though `swapRecord` still guards the Activity
+ * update, and a mid-batch failure throws {@link PartialWriteError}).
  *
  * A `Blob`/`File` `image` and the files of new supporting records (for example a new location's
  * `{ blob }`) are uploaded before the write and are not rolled back if it fails; see
