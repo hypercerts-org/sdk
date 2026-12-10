@@ -281,6 +281,29 @@ describe("createCollection description and images", () => {
       $type: "org.hypercerts.defs#smallImage",
     });
   });
+
+  it("accepts existing item URIs of any lexicon (profiles, badge awards) with type 'record'", async () => {
+    const profileUri = `at://${DID}/app.certified.actor.profile/self`;
+    const awardUri = `at://${DID}/app.certified.badge.award/3k2a4b5c6d7e8`;
+    const { context, creates } = fakeRepo({
+      existing: { [profileUri]: CID, [awardUri]: CID },
+    });
+
+    const result = await createCollection(context, {
+      type: "list:accounts",
+      title: "Trusted partners",
+      items: [{ uri: profileUri }, { uri: awardUri, weight: "2" }],
+    });
+
+    expect(result.items).toEqual([
+      { uri: profileUri, cid: CID, type: "record", created: false },
+      { uri: awardUri, cid: CID, type: "record", created: false },
+    ]);
+    expect(writeOf(creates[0] ?? [], COLLECTION).value.items).toEqual([
+      { itemIdentifier: { uri: profileUri, cid: CID } },
+      { itemIdentifier: { uri: awardUri, cid: CID }, itemWeight: "2" },
+    ]);
+  });
 });
 
 describe("createCollection when the input is wrong", () => {
@@ -301,11 +324,6 @@ describe("createCollection when the input is wrong", () => {
       "a bare Activity as an item",
       item(activity),
       /input\.items\[0\].*Allowed fields: activity, feature, collection, uri, weight/,
-    ],
-    [
-      "an item URI that is not an Activity, Feature or Collection",
-      item({ uri: uriOf(LOCATION) }),
-      /input\.items\[0\]\.uri points at a record of type app\.certified\.location, but this field holds org\.hypercerts\.claim\.activity, org\.hypercerts\.entity\.feature, org\.hypercerts\.collection/,
     ],
     [
       "an item URI with a handle as the authority",

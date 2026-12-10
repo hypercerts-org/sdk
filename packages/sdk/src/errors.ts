@@ -103,6 +103,7 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * so a second call duplicates every record if the first attempt had succeeded. This covers
  * `createActivity`, `createRights`, `createContribution`, `createContributorInformation`,
  * `createLocation`, `createWorkScopeTag`, `createFeature`, `createCollection`, `createProject`,
+ * `updateCollection`, `addCollectionItems`,
  * `addActivityToCollection`, `addActivityToProject`, `createAttachment`, `createMeasurement`,
  * `createEvaluation`, `createAcknowledgement`, `createBadgeDefinition`, `awardBadge`,
  * `respondToBadgeAward`, `followAccount`, `followEntity`, `like` and `repost`. Check `attempted`
@@ -117,6 +118,9 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  *   so a retry either creates everything or is refused because the organization exists.
  * - `deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`, `deleteAttachment`,
  *   `unlike`, `unrepost`, `unfollowAccount` and `unfollowEntity`: they only delete, see their TSDoc.
+ * - `removeCollectionItems`: it only removes. A retry reads the Collection again and writes nothing
+ *   (`removed: 0`) if the first attempt removed the items, or is refused with `"InvalidSwap"` if
+ *   you passed `collection.cid` and the first attempt changed the Collection.
  */
 export class WriteOutcomeUnknownError extends WriteError {
   override readonly name = "WriteOutcomeUnknownError";

@@ -27,7 +27,7 @@ import type { LeafletDocument } from "../internal/long-description.js";
 import { longDescriptionValue, planLongDescription } from "../internal/long-description.js";
 import { mediaTransform } from "../internal/media.js";
 import { buildRecord, recordKind } from "../internal/record-kind.js";
-import type { StrongRef } from "../internal/resolve-record-ref.js";
+import { collectionOf, type StrongRef } from "../internal/resolve-record-ref.js";
 import {
   type ExistingRecord,
   type NewSlot,
@@ -56,7 +56,8 @@ import {
  * The choice is explicit and never guessed from the fields: the data of a new Activity, Feature
  * or Collection goes under `activity`, `feature` or `collection`, and an existing record under
  * `uri`. A bare Activity (`{ title, shortDescription }`) is not an item. An existing record is
- * reused as it is and never changed; it must be an Activity, a Feature or a Collection.
+ * reused as it is and never changed; it may be a record of any lexicon (for example an Activity,
+ * Feature, Collection, profile, or badge award).
  */
 export type CollectionItemInput = {
   /**
@@ -89,8 +90,9 @@ export type CollectionItemInput = {
     }
   | {
       /**
-       * An existing Activity, Feature or Collection as `at://<did>/<collection>/<rkey>`, identified
-       * by a DID, not a handle. It may belong to another account if it is public.
+       * An existing record as `at://<did>/<collection>/<rkey>`, identified by a DID, not a handle.
+       * It may be of any lexicon (for example an Activity, Feature, Collection, profile, or badge
+       * award) and may belong to another account if it is public.
        */
       uri: string;
       activity?: never;
@@ -146,8 +148,12 @@ export interface CollectionInput {
   createdAt?: string | undefined;
 }
 
-/** The kinds of record an item can be. */
-export type CollectionItemType = "activity" | "feature" | "collection";
+/**
+ * The kinds of record an item can be. `"record"` covers any existing record whose lexicon is not
+ * Activity, Feature or Collection (for example `app.certified.actor.profile` or
+ * `app.certified.badge.award`).
+ */
+export type CollectionItemType = "activity" | "feature" | "collection" | "record";
 
 /**
  * What a {@link createCollection} call did for one item, in the order of the input: whether it
@@ -220,15 +226,14 @@ const itemInput = strictObject({
 
 const ITEM_CHOICES = ["activity", "feature", "collection", "uri"] as const;
 
-// The record types an existing item may have.
-const ITEM_COLLECTIONS = [activity.main.$type, feature.main.$type, collection.main.$type] as const;
-const ITEM_TYPES = {
+const ITEM_TYPES: Readonly<Record<string, CollectionItemType>> = {
   [activity.main.$type]: "activity",
   [feature.main.$type]: "feature",
   [collection.main.$type]: "collection",
-} as const satisfies Record<(typeof ITEM_COLLECTIONS)[number], CollectionItemType>;
+};
 
-interface PlannedItem extends Planned<CreateCollectionItemResult> {
+/** Planned Collection item: its record slot, result builder, and optional weight. */
+export interface PlannedCollectionItem extends Planned<CreateCollectionItemResult> {
   readonly weight: string | undefined;
 }
 
@@ -285,7 +290,7 @@ interface CollectionPlan {
   readonly description: Slot | undefined;
   readonly location: Slot | undefined;
   readonly tags: readonly Slot[] | undefined;
-  readonly items: readonly PlannedItem[] | undefined;
+  readonly items: readonly PlannedCollectionItem[] | undefined;
 }
 
 function planFields(
@@ -307,7 +312,13 @@ function planFields(
       toSlot(build, `${field}.tags[${i}]`, tag, vocabularyTagKind, false),
     ),
     items: input.items?.map((item, i) =>
-      planItem(build, `${itemsField}[${i}]`, item, names?.activityImage?.(i), names?.uri ?? "uri"),
+      planCollectionItem(
+        build,
+        `${itemsField}[${i}]`,
+        item,
+        names?.activityImage?.(i),
+        names?.uri ?? "uri",
+      ),
     ),
   };
 }
@@ -330,13 +341,14 @@ function storedFields(
   };
 }
 
-function planItem(
+/** Validates and plans a single {@link CollectionItemInput} without sending any request. */
+export function planCollectionItem(
   build: BuildContext,
   field: string,
   value: unknown,
-  activityImage: string | undefined,
-  uriPath: string,
-): PlannedItem {
+  activityImage?: string | undefined,
+  uriPath = "uri",
+): PlannedCollectionItem {
   const item = parseInput(build, field, itemInput, value);
   const given = ITEM_CHOICES.filter((choice) => item[choice] !== undefined);
   if (given.length !== 1) {
@@ -396,7 +408,8 @@ function existingItem(
   field: string,
   uri: string,
 ): Planned<CreateCollectionItemResult> {
-  const slot = toExistingSlot(build, field, { uri }, ITEM_COLLECTIONS);
-  const type = ITEM_TYPES[slot.collection];
+  const slot = toExistingSlot(build, field, { uri });
+  const nsid = collectionOf(uri);
+  const type: CollectionItemType = (nsid !== undefined ? ITEM_TYPES[nsid] : undefined) ?? "record";
   return { slot, result: (_created, refOf) => ({ ...refOf(slot), type, created: false }) };
 }

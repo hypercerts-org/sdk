@@ -310,6 +310,7 @@ export function cgsTarget(
         request,
         async () => [await send(credential, method, step)],
         retrySafeOnCgs(plan),
+        plan.retrySafeReason,
       );
       return undefined;
     } catch (error) {

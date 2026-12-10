@@ -75,6 +75,7 @@ describe("addActivityToCollection with a new Activity", () => {
       uri: collectionUri,
       cid: update.cid,
       activity: { ...refTo(created), created: true, locations: [], contributors: [] },
+      skipped: false,
     });
   });
 
@@ -197,6 +198,7 @@ describe("addActivityToCollection with an existing Activity", () => {
       uri: collectionUri,
       cid: put?.cid,
       activity: { uri: existing, cid: ACTIVITY_CID, created: false },
+      skipped: false,
     });
   });
 
@@ -240,18 +242,6 @@ describe("addActivityToCollection with an existing Activity", () => {
     expect(fake.puts).toEqual([]);
   });
 
-  it("lists the same Activity again when it is already an item: nothing is deduplicated", async () => {
-    const listed = { itemIdentifier: { uri: existing, cid: ACTIVITY_CID } };
-    const { context, puts } = fakeRepo({
-      existing: { [existing]: ACTIVITY_CID },
-      records: { [collectionUri]: { ...stored, items: [listed] } },
-    });
-
-    await addActivityToCollection(context, call({ activity: { uri: existing } }));
-
-    expect(puts[0]?.value.items).toEqual([listed, listed]);
-  });
-
   it("does not write when the Activity cannot be read", async () => {
     const { context, requests } = fakeRepo({ records: { [collectionUri]: stored } });
 
@@ -263,8 +253,107 @@ describe("addActivityToCollection with an existing Activity", () => {
   });
 });
 
+describe("addActivityToCollection when the Activity is already an item", () => {
+  const existing = `at://${DID}/${ACTIVITY}/3jzfcijpj2z2a`;
+  const listed = { itemIdentifier: { uri: existing, cid: ACTIVITY_CID }, itemWeight: "2" };
+  const withListed = { ...stored, items: [listed] };
+
+  it("skips an existing Activity: reads only the Collection, writes nothing, and returns the Collection as read and the Activity as listed", async () => {
+    // The Activity is not registered with the fake, so reading it would fail the call.
+    const { context, requests, puts, creates, updates } = fakeRepo({
+      records: { [collectionUri]: withListed },
+    });
+
+    const result = await addActivityToCollection(
+      context,
+      call({ activity: { uri: existing }, weight: "9" }),
+    );
+
+    expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
+    expect([puts, creates, updates]).toEqual([[], [], []]);
+    expect(result).toEqual({
+      uri: collectionUri,
+      cid: await cidOf(withListed),
+      activity: { uri: existing, cid: ACTIVITY_CID, created: false },
+      skipped: true,
+    });
+  });
+
+  it("skips it even when the Collection holds the most items", async () => {
+    const full = {
+      ...stored,
+      items: [listed, ...Array.from({ length: 999 }, (_, i) => itemAt(`3jzfcijpj${i}`))],
+    };
+    const { context, puts } = fakeRepo({ records: { [collectionUri]: full } });
+
+    await expect(
+      addActivityToCollection(context, call({ activity: { uri: existing } })),
+    ).resolves.toMatchObject({ skipped: true });
+
+    expect(puts).toEqual([]);
+  });
+
+  it("appends it again with `deduplicate: false`, reading the Activity as usual", async () => {
+    const { context, puts } = fakeRepo({
+      existing: { [existing]: ACTIVITY_CID },
+      records: { [collectionUri]: withListed },
+    });
+
+    const result = await addActivityToCollection(
+      context,
+      call({ activity: { uri: existing }, deduplicate: false }),
+    );
+
+    expect(result.skipped).toBe(false);
+    expect(puts[0]?.value.items).toEqual([
+      listed,
+      { itemIdentifier: { uri: existing, cid: ACTIVITY_CID } },
+    ]);
+  });
+
+  it("never skips a new Activity, whatever the Collection lists", async () => {
+    const { context, creates, updates } = fakeRepo({ records: { [collectionUri]: withListed } });
+
+    const result = await addActivityToCollection(context, call());
+
+    expect(result.skipped).toBe(false);
+    expect(creates[0]).toHaveLength(1);
+    expect(writeOf(updates[0] ?? [], COLLECTION).value.items).toHaveLength(2);
+  });
+
+  it("writes nothing when another writer lists the Activity between the first read and the write", async () => {
+    const options: FakeRepoOptions = {
+      existing: { [existing]: ACTIVITY_CID },
+      records: { [collectionUri]: stored },
+    };
+    let reads = 0;
+    options.onRequest = (method) => {
+      // The third read is the Collection again, after the Activity was read.
+      if (method === "com.atproto.repo.getRecord" && ++reads === 3) {
+        options.records = { [collectionUri]: withListed };
+      }
+    };
+    const { context, puts } = fakeRepo(options);
+
+    const result = await addActivityToCollection(context, call({ activity: { uri: existing } }));
+
+    expect(puts).toEqual([]);
+    expect(result).toEqual({
+      uri: collectionUri,
+      cid: await cidOf(withListed),
+      activity: { uri: existing, cid: ACTIVITY_CID, created: false },
+      skipped: true,
+    });
+  });
+});
+
 describe("addActivityToCollection when the input is wrong", () => {
   it.each<[string, Partial<AddActivityToCollectionInput> | object, RegExp]>([
+    [
+      "a `deduplicate` that is not a boolean",
+      { deduplicate: "yes" },
+      /invalid input: .* at \$\.deduplicate/,
+    ],
     [
       "a weight over 100 characters",
       { weight: "1".repeat(101) },
