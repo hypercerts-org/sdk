@@ -147,7 +147,7 @@ updated.created; // false: the organization existed and was updated; true when t
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `expectedCid` | `string \| null` | Optional CAS guard: expected CID, `null` for absent, or omit. |
+| `expectedCid` | `string \| null` | Optional: expected CID, `null` for absent, or omit. Fails if the record changed since it was read. |
 | `legalName` | `string \| null` | Optional. Max 256 graphemes, or `null` to clear. |
 | `publicEmail` | `string \| null` | Optional. Max 254 chars, or `null` to clear. |
 | `organizationType` | `string[] \| null` | Optional. Max 10 items, or `null` to clear. |

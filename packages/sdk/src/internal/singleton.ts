@@ -217,7 +217,7 @@ export interface SingletonPatchSpec<
 
 /**
  * Full lifecycle for a singleton `self` partial upsert (`updateProfile`, `updateOrganization`):
- * auth & input check → patch-field check → offline plan → read/CAS → preview validation →
+ * auth & input check → patch-field check → offline plan → read/check CID → preview validation →
  * supporting slots → media uploads → `readHead` / re-read → atomic write.
  *
  * The result is the plan's `toResult` plus `created`: `true` when the read the write is based on

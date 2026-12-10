@@ -137,7 +137,7 @@ updated.created; // false: the profile existed and was updated; true when the ca
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `expectedCid` | `string \| null` | Optional CAS guard: expected CID, `null` for absent, or omit. |
+| `expectedCid` | `string \| null` | Optional: expected CID, `null` for absent, or omit. Fails if the record changed since it was read. |
 | `displayName` | `string \| null` | Optional. Max 64 graphemes, or `null` to clear. |
 | `description` | `string \| null` | Optional. Max 256 graphemes, or `null` to clear. |
 | `pronouns` | `string \| null` | Optional. Max 20 graphemes, or `null` to clear. |

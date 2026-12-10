@@ -39,7 +39,8 @@ import type { OrganizationUrl } from "./build-organization.js";
  */
 export interface UpdateOrganizationInput {
   /**
-   * Optional compare-and-swap guard:
+   * Optional guard: the update fails if the organization changed since it was read
+   * (`WriteRejectedError`, `InvalidSwap`).
    * - A CID string: the update applies only if `app.certified.actor.organization/self` exists and
    *   still has this CID.
    * - `null`: the update applies only if no organization record exists yet.
