@@ -153,13 +153,14 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  *
  * `Blob`/`File` values (`avatar`, `banner`, a new location's `{ blob }`) are uploaded before the
  * write and are not rolled back if it fails; see {@link uploadBlob}. The Collection is read first,
- * and read again after the uploads and after any records the call creates; a call with neither
- * (for example one that only changes the title) reads once. `collection.cid` is checked on every
- * read, so a change that lands during the uploads fails after the blobs are uploaded. Without it,
- * the fields you did not pass are taken from the last read, and the write fails only if the
- * Collection changes after that read. When the call creates records in the account's own
- * repository, the one atomic write is also guarded by the repository's latest commit, so any write
- * to the repository since then fails it with `InvalidSwap`, even when the Collection is unchanged.
+ * and read again when the call uploads blobs or has other records to read or create (a `{ uri }`
+ * reference, a new location or tag); a call with none of those, for example one that only changes
+ * the title, reads once. `collection.cid` is checked on every read, so a change that lands during
+ * the uploads fails after the blobs are uploaded. Without it, the fields you did not pass are taken
+ * from the last read, and the check on the Collection itself fails only if it changes after that
+ * read. When the call creates records in the account's own repository, the one atomic write is
+ * also guarded by the repository's latest commit, so any write to the repository since then fails
+ * it with `InvalidSwap`, even when the Collection is unchanged.
  *
  * @example
  * ```ts

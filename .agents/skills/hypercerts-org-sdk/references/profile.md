@@ -131,7 +131,7 @@ updated.created; // false: the profile existed and was updated; true when the ca
 - Creates the profile when none exists (`created: true`; the result is `{ uri, cid, created }`). To fail when one exists, use `createProfile`.
 - Doesn't touch `createdAt`, `signatures` or unknown stored fields.
 - With `profile.cid`: fails (`InvalidSwap`) unless the stored profile has that CID, also when none exists, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or omit `profile`.
-- Without `cid`: builds on the latest read; fails only if the profile changes right before the write. Two first-time creates racing: one fails with a retryable `InvalidSwap`.
+- Without `cid`: builds on the latest read; the profile itself conflicts only if it changes right before the write. Two first-time creates racing: one fails with a retryable `InvalidSwap`.
 - A profile that can't be read or isn't a valid `app.certified.actor.profile` → `RecordResolutionError`, never taken as absent; nothing is written. Retry only on `reason: "unavailable"`.
 - After `WriteOutcomeUnknownError`, don't call again blindly: a repeat applies your patch to the stored profile a second time if the first attempt succeeded. Read the profile first.
 

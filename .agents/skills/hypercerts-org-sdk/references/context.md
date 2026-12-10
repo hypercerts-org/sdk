@@ -177,7 +177,7 @@ const updated = await updateAttachment(context, {
 - `{ uri }` values (`subjects`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `content` are stored as given.
 - Doesn't touch `createdAt`, `signatures` or unknown fields.
 - With `attachment.cid`: fails (`InvalidSwap`) unless the Attachment is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
-- Without `cid`: builds on the latest read; fails only if the Attachment changes right before the write. A `{ blobCid }` found on the first read but gone on a later read fails (`InvalidSwap`) with or without `cid`: read the Attachment afresh and call again.
+- Without `cid`: builds on the latest read; the Attachment itself conflicts only if it changes right before the write. A `{ blobCid }` found on the first read but gone on a later read fails (`InvalidSwap`) with or without `cid`: read the Attachment afresh and call again.
 - A new location or tags are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Attachment is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Attachment, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 

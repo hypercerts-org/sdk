@@ -152,7 +152,7 @@ const updated = await updateCollection(context, {
 - `{ uri }` values (`description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `avatar` and `banner` are stored as given.
 - Doesn't touch `type`, `items`, `createdAt`, `signatures` or unknown fields.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
-- Without `cid`: builds on the latest read; fails only if the Collection changes right before the write.
+- Without `cid`: builds on the latest read; the Collection itself conflicts only if it changes right before the write.
 - A new location or tags are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Collection is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Collection, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
@@ -194,7 +194,7 @@ const res = await addCollectionItems(context, {
 - At most 1000 items after deduplication and 200 new records per call, checked before any upload.
 - Doesn't touch the Collection's other fields, `signatures` included.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version, even if it changes during an upload of a new item's files; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
-- Without `cid`: builds on the latest read; fails only if the Collection changes right before the write.
+- Without `cid`: builds on the latest read; the Collection itself conflicts only if it changes right before the write.
 - New inline items and their supporting records are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Collection is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Collection, a `{ uri }` item, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 
@@ -224,7 +224,7 @@ const res = await removeCollectionItems(context, {
 - Removes every matching entry. Returns `removed: 0` without writing when none match. Removing the last item stores `items: []`.
 - Doesn't touch the Collection's other fields, `signatures` included, or the records the items point at.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version. A stale `cid` always fails: pass the current one, or none.
-- Without `cid`: builds on the latest read; fails only if the Collection changes right before the write.
+- Without `cid`: builds on the latest read; the Collection itself conflicts only if it changes right before the write.
 - Read failures (the Collection) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 - Safe to repeat after `WriteOutcomeUnknownError`: a repeat finds the items gone and writes nothing. If you passed `collection.cid` and the first attempt did apply, the repeat fails (`InvalidSwap`): leave `cid` out or pass the current one.
 

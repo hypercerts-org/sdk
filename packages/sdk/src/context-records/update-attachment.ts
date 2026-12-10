@@ -198,15 +198,16 @@ export interface UpdateAttachmentResult extends StrongRef {
  *
  * New `Blob`/`File` entries of `content` (and a new location's `{ blob }`) are uploaded before the
  * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read first,
- * and read again after the uploads and after any records the call creates; a call with neither (for
- * example one that only changes the title) reads once. `attachment.cid` and every `{ blobCid }` are
- * checked on every read. A change that lands during the uploads therefore fails after the blobs are
- * uploaded, with `InvalidSwap`: when `attachment.cid` no longer matches, and also for a
- * `{ blobCid }` that a later read no longer finds in the stored `content`, with or without
- * `attachment.cid`. (A `{ blobCid }` that the first read does not find is a `TypeError`, before any
- * upload.) Without `attachment.cid`, the fields you did not pass are taken from the last read, and
- * the write fails only if the Attachment changes after that read. When the call creates a location
- * or tags in the account's own repository, the one atomic write is also guarded by the repository's
+ * and read again when the call uploads blobs or has other records to read or create (a `{ uri }`
+ * reference, a new location or tag); a call with none of those, for example one that only changes
+ * the title, reads once. `attachment.cid` and every `{ blobCid }` are checked on every read. A
+ * change that lands during the uploads therefore fails after the blobs are uploaded, with
+ * `InvalidSwap`: when `attachment.cid` no longer matches, and also for a `{ blobCid }` that a later
+ * read no longer finds in the stored `content`, with or without `attachment.cid`. (A `{ blobCid }`
+ * that the first read does not find is a `TypeError`, before any upload.) Without
+ * `attachment.cid`, the fields you did not pass are taken from the last read, and the check on the
+ * Attachment itself fails only if it changes after that read. When the call creates a location or
+ * tags in the account's own repository, the one atomic write is also guarded by the repository's
  * latest commit, so any write to the repository since then fails it with `InvalidSwap`, even when
  * the Attachment is unchanged.
  *
