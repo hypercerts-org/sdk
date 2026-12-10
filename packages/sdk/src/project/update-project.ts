@@ -38,9 +38,10 @@ import type { ProjectActivityInput, ProjectActivityResult } from "./build-projec
  *
  * When `activities` is given, it replaces only the Project's Activity items while preserving any
  * non-Activity items (such as Features or child Collections) untouched. The new Activities take the
- * place of the first existing Activity, so non-Activity items keep their order and stay before or
- * after the Activities as they were. When the Project had no Activities, the new Activities go
- * after all the other items. For any existing Activity `{ uri }` whose `weight` is omitted, its
+ * place of the first existing Activity, so non-Activity items keep their order: those that were
+ * before the first Activity stay before the new ones, and all the others, also those that were
+ * between Activities, follow them. When the Project had no Activities, the new Activities go after
+ * all the other items. For any existing Activity `{ uri }` whose `weight` is omitted, its
  * existing `itemWeight` in the Project (if any) is preserved.
  *
  * Passing `type` or `items` throws `TypeError`. To change a Project's non-Activity items, use
@@ -298,8 +299,9 @@ function resolveItemWeight(
 }
 
 // Splits a Project's items for replacing its Activities. The new Activities go where the first
-// Activity was, so non-Activity items keep their order and their place before or after the
-// Activities. When there were no Activities, the new ones go after all the other items.
+// Activity was: non-Activity items before it stay before, and every other one, also one between two
+// Activities, goes after the new ones. When there were no Activities, the new ones go after all the
+// other items.
 function partitionProjectItems(items: NonNullable<collection.Main["items"]>) {
   const weightsByUri = new Map<string, string>();
   const before: NonNullable<collection.Main["items"]>[number][] = [];

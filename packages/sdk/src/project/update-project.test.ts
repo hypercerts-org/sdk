@@ -195,7 +195,7 @@ describe("updateProject", () => {
     expect(items[0]).toEqual({ itemIdentifier: { uri: activityAUri, cid: CID } });
   });
 
-  it("puts the new Activities where the first Activity was, keeping other items in place", async () => {
+  it("puts the new Activities where the first Activity was, keeping the order of the other items", async () => {
     const mixed: LexMap = {
       ...baseProject,
       items: [
@@ -218,6 +218,32 @@ describe("updateProject", () => {
       { itemIdentifier: { uri: featureUri, cid: CID } },
       { itemIdentifier: { uri: activityBUri, cid: CID } },
       { itemIdentifier: { uri: nestedCollectionUri, cid: CID } },
+    ]);
+  });
+
+  it("moves a non-Activity item that sat between two Activities after the new Activities", async () => {
+    const interleaved: LexMap = {
+      ...baseProject,
+      items: [
+        { itemIdentifier: { uri: activityAUri, cid: CID } },
+        { itemIdentifier: { uri: featureUri, cid: CID } },
+        { itemIdentifier: { uri: activityBUri, cid: CID } },
+      ],
+    };
+    const { context, puts } = fakeRepo({
+      records: { [projectUri]: interleaved },
+      existing: { [activityAUri]: CID, [activityBUri]: CID },
+    });
+
+    await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityAUri } }, { activity: { uri: activityBUri } }],
+    });
+
+    expect(puts[0]?.value.items).toEqual([
+      { itemIdentifier: { uri: activityAUri, cid: CID } },
+      { itemIdentifier: { uri: activityBUri, cid: CID } },
+      { itemIdentifier: { uri: featureUri, cid: CID } },
     ]);
   });
 
