@@ -146,7 +146,9 @@ export interface UpdateAttachmentResult extends StrongRef {
  * repository (or an organization's with `{ repo: orgDid }`), preserving `createdAt` and any
  * untouched fields. Existing `signatures` are removed.
  *
- * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - The Attachment target `{ uri, cid? }` and at least one field to update or clear
  *   (`null` clears an optional field; omitted fields stay as they are).
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an Attachment in an

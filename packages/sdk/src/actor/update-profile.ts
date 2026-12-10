@@ -76,7 +76,9 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  * Updates (or creates if absent) the `app.certified.actor.profile` record at key `self` in the
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`).
  *
- * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - At least one profile field to set or clear (`null` clears an optional field;
  *   omitted fields stay as they are), plus the optional `profile: { cid }` target. Fails if the
  *   record changed since it was read.

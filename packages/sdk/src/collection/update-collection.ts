@@ -104,7 +104,9 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  * repository (or an organization's with `{ repo: orgDid }`), preserving `type`, `items`,
  * `createdAt` and any untouched fields. Existing `signatures` are removed.
  *
- * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - The Collection target `{ uri, cid? }` and at least one field to update or clear
  *   (`null` clears an optional field; omitted fields stay as they are).
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an

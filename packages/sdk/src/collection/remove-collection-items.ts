@@ -53,7 +53,9 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`), preserving all
  * remaining items, their weights, and every other field on the Collection.
  *
- * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - The Collection target `{ uri, cid? }` and a non-empty list of `{ uri }` items to
  *   remove.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an

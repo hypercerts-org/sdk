@@ -133,7 +133,9 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * `type`, `createdAt`, untouched fields, non-Activity items, and existing Activity weights when
  * omitted. Existing `signatures` are removed.
  *
- * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - The Project target `{ uri, cid? }` and at least one field to update or clear.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Project in an
  *   organization's repository through the Certified Group Service.

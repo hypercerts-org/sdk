@@ -53,7 +53,9 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * second item, and so does an existing one with `deduplicate: false`. Replacing a
  * Project that another member created needs the admin role.
  *
- * @param context - The shared context from {@link createSDKContext}, with an authenticated client.
+ * @param context - The shared context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - The Project, the Activity and an optional weight.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  * @returns The Project's new version as `uri` and `cid`, and the Activity as `activity` (`created` is

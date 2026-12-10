@@ -75,7 +75,9 @@ const addCollectionItemsSpec = {
  * to existing records of any lexicon) to an existing `org.hypercerts.collection` record in the
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`).
  *
- * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
+ * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
+ *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
+ *   client.
  * @param input - The Collection target `{ uri, cid? }`, a non-empty list of items, and optional
  *   `deduplicate` (default `true`).
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
