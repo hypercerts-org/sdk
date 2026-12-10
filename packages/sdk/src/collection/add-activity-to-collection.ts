@@ -25,8 +25,9 @@ export interface AddActivityToCollectionInput {
   weight?: string | undefined;
   /**
    * Whether to skip an existing Activity (`activity: { uri }`) whose URI is already an item of the
-   * Collection. Default: `true`. The URIs are compared as strings, so the Activity is not read when
-   * it is skipped.
+   * Collection. Default: `true`. The URIs are compared as strings with the Collection the call reads
+   * first, so an Activity that Collection already lists is not read. If another writer lists it only
+   * after that read, it is read, but the call still writes nothing and returns `skipped: true`.
    *
    * A new Activity (its data) always gets a fresh key and is never skipped. With `false`, the
    * Activity is appended even if it is already listed, which lists it twice. This is the same option
@@ -68,9 +69,10 @@ export interface AddActivityToCollectionResult extends StrongRef {
  *
  * Deduplication: with `activity: { uri }` and `deduplicate` (the default), an Activity whose URI is
  * already an item is not added again. The URI is compared as a string with the items of the
- * Collection that was read, so the Activity is not read and nothing is written; the call returns
- * the Collection as read, `skipped: true` and the Activity as the Collection lists it. The check
- * runs again on the read before the write, in case another writer added it meanwhile. A new
+ * Collection that was read first, so the Activity is not read and nothing is written; the call
+ * returns the Collection as read, `skipped: true` and the Activity as the Collection lists it. The
+ * check runs again on the read before the write, in case another writer added it meanwhile: the
+ * Activity has been read by then, but nothing is written. A new
  * Activity (its data) is never skipped. Pass `deduplicate: false` to append the Activity even when
  * it is listed.
  *
