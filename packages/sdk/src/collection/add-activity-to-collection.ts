@@ -23,6 +23,16 @@ export interface AddActivityToCollectionInput {
   activity: ActivityInput | ExistingRecord;
   /** A positive decimal as a string, such as `"2"` or `"0.5"`, kept as written. Up to 100 chars. */
   weight?: string | undefined;
+  /**
+   * Whether to skip an existing Activity (`activity: { uri }`) whose URI is already an item of the
+   * Collection. Default: `true`. The URIs are compared as strings, so the Activity is not read when
+   * it is skipped.
+   *
+   * A new Activity (its data) always gets a fresh key and is never skipped. With `false`, the
+   * Activity is appended even if it is already listed, which lists it twice. This is the same option
+   * as {@link addCollectionItems} has.
+   */
+  deduplicate?: boolean | undefined;
 }
 
 /**
@@ -32,10 +42,19 @@ export interface AddActivityToCollectionInput {
  * `uri` and `cid` are the Collection that was updated: its unchanged URI and the CID of its new
  * version. The Collection is the main record because the call changes it; the Activity may only be
  * reused, and sits beside it as `activity`.
+ *
+ * When `skipped` is `true`, nothing was written: `uri` and `cid` are the Collection as it was read,
+ * and `activity` is the Activity as the Collection already lists it (`created` is `false`, and `cid`
+ * is the CID that item pins, which may be older than the Activity's current version).
  */
 export interface AddActivityToCollectionResult extends StrongRef {
   /** The Activity, created or reused. See {@link ActivityEntryResult}. */
   activity: ActivityEntryResult;
+  /**
+   * `true` when the Activity was already an item of the Collection and `deduplicate` (the default)
+   * skipped it, so nothing was written. `false` when the Activity was appended.
+   */
+  skipped: boolean;
 }
 
 /**
@@ -45,7 +64,15 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * `collection` is `{ uri }`: a record that is read, and written again with the Activity added.
  * `activity` is the data of a new Activity (created as {@link createActivity} does) or `{ uri }` (an
  * existing one, read once for its CID and never changed). It is appended as the
- * last item, with `weight`, and the rest of the Collection is kept. Nothing is deduplicated.
+ * last item, with `weight`, and the rest of the Collection is kept.
+ *
+ * Deduplication: with `activity: { uri }` and `deduplicate` (the default), an Activity whose URI is
+ * already an item is not added again. The URI is compared as a string with the items of the
+ * Collection that was read, so the Activity is not read and nothing is written; the call returns
+ * the Collection as read, `skipped: true` and the Activity as the Collection lists it. The check
+ * runs again on the read before the write, in case another writer added it meanwhile. A new
+ * Activity (its data) is never skipped. Pass `deduplicate: false` to append the Activity even when
+ * it is listed.
  *
  * Concurrent changes: with `activity: { uri }` the Collection alone is replaced (`putRecord` with
  * `swapRecord`, the CID of the version read), so only a change to the Collection itself since it
@@ -65,8 +92,8 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * that does not touch the Collection is not detected. If the update fails after the Activity was created,
  * {@link PartialWriteError} says so; pass the new Activity as `{ uri }` to try again, but only when
  * the Collection update was rejected. When its `failure` is a {@link WriteOutcomeUnknownError}, the
- * update may have landed: read the Collection first, because adding the Activity again appends a
- * second item (items are not deduplicated). Replacing a
+ * update may have landed: read the Collection first, because adding a new Activity again appends a
+ * second item, and so does an existing one with `deduplicate: false`. Replacing a
  * Collection that another member created needs the admin role.
  *
  * @param context - The shared context from {@link createSDKContext}, with an authenticated client.
@@ -93,8 +120,9 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * a retry can duplicate new records under new keys. For `activity: { uri }` only the Collection was written
  * (one `putRecord`): its stored CID is no proof either way. Compare it with the Collection entry of `attempted`:
  * a match means the append applied, so do not call again. Any other CID is inconclusive (another writer
- * may have changed the Collection before or after the append), so check `items` by hand and keep the outcome
- * unknown if that cannot settle it; a retry re-reads the Collection and can add the item twice.
+ * may have changed the Collection before or after the append). With `deduplicate` (the default) a retry
+ * re-reads the Collection and, if the append applied, returns `skipped: true` without writing; with
+ * `deduplicate: false` it can add the item twice.
  *
  * @example
  * ```ts
@@ -106,6 +134,20 @@ export interface AddActivityToCollectionResult extends StrongRef {
  *   activity: { title: "Reforestation", shortDescription: "Planting trees." },
  *   weight: "2",
  * });
+ * ```
+ *
+ * @example An existing Activity that may already be listed
+ * ```ts
+ * import { addActivityToCollection } from "@hypercerts-org/sdk/collection";
+ *
+ * // `context` comes from createSDKContext.
+ * const result = await addActivityToCollection(context, {
+ *   collection: { uri: "at://did:plc:abc123/org.hypercerts.collection/3k2a4b5c6d7e8" },
+ *   activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" },
+ * });
+ * // `skipped` is true when it was already an item: nothing was written, and `result.cid` is the
+ * // Collection as it was read.
+ * console.log(result.skipped);
  * ```
  */
 export async function addActivityToCollection(

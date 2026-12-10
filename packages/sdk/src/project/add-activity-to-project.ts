@@ -24,8 +24,9 @@ export interface AddActivityToProjectInput
 }
 
 /**
- * The result of {@link addActivityToProject}: the Project's new version as `uri` and `cid`, and the
- * Activity as `activity`. Same shape as {@link AddActivityToCollectionResult}.
+ * The result of {@link addActivityToProject}: the Project's new version as `uri` and `cid`, the
+ * Activity as `activity`, and `skipped`. Same shape as {@link AddActivityToCollectionResult}: when
+ * `skipped` is `true`, nothing was written and `uri` and `cid` are the Project as it was read.
  */
 export type AddActivityToProjectResult = AddActivityToCollectionResult;
 
@@ -34,8 +35,11 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  *
  * @remarks
  * Works like {@link addActivityToCollection}, which also covers the `activity` forms, the
- * concurrency check, what is not deduplicated, and the removal of the Project's `signatures`. It also checks that the Collection's
- * type is `project`; a Collection of another type is refused with a `TypeError`.
+ * concurrency check, `deduplicate` and the removal of the Project's `signatures`. With
+ * `activity: { uri }` and `deduplicate` (the default), an Activity whose URI is already an item of
+ * the Project is not added again: nothing is written and the call returns the Project as read with
+ * `skipped: true`. It also checks that the Collection's type is `project`, before anything else; a
+ * Collection of another type is refused with a `TypeError`.
  *
  * With `{ repo: orgDid }` the Project must be in the organization's repository. A new Activity is
  * created first, then the Project is replaced with one `putRecord` guarded by the Project's own
@@ -45,15 +49,17 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * that does not touch the Project is not detected. If the update fails after the Activity was created,
  * {@link PartialWriteError} says so; pass the new Activity as `{ uri }` to try again, but only when
  * the Project update was rejected. When its `failure` is a {@link WriteOutcomeUnknownError}, the
- * update may have landed: read the Project first, because adding the Activity again appends a
- * second item (items are not deduplicated). Replacing a
+ * update may have landed: read the Project first, because adding a new Activity again appends a
+ * second item, and so does an existing one with `deduplicate: false`. Replacing a
  * Project that another member created needs the admin role.
  *
  * @param context - The shared context from {@link createSDKContext}, with an authenticated client.
  * @param input - The Project, the Activity and an optional weight.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  * @returns The Project's new version as `uri` and `cid`, and the Activity as `activity` (`created` is
- * `false` for `{ uri }`).
+ * `false` for `{ uri }`). When `skipped` is `true`, the Activity was already an item and nothing was
+ * written: `uri` and `cid` are the Project as read, and `activity` is the item as the Project lists
+ * it.
  * @throws {@link TypeError} If the input is invalid, or the Collection is not your own Project.
  * @throws {@link RecordResolutionError} If the Project, the repository's latest commit or an
  * existing record the input points at cannot be read, or the Project is not a valid collection
@@ -70,19 +76,22 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * a retry can duplicate new records under new keys. For `activity: { uri }` only the Project was written
  * (one `putRecord`): its stored CID is no proof either way. Compare it with the Project entry of `attempted`:
  * a match means the append applied, so do not call again. Any other CID is inconclusive (another writer
- * may have changed the Project before or after the append), so check `items` by hand and keep the outcome
- * unknown if that cannot settle it; a retry re-reads the Project and can add the item twice.
+ * may have changed the Project before or after the append). With `deduplicate` (the default) a retry
+ * re-reads the Project and, if the append applied, returns `skipped: true` without writing; with
+ * `deduplicate: false` it can add the item twice.
  *
  * @example
  * ```ts
  * import { addActivityToProject } from "@hypercerts-org/sdk/project";
  *
  * // `context` comes from createSDKContext. `activity` is the data of a new Activity or { uri }.
- * const { uri, cid, activity } = await addActivityToProject(context, {
+ * const { uri, cid, activity, skipped } = await addActivityToProject(context, {
  *   project: { uri: "at://did:plc:abc123/org.hypercerts.collection/3k2a4b5c6d7e8" },
  *   activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" },
  *   weight: "2",
  * });
+ * // `skipped` is true when the Activity was already an item: nothing was written, and `cid` is the
+ * // Project as it was read.
  * ```
  */
 export async function addActivityToProject(

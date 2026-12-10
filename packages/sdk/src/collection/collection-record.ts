@@ -84,6 +84,35 @@ export function assertCollectionCapacity(
   throw new Error(`${build.operation}: the ${noun} ${uri} ${detail}. No record was written.`);
 }
 
+/**
+ * Chooses which of the planned entries to append to `current`, for the operations that take a
+ * `deduplicate` option. With it (the default of the operations), an entry that points at an existing
+ * record is skipped when its URI is already an item of `current` or an earlier entry has the same
+ * URI (the first is kept). The URIs are compared as strings, and no record is read. An entry that
+ * creates a record is never skipped. `skipped` counts the entries left out.
+ */
+export function selectItemsToAdd<T extends { readonly slot: Slot }>(
+  planned: readonly T[],
+  current: collection.Main,
+  deduplicate: boolean,
+): { readonly toAdd: readonly T[]; readonly skipped: number } {
+  if (!deduplicate) return { toAdd: planned, skipped: 0 };
+  const seen = new Set((current.items ?? []).map((item) => item.itemIdentifier.uri as string));
+  const toAdd: T[] = [];
+  let skipped = 0;
+  for (const entry of planned) {
+    if (entry.slot.choice.kind === "existing") {
+      if (seen.has(entry.slot.choice.uri)) {
+        skipped++;
+        continue;
+      }
+      seen.add(entry.slot.choice.uri);
+    }
+    toAdd.push(entry);
+  }
+  return { toAdd, skipped };
+}
+
 /** Non-empty array schema for Collection item batch operations. */
 export function nonEmptyItems<T>(item: l.Validator<T>) {
   return l.refine(l.array(item), {
