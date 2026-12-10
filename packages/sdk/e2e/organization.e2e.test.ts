@@ -141,6 +141,7 @@ describe("updateOrganization", () => {
       visibility: "public",
       longDescription: "Initial long description",
     });
+    expect(created.created).toBe(true);
     const storedAfterCreate = await expectStored(user.client, created);
     expect(storedAfterCreate).toMatchObject({
       publicEmail: "hello@example.org",
@@ -155,6 +156,7 @@ describe("updateOrganization", () => {
       logo: png(),
       location: coordinates,
     });
+    expect(updated.created).toBe(false);
     const storedAfterUpdate = await expectStored(user.client, updated);
     expect(storedAfterUpdate).toMatchObject({
       visibility: "public",

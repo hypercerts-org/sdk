@@ -219,6 +219,9 @@ export interface SingletonPatchSpec<
  * Full lifecycle for a singleton `self` partial upsert (`updateProfile`, `updateOrganization`):
  * auth & input check → patch-field check → offline plan → read/CAS → preview validation →
  * supporting slots → media uploads → `readHead` / re-read → atomic write.
+ *
+ * The result is the plan's `toResult` plus `created`: `true` when the read the write is based on
+ * found no record at `self`, so the call created it, and `false` when it replaced the stored one.
  */
 export async function runSingletonPatch<
   TSchema extends l.RecordSchema,
@@ -248,7 +251,7 @@ export async function runSingletonPatch<
       refOf: ReferenceOf,
     ) => TResult;
   },
-): Promise<TResult> {
+): Promise<TResult & { readonly created: boolean }> {
   const { build, parsed } = startCall(
     context,
     spec.operation,
@@ -289,5 +292,8 @@ export async function runSingletonPatch<
     [...created.values()],
     head,
   );
-  return planned.toResult(written.ref, created, refOf);
+  return {
+    ...planned.toResult(written.ref, created, refOf),
+    created: state.stored === undefined,
+  };
 }

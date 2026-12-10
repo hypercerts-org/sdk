@@ -90,11 +90,16 @@ export interface UpdateOrganizationInput {
 }
 
 /**
- * The result of {@link updateOrganization}: the organization record's URI and new CID, plus any
- * referenced or newly created `location`, `additionalLocations` and `{ uri }` `longDescription`
- * set by the call.
+ * The result of {@link updateOrganization}: the organization record's URI and new CID, whether the
+ * call created the record (`created`), plus any referenced or newly created `location`,
+ * `additionalLocations` and `{ uri }` `longDescription` set by the call.
  */
 export interface UpdateOrganizationResult extends StrongRef {
+  /**
+   * `true` when the repository had no organization at `self` and the call created it; `false` when
+   * the call updated the existing one.
+   */
+  created: boolean;
   /** Present when the call set `location` to a new or existing location (absent when omitted or cleared). */
   location?: SupportingRecordRef;
   /** Present when the call set `additionalLocations` to an array (absent when omitted or cleared). */
@@ -154,7 +159,9 @@ const PATCH_FIELDS = [
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an organization's
  *   record through the Certified Group Service.
  * @returns The organization record's URI (`at://<did>/app.certified.actor.organization/self`) and
- *   new CID, plus `location`, `additionalLocations` and `{ uri }` `longDescription` when set.
+ *   new CID, `created` (`true` when the organization did not exist and the call created it,
+ *   `false` when it updated the existing one), plus `location`, `additionalLocations` and
+ *   `{ uri }` `longDescription` when set.
  *
  * @throws {@link TypeError} Invalid input, unknown field, no fields to update, invalid blob
  *   size/type, more than 1,000 `additionalLocations`, more than 200 records in one write, invalid

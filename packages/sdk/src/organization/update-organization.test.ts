@@ -72,7 +72,7 @@ describe("updateOrganization", () => {
       visibility: "unlisted",
       urls: [{ url: "https://example.org/about" }],
     });
-    expect(res).toEqual({ uri: orgUri, cid: put?.cid });
+    expect(res).toEqual({ uri: orgUri, cid: put?.cid, created: false });
   });
 
   it("clears optional fields with null while preserving createdAt and open fields", async () => {
@@ -122,6 +122,7 @@ describe("updateOrganization", () => {
       },
     });
     expect(simpleRes.uri).toBe(orgUri);
+    expect(simpleRes.created).toBe(true);
 
     // With new inline locations -> one atomic applyWrites guarded by swapCommit
     const withLocs = fakeRepo();
@@ -140,6 +141,7 @@ describe("updateOrganization", () => {
     expect(withLocs.swapCommits).toEqual([HEAD]);
     expect(withLocs.creates[0]).toHaveLength(3); // 2 locations + organization/self
     expect(withLocs.updates[0]).toHaveLength(0);
+    expect(locsRes.created).toBe(true);
     expect(locsRes.location?.created).toBe(true);
     expect(locsRes.additionalLocations).toHaveLength(1);
     expect(locsRes.additionalLocations?.[0]?.created).toBe(true);
@@ -312,7 +314,8 @@ describe("updateOrganization", () => {
         }
       },
     });
-    await updateOrganization(unpinned.context, { logo: logoBlob });
+    const merged = await updateOrganization(unpinned.context, { logo: logoBlob });
+    expect(merged.created).toBe(false);
     expect(unpinned.puts[0]?.swapRecord).toBe(await cidOf(baseOrg));
     expect(unpinned.puts[0]?.value.legalName).toBe("Phobjikha Society");
 

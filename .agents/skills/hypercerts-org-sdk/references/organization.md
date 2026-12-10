@@ -128,8 +128,10 @@ const updated = await updateOrganization(context, {
   publicEmail: null, // `null` clears an optional field; omitted fields stay untouched
   location: { uri: "at://did:plc:abc123/app.certified.location/3k2a4b5c6d7e8" },
 });
+updated.created; // false: the organization existed and was updated; true when the call created it at `self`
 ```
 
+- The result is the organization's `{ uri, cid }`, `created` (`true` when the repository had no organization and the call created it, `false` when it updated the existing one), and `location`, `additionalLocations` and `longDescription` when the call set them.
 - Only modifies `app.certified.actor.organization/self` — it never updates `app.certified.actor.profile/self` (use `updateProfile` for display name, avatar, banner, website and short description).
 - At least one patchable field is required (`{}` or `{ expectedCid }` alone throws `TypeError`).
 - `expectedCid`: pass a CID string to guard against concurrent edits, `null` to assert no organization exists yet, or omit (`undefined`) to guard against changes between read and write. It is checked before the first upload and again before the write, so a change that lands during the uploads fails with `InvalidSwap` after the blobs are uploaded. A stale `expectedCid` fails every time: call again with the current CID, or without it.

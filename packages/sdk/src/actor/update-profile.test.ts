@@ -57,7 +57,7 @@ describe("updateProfile", () => {
       displayName: "Alice B.",
       langs: ["en", "sv"],
     });
-    expect(ref).toEqual({ uri: profileUri, cid: put?.cid });
+    expect(ref).toEqual({ uri: profileUri, cid: put?.cid, created: false });
   });
 
   it("clears optional fields with null while preserving createdAt and open fields", async () => {
@@ -102,7 +102,26 @@ describe("updateProfile", () => {
       website: "https://example.org",
     });
     expect(typeof put?.value.createdAt).toBe("string");
-    expect(ref).toEqual({ uri: profileUri, cid: put?.cid });
+    expect(ref).toEqual({ uri: profileUri, cid: put?.cid, created: true });
+  });
+
+  it("reports `created: false` when another writer created the profile after the first read", async () => {
+    // The profile is absent on the first read and present on the read after the upload, so the
+    // call updates it.
+    const records: Record<string, LexMap> = {};
+    const { context, puts } = fakeRepo({
+      records,
+      onRequest: (method) => {
+        if (method === "com.atproto.repo.uploadBlob") records[profileUri] = baseProfile;
+      },
+    });
+
+    const result = await updateProfile(context, {
+      avatar: new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
+    });
+
+    expect(puts[0]?.swapRecord).toBe(await cidOf(baseProfile));
+    expect(result).toEqual({ uri: profileUri, cid: puts[0]?.cid, created: false });
   });
 
   it("uploads avatar and banner blobs after preview validation and handles concurrent edits on re-read", async () => {

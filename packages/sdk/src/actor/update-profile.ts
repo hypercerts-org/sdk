@@ -49,6 +49,15 @@ export interface UpdateProfileInput {
   banner?: MediaPatch;
 }
 
+/** The result of {@link updateProfile}: the profile record's URI and new CID, and whether it was created. */
+export interface UpdateProfileResult extends StrongRef {
+  /**
+   * `true` when the repository had no profile at `self` and the call created it; `false` when the
+   * call updated the existing profile.
+   */
+  created: boolean;
+}
+
 const updateProfileInput = strictObject({
   expectedCid: expectedCidSchema,
   displayName: nullableText,
@@ -72,7 +81,9 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *   omitted fields stay as they are), plus optional `expectedCid` for optimistic concurrency.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an organization's
  *   profile through the Certified Group Service.
- * @returns The profile record's URI (`at://<did>/app.certified.actor.profile/self`) and new CID.
+ * @returns The profile record's URI (`at://<did>/app.certified.actor.profile/self`) and new CID,
+ *   and `created`: `true` when the profile did not exist and the call created it, `false` when it
+ *   updated the existing one.
  *
  * @throws {@link TypeError} Invalid input, unknown field, no fields to update, invalid blob
  *   size/type, invalid `expectedCid`, or a resulting record that fails lexicon validation. Scalar
@@ -121,7 +132,7 @@ export async function updateProfile(
   context: SDKContext,
   input: UpdateProfileInput,
   options?: WriteOptions,
-): Promise<StrongRef> {
+): Promise<UpdateProfileResult> {
   return runSingletonPatch(context, PROFILE_SPEC, input, options, (build, parsed) => ({
     slots: [],
     media: {
