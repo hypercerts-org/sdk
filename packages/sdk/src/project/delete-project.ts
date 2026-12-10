@@ -1,19 +1,22 @@
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import { RecordResolutionError } from "../errors.js";
-import { type DeleteInput, deleterOf } from "../internal/delete-record.js";
+import { deleterOf } from "../internal/delete-record.js";
+import type { RecordTarget } from "../internal/record-target.js";
 import { readRecord } from "../internal/resolve-record-ref.js";
 import { assertIsProject } from "./assert-is-project.js";
 
 const OPERATION = "deleteProject";
 
-/**
- * The input of {@link deleteProject}: `project` is the Project (`org.hypercerts.collection` with
- * `type: "project"`) to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
- * {@link CreateProjectResult} object from {@link createProject}, which carries extra fields and is
- * rejected with `TypeError`).
- */
-export type DeleteProjectInput = DeleteInput<"project">;
+/** The input of {@link deleteProject}: the Project (`org.hypercerts.collection` with `type: "project"`) to delete. */
+export interface DeleteProjectInput {
+  /**
+   * The project record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
+   * {@link CreateProjectResult} object from {@link createProject}, which carries extra fields and
+   * is rejected with `TypeError`).
+   */
+  project: RecordTarget;
+}
 
 async function ensureProject(
   build: { readonly context: SDKContext },
