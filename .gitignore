@@ -3,4 +3,3 @@ dist/
 .turbo/
 *.tgz
 *.tsbuildinfo
-jscpd-report/
