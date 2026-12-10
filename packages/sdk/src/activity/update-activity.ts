@@ -80,6 +80,8 @@ export interface UpdateActivityInput {
   /**
    * Rich-text annotations of `shortDescription`, or `null` to clear them. Omitted when
    * `shortDescription` changes: existing facets are cleared automatically.
+   * Given without `shortDescription`, the facets point into the stored summary, so the update fails
+   * with `InvalidSwap` if the summary changed during the uploads.
    */
   shortDescriptionFacets?: activity.Main["shortDescriptionFacets"] | null | undefined;
   /**

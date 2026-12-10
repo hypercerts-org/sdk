@@ -162,6 +162,8 @@ export async function preparePatchWrites<
   readonly read: (stage: { readonly afterUploads: boolean }) => Promise<TState>;
   readonly validatePreview: (state: TState) => void;
 }): Promise<{
+  /** The record as read before any upload; the same object as `state` when nothing was uploaded. */
+  readonly initial: TState;
   readonly state: TState;
   readonly media: { [K in keyof TMedia]: unknown };
   readonly extra: TExtra;
@@ -179,7 +181,8 @@ export async function preparePatchWrites<
     validatePreview,
   } = options;
   const uploadsBlobs = assertPatchedMediaLimits(build, mediaEntries) || extraBlobs === true;
-  let state = await read({ afterUploads: false });
+  const initial = await read({ afterUploads: false });
+  let state = initial;
 
   const hasNetworkWork = slots.length > 0 || uploadsBlobs;
   if (hasNetworkWork) validatePreview(state);
@@ -201,7 +204,7 @@ export async function preparePatchWrites<
   // only whether the record's own media were.
   if (hasNetworkWork) state = await read({ afterUploads: build.uploads.size > 0 });
 
-  return { state, media, extra, created, refOf, head };
+  return { initial, state, media, extra, created, refOf, head };
 }
 
 function missingRef(): never {

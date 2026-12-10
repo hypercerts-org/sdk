@@ -474,6 +474,76 @@ describe("updateActivity", () => {
     });
   });
 
+  describe("facets given without a shortDescription while the summary changes during the uploads", () => {
+    const image = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const facets = [
+      {
+        index: { byteStart: 0, byteEnd: 7 },
+        features: [{ $type: "app.bsky.richtext.facet#mention", did: DID }],
+      },
+    ];
+    // Another writer changes the record when the image upload arrives, between the two reads.
+    const withConcurrentChange = (change: Partial<LexMap>) => {
+      const records: Record<string, LexMap> = { [activityUri]: baseStored };
+      return fakeRepo({
+        records,
+        onRequest: (method) => {
+          if (method === "com.atproto.repo.uploadBlob") {
+            records[activityUri] = { ...baseStored, ...change };
+          }
+        },
+      });
+    };
+
+    it("rejects the update, since the facets were written for the summary that was replaced", async () => {
+      const repo = withConcurrentChange({
+        shortDescription: "x",
+        shortDescriptionFacets: undefined,
+      });
+
+      const error = await updateActivity(repo.context, {
+        activity: { uri: activityUri },
+        image,
+        shortDescriptionFacets: facets as never,
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(WriteRejectedError);
+      expect((error as WriteRejectedError).code).toBe("InvalidSwap");
+      expect((error as WriteRejectedError).attempted).toEqual([]);
+      expect((error as WriteRejectedError).message).toMatch(
+        /input\.shortDescriptionFacets no longer points into it.*uploaded earlier in this call are not rolled back/,
+      );
+      expect(repo.puts).toHaveLength(0);
+    });
+
+    it("keeps the update when the summary is unchanged, merging the other concurrent change", async () => {
+      const repo = withConcurrentChange({ title: "Changed concurrently" });
+
+      await updateActivity(repo.context, {
+        activity: { uri: activityUri },
+        image,
+        shortDescriptionFacets: facets as never,
+      });
+
+      expect(repo.puts[0]?.value.title).toBe("Changed concurrently");
+      expect(repo.puts[0]?.value.shortDescriptionFacets).toEqual(facets);
+    });
+
+    it("keeps the update when the facets come with their own summary", async () => {
+      const repo = withConcurrentChange({ shortDescription: "x" });
+
+      await updateActivity(repo.context, {
+        activity: { uri: activityUri },
+        image,
+        shortDescription: "@alice again",
+        shortDescriptionFacets: facets as never,
+      });
+
+      expect(repo.puts[0]?.value.shortDescription).toBe("@alice again");
+      expect(repo.puts[0]?.value.shortDescriptionFacets).toEqual(facets);
+    });
+  });
+
   it("validates inputs, URI ownership, stored record validity, and auth offline or on read", async () => {
     const { context, requests } = fakeRepo({
       records: { [activityUri]: baseStored },

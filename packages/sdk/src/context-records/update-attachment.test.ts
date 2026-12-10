@@ -448,6 +448,35 @@ describe("updateAttachment", () => {
     expect((partialErr as PartialWriteError).written).toHaveLength(1);
   });
 
+  it("rejects facets given without a shortDescription when the summary changed while the files were uploading", async () => {
+    const records: Record<string, LexMap> = { [attachmentUri]: baseAttachment };
+    const { context, puts } = fakeRepo({
+      records,
+      onRequest: (method) => {
+        if (method === "com.atproto.repo.uploadBlob") {
+          records[attachmentUri] = { ...baseAttachment, shortDescription: "x" };
+        }
+      },
+    });
+    const facets = [
+      {
+        index: { byteStart: 0, byteEnd: 6 },
+        features: [{ $type: "app.bsky.richtext.facet#mention", did: DID }],
+      },
+    ];
+
+    const error = await updateAttachment(context, {
+      attachment: { uri: attachmentUri },
+      content: [new Blob([new Uint8Array([9, 8, 7])], { type: "application/pdf" })],
+      shortDescriptionFacets: facets as never,
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect((error as WriteRejectedError).code).toBe("InvalidSwap");
+    expect((error as WriteRejectedError).message).toMatch(/input\.shortDescriptionFacets/);
+    expect(puts).toHaveLength(0);
+  });
+
   it("handles duplicate { blobCid }, deduplicates repeated Blob instances, rejects typeless Blobs, and reports upload / post-upload blobCid errors", async () => {
     // Typeless Blob rejected offline before any network call
     const typeless = new Blob([new Uint8Array([1, 2, 3])]);

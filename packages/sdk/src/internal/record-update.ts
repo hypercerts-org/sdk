@@ -238,6 +238,40 @@ function patchedFacets<TFacets extends readonly unknown[]>(
   return current.shortDescriptionFacets;
 }
 
+/**
+ * Fails when a patch gives `shortDescriptionFacets` without `shortDescription` and the stored
+ * `shortDescription` changed between the read before the uploads (`initial`) and the read after
+ * them (`current`): the facets were written for the first text, and their byte offsets may not fit
+ * the new one. Throws {@link WriteRejectedError} (`code: "InvalidSwap"`, `attempted: []`), the same
+ * conflict a pinned `cid` reports when the record changed.
+ */
+export function assertFacetsStillFit(
+  build: BuildContext,
+  noun: string,
+  uri: string,
+  parsed: ParsedShortDescription,
+  initial: unknown,
+  current: unknown,
+): void {
+  if (parsed.shortDescription !== undefined || !parsed.shortDescriptionFacets?.length) return;
+  if (storedSummary(initial) === storedSummary(current)) return;
+  const outcome =
+    build.uploads.size > 0
+      ? "Nothing was written (blobs uploaded earlier in this call are not rolled back)."
+      : "Nothing was written.";
+  throw new WriteRejectedError(
+    `${build.operation}: the shortDescription of the ${noun} ${uri} changed while this call was running, so input.shortDescriptionFacets no longer points into it. ${outcome} Read the ${noun} afresh and call again with facets for its current shortDescription, or pass shortDescription together with the facets.`,
+    [],
+    { status: 400, code: "InvalidSwap" },
+  );
+}
+
+// The `shortDescription` of a stored record that passed its schema, whatever the record type.
+function storedSummary(record: unknown): string | undefined {
+  const { shortDescription } = record as { readonly shortDescription?: unknown };
+  return typeof shortDescription === "string" ? shortDescription : undefined;
+}
+
 /** Static specification of a targeted record-update operation. */
 export interface RecordPatchSpec<
   TSchema extends l.RecordSchema,
@@ -351,7 +385,7 @@ export async function runRecordPatch<
         true,
       ),
     );
-  const { state, media, extra, created, refOf, head } = await preparePatchWrites({
+  const { initial, state, media, extra, created, refOf, head } = await preparePatchWrites({
     build,
     slots: planned.slots,
     media: planned.media,
@@ -362,6 +396,7 @@ export async function runRecordPatch<
     validatePreview,
   });
 
+  assertFacetsStillFit(build, spec.noun, target.uri, parsed, initial.current, state.current);
   const nextRecord = planned.buildRecord(state.current, media, extra, refOf, false);
   const updated = await submitRecordUpdate(
     build,
