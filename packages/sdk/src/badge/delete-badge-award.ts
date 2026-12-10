@@ -1,15 +1,12 @@
 import * as award from "@hypercerts-org/lexicon/app/certified/badge/award";
-import { deleterOf, type RecordTarget } from "../internal/delete-record.js";
+import { type DeleteInput, deleterOf } from "../internal/delete-record.js";
 
-/** The input of {@link deleteBadgeAward}: the `app.certified.badge.award` record to delete. */
-export interface DeleteBadgeAwardInput {
-  /**
-   * The badge award record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
-   * {@link AwardBadgeResult} object from {@link awardBadge}, which carries `definition` and is
-   * rejected with `TypeError`).
-   */
-  award: RecordTarget;
-}
+/**
+ * The input of {@link deleteBadgeAward}: `award` is the `app.certified.badge.award` record to
+ * delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full {@link AwardBadgeResult}
+ * object from {@link awardBadge}, which carries `definition` and is rejected with `TypeError`).
+ */
+export type DeleteBadgeAwardInput = DeleteInput<"award">;
 
 /**
  * Deletes (revokes) a badge award (`app.certified.badge.award`) from the issuer repository written

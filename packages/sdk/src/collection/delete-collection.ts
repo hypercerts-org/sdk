@@ -1,15 +1,13 @@
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
-import { deleterOf, type RecordTarget } from "../internal/delete-record.js";
+import { type DeleteInput, deleterOf } from "../internal/delete-record.js";
 
-/** The input of {@link deleteCollection}: the `org.hypercerts.collection` record to delete. */
-export interface DeleteCollectionInput {
-  /**
-   * The collection record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
-   * {@link CreateCollectionResult} object from {@link createCollection}, which carries extra
-   * fields and is rejected with `TypeError`).
-   */
-  collection: RecordTarget;
-}
+/**
+ * The input of {@link deleteCollection}: `collection` is the `org.hypercerts.collection` record to
+ * delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full {@link CreateCollectionResult}
+ * object from {@link createCollection}, which carries extra fields and is rejected with
+ * `TypeError`).
+ */
+export type DeleteCollectionInput = DeleteInput<"collection">;
 
 /**
  * Deletes a Collection (`org.hypercerts.collection` — including favorites, portfolios, programs

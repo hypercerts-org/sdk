@@ -1,15 +1,13 @@
 import * as attachment from "@hypercerts-org/lexicon/org/hypercerts/context/attachment";
-import { deleterOf, type RecordTarget } from "../internal/delete-record.js";
+import { type DeleteInput, deleterOf } from "../internal/delete-record.js";
 
-/** The input of {@link deleteAttachment}: the `org.hypercerts.context.attachment` record to delete. */
-export interface DeleteAttachmentInput {
-  /**
-   * The attachment record to delete (for example an update, comment, or report), as `{ uri, cid? }`.
-   * Pass only `{ uri, cid }` (not the full {@link CreateAttachmentResult} object from
-   * {@link createAttachment}, which can carry extra fields and is rejected with `TypeError`).
-   */
-  attachment: RecordTarget;
-}
+/**
+ * The input of {@link deleteAttachment}: `attachment` is the `org.hypercerts.context.attachment`
+ * record to delete (for example an update, comment, or report), as `{ uri, cid? }`. Pass only
+ * `{ uri, cid }` (not the full {@link CreateAttachmentResult} object from {@link createAttachment},
+ * which can carry extra fields and is rejected with `TypeError`).
+ */
+export type DeleteAttachmentInput = DeleteInput<"attachment">;
 
 /**
  * Deletes an Attachment (`org.hypercerts.context.attachment` — such as an update, comment, or

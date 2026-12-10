@@ -11,8 +11,11 @@ import { strictObject } from "./input.js";
 import { type RecordTarget, recordTarget } from "./record-target.js";
 import { submitDelete } from "./submit-writes.js";
 
-// The delete operations type the record they delete with it, next to `deleterOf`.
-export type { RecordTarget } from "./record-target.js";
+/**
+ * The input of a delete operation: the record to delete, as a {@link RecordTarget}, in the input
+ * field named `TField`. The public `Delete*Input` types are this type with their own field name.
+ */
+export type DeleteInput<TField extends string> = { [K in TField]: RecordTarget };
 
 /** Validated shape of a delete input after schema parsing: `cid`, when present, is a CID. */
 export type ValidatedDeleteInput<TField extends string> = {
