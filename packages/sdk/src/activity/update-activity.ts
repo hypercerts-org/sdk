@@ -33,7 +33,7 @@ import {
   type SupportingRecordRef,
 } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
-import type { CreateWorkScopeTagResult } from "../tag/build-tag.js";
+import type { WorkScopeTagEntryResult } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   type CelWorkScopeInput,
@@ -128,7 +128,7 @@ export interface UpdateActivityResult extends StrongRef {
   /** Present when the call set `rights` to a new or existing rights record. */
   rights?: SupportingRecordRef;
   /** Present when the call set `workScope` to a CEL scope. */
-  workScope?: { usedTags: readonly CreateWorkScopeTagResult[] };
+  workScope?: { usedTags: readonly WorkScopeTagEntryResult[] };
   /** Present when the call set `locations` to an array. */
   locations?: readonly SupportingRecordRef[];
   /** Present when the call set `contributors` to an array. */

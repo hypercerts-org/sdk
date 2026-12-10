@@ -37,7 +37,7 @@ import {
 } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import {
-  type CreateVocabularyTagResult,
+  type VocabularyTagEntryResult,
   type VocabularyTagInput,
   vocabularyTagKind,
 } from "../tag/build-tag.js";
@@ -136,7 +136,7 @@ export interface UpdateAttachmentResult extends StrongRef {
   /** Present when the call set `description` to `{ uri }` (`created: false`). */
   description?: SupportingRecordRef;
   /** Present when the call set `tags` to an array. */
-  tags?: readonly CreateVocabularyTagResult[];
+  tags?: readonly VocabularyTagEntryResult[];
 }
 
 /**
@@ -325,7 +325,7 @@ export async function updateAttachment(
           subjects: subjectSlots?.map((slot) => recordRef(slot, created, refOf)),
           location: locationSlot && recordRef(locationSlot, created, refOf),
           description: descriptionSlot && recordRef(descriptionSlot, created, refOf),
-          tags: tagSlots?.map((tag) => resultOf<CreateVocabularyTagResult>(tag, created, refOf)),
+          tags: tagSlots?.map((tag) => resultOf<VocabularyTagEntryResult>(tag, created, refOf)),
         }),
       }),
     };

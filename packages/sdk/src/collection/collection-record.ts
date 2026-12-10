@@ -33,7 +33,7 @@ import {
 import type { StoredRecord } from "../internal/resolve-record-ref.js";
 import { type ReferenceOf, recordRef, resultOf, type Slot } from "../internal/slots.js";
 import { locationKind } from "../location/create-location.js";
-import { type CreateVocabularyTagResult, vocabularyTagKind } from "../tag/build-tag.js";
+import { type VocabularyTagEntryResult, vocabularyTagKind } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
 
 /**
@@ -290,6 +290,6 @@ export function summariseCollectionMetadata(
   return compact({
     description: slots.descriptionSlot && recordRef(slots.descriptionSlot, created, refOf),
     location: slots.locationSlot && recordRef(slots.locationSlot, created, refOf),
-    tags: slots.tagSlots?.map((tag) => resultOf<CreateVocabularyTagResult>(tag, created, refOf)),
+    tags: slots.tagSlots?.map((tag) => resultOf<VocabularyTagEntryResult>(tag, created, refOf)),
   });
 }
