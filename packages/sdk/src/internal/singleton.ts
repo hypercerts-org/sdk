@@ -215,17 +215,22 @@ export async function submitSingletonWrite<S extends l.RecordSchema>(
   }
 }
 
+/** The optional target of each singleton upsert, by input field: the version the record must have. */
+export interface SingletonTargets {
+  readonly profile?: { readonly cid: CidString } | undefined;
+  readonly organization?: { readonly cid: CidString } | undefined;
+}
+
 /** Static specification of a singleton `self` patch operation. */
 export interface SingletonPatchSpec<
   TSchema extends l.RecordSchema,
-  TField extends string,
-  TParsed extends { readonly [K in TField]?: { readonly cid: CidString } | undefined },
+  TParsed extends SingletonTargets,
 > {
   readonly operation: string;
   readonly schema: TSchema;
   readonly noun: string;
-  /** The input field that holds the optional target `{ cid }`: `"profile"` or `"organization"`. */
-  readonly targetField: TField;
+  /** The input field that holds the optional target `{ cid }`. */
+  readonly targetField: keyof SingletonTargets;
   readonly inputSchema: l.Schema<TParsed>;
   readonly patchFields: readonly (keyof TParsed & string)[];
 }
@@ -240,13 +245,12 @@ export interface SingletonPatchSpec<
  */
 export async function runSingletonPatch<
   TSchema extends l.RecordSchema,
-  TField extends string,
-  TParsed extends { readonly [K in TField]?: { readonly cid: CidString } | undefined },
+  TParsed extends SingletonTargets,
   TMedia extends Readonly<Record<string, MediaEntry>>,
   TResult,
 >(
   context: SDKContext,
-  spec: SingletonPatchSpec<TSchema, TField, TParsed>,
+  spec: SingletonPatchSpec<TSchema, TParsed>,
   input: unknown,
   writeOptions: WriteOptions | undefined,
   plan: (
