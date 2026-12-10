@@ -79,7 +79,8 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client.
  * @param input - At least one profile field to set or clear (`null` clears an optional field;
- *   omitted fields stay as they are), plus optional `expectedCid` for optimistic concurrency.
+ *   omitted fields stay as they are), plus optional `expectedCid`. Fails if the record changed since
+ *   it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an organization's
  *   profile through the Certified Group Service.
  * @returns The profile record's URI (`at://<did>/app.certified.actor.profile/self`) and new CID,
