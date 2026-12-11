@@ -474,7 +474,9 @@ describe("updateProject", () => {
     ).rejects.toThrow(/updateCollection/);
     await expect(
       updateProject(context, { project: { uri: projectUri }, items: [] } as never),
-    ).rejects.toThrow(/activities/);
+    ).rejects.toThrow(
+      /activities.*replace every item of the Project.*updateCollection with `items`/,
+    );
     expect(requests).toHaveLength(0);
   });
 

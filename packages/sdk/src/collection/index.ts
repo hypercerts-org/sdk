@@ -50,5 +50,9 @@ export type {
   RemoveCollectionItemsResult,
 } from "./remove-collection-items.js";
 export { removeCollectionItems } from "./remove-collection-items.js";
-export type { UpdateCollectionInput, UpdateCollectionResult } from "./update-collection.js";
+export type {
+  UpdateCollectionInput,
+  UpdateCollectionItemInput,
+  UpdateCollectionResult,
+} from "./update-collection.js";
 export { updateCollection } from "./update-collection.js";

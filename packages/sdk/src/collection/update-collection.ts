@@ -1,6 +1,8 @@
+import { l } from "@atproto/lex";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import type { BuildContext } from "../internal/build-context.js";
+import { compact } from "../internal/input.js";
 import type { LeafletDocument } from "../internal/long-description.js";
 import type { MediaPatch } from "../internal/media.js";
 import { collectSlots } from "../internal/patch.js";
@@ -11,12 +13,22 @@ import type { LocationInput } from "../location/create-location.js";
 import type { VocabularyTagEntryResult, VocabularyTagInput } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
 import {
+  type CollectionItemInput,
+  type CreateCollectionItemResult,
+  type PlannedReplacementItem,
+  planReplacementItem,
+} from "./build-collection.js";
+import {
+  assertNoSelfItem,
   buildPatchedCollectionMetadata,
+  collectionItem,
   collectionMetadataSchemaFields,
-  type ParsedCollectionMetadata,
+  MAX_COLLECTION_ITEMS,
   type PatchResolution,
   planCollectionMetadataSlots,
   type RecordTarget,
+  resolveReplacementWeights,
+  storedItemRefs,
   summariseCollectionMetadata,
 } from "./collection-record.js";
 
@@ -25,10 +37,14 @@ import {
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values; `null` removes an optional field.
- * `type`, `items`, `createdAt`, other `signatures` and any extra fields on the stored record are
- * always preserved untouched; the stored `createdVia` is replaced, see {@link updateCollection}. To
- * change `items`, use {@link addCollectionItems}, {@link removeCollectionItems} or
- * {@link addActivityToCollection}.
+ * `type`, `createdAt`, other `signatures` and any extra fields on the stored record are always
+ * preserved untouched, and `type` cannot be changed; the stored `createdVia` is replaced, see
+ * {@link updateCollection}.
+ *
+ * `items` replaces the whole list: the list you pass becomes the stored list, in that order, so one
+ * call can reorder, reweight, add and remove items. {@link addCollectionItems},
+ * {@link removeCollectionItems} and {@link addActivityToCollection} are shortcuts for adding or
+ * removing items without sending the list.
  *
  * When `shortDescription` changes or is cleared and `shortDescriptionFacets` is omitted, any
  * existing `shortDescriptionFacets` are removed so stale byte offsets are not left behind.
@@ -74,11 +90,60 @@ export interface UpdateCollectionInput {
    * `null` to clear `tags`. `[]` stores an empty list; only `null` removes the field.
    */
   tags?: readonly (VocabularyTagInput | ExistingRecord)[] | null | undefined;
+  /**
+   * The new list of items, in order (at most 1,000), each as in {@link createCollection}: a new
+   * Activity, Feature or child Collection (`{ activity }`, `{ feature }`, `{ collection }`) or
+   * `{ uri }` of an existing record of any lexicon, with an optional `weight`. The list replaces the
+   * stored one: an item you leave out is removed. Only `itemIdentifier` and `itemWeight` are stored,
+   * so extra fields on stored items are not kept. Omitted: the items are kept. `null`: the `items`
+   * field is removed. `[]`: the Collection is left with an empty list.
+   *
+   * An existing `{ uri }` without `weight` keeps the weight the Collection stores for that URI;
+   * `weight: null` stores none and a string sets it. When the Collection lists a record more than
+   * once, entries and stored items are matched by occurrence: the first entry for a URI takes the
+   * weight of the first stored item with that URI (none, when that item has none), the second entry
+   * the second's, and entries beyond the stored count get none. An entry with its own `weight` still
+   * counts as an occurrence. A new Activity, Feature or Collection never takes a weight: without
+   * `weight` it has none. The stored weights are those of the read the write is built from, so with
+   * `collection.cid` they are the weights of that version. URIs are compared as exact strings and no
+   * handle is resolved: a stored item that names a record with a handle
+   * (`at://alice.example.com/...`) does not match the entry that names it with its DID, so pass
+   * `weight` when you replace such an item.
+   *
+   * An existing `{ uri }` that the Collection already lists keeps the CID that item stores (the
+   * stored item it is matched with by occurrence, as for the weight) and is not read again; any
+   * other `{ uri }` is read to pin its current CID. That CID can be older than the record's current
+   * one, and one call cannot refresh it: to pin the current CID, remove the item in one call and add
+   * it again in another. Nothing is deduplicated: the list is stored as given, so the same `{ uri }`
+   * twice gives two items. A Collection cannot list itself. A Project is a Collection of type
+   * `project`, so on a Project this replaces all its items, not only its Activities (see
+   * {@link updateProject} to replace only those).
+   */
+  items?: readonly UpdateCollectionItemInput[] | null | undefined;
 }
 
 /**
+ * One item of {@link UpdateCollectionInput.items}: like {@link CollectionItemInput}, except that an
+ * omitted `weight` keeps the stored one and `weight: null` removes it.
+ */
+export type UpdateCollectionItemInput = ClearableWeight<CollectionItemInput>;
+
+// `CollectionItemInput` is a union by the kind of item, so the weight is swapped in each member:
+// an `Omit` of the union itself would lose which choice excludes which.
+type ClearableWeight<T> = T extends unknown
+  ? Omit<T, "weight"> & {
+      /**
+       * A positive decimal as a string, such as `"2"` or `"0.5"`, kept as written. Up to 100 chars.
+       * Omitted: an existing `{ uri }` keeps the weight the Collection stores for it (see
+       * {@link UpdateCollectionInput.items}); a new record has none. `null`: no weight.
+       */
+      weight?: string | null | undefined;
+    }
+  : never;
+
+/**
  * The result of {@link updateCollection}: the updated Collection's URI and new CID, plus any
- * `description`, `location` or `tags` set by the call.
+ * `description`, `location`, `tags` or `items` set by the call.
  */
 export interface UpdateCollectionResult extends StrongRef {
   /** Present when the call set `description` to `{ uri }` (`created: false`). */
@@ -87,21 +152,35 @@ export interface UpdateCollectionResult extends StrongRef {
   location?: SupportingRecordRef;
   /** Present when the call set `tags` to an array (absent when omitted or cleared). */
   tags?: readonly VocabularyTagEntryResult[];
+  /**
+   * Present when the call set `items` to an array, one result per input item in order, as in
+   * {@link createCollection}: `created` says whether the call created the record, `type` which kind
+   * it is. The CID of an item that was already listed is the one the Collection stores for it, which
+   * can be older than the record's current CID (see {@link UpdateCollectionInput.items}).
+   */
+  items?: readonly CreateCollectionItemResult[];
 }
 
+// `items` belongs to `updateCollection` alone: `updateProject` refuses it, and so the shared
+// metadata fields do not have it.
 const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
   operation: "updateCollection",
   schema: collection.main,
   noun: "Collection",
   targetField: "collection",
   required: ["title"],
-  fields: collectionMetadataSchemaFields,
+  fields: {
+    ...collectionMetadataSchemaFields,
+    items: l.optional(l.nullable(l.array(l.unknown(), { maxLength: MAX_COLLECTION_ITEMS }))),
+  },
 });
 
+type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSchema>;
+
 /**
- * Updates metadata on an existing `org.hypercerts.collection` record in the signed-in account's
- * repository (or an organization's with `{ repo: orgDid }`), preserving `type`, `items`,
- * `createdAt`, other `signatures` and any untouched fields.
+ * Updates an existing `org.hypercerts.collection` record in the signed-in account's repository (or
+ * an organization's with `{ repo: orgDid }`): its metadata and, with `items`, its whole list of
+ * items. Preserves `type`, `createdAt`, other `signatures` and any untouched fields.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -111,13 +190,14 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  *   changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
  *   organization's repository through the Certified Group Service.
- * @returns The Collection's URI and new CID, plus `description`, `location` and `tags` when set by
- *   the call.
+ * @returns The Collection's URI and new CID, plus `description`, `location`, `tags` and `items`
+ *   when set by the call.
  *
  * @throws {@link TypeError} Invalid input, no fields to update, invalid blob size/type, more than
- *   20 tags, duplicate new tag keys, a URI that is not an `org.hypercerts.collection` record or
- *   belongs to another repository, or a resulting record that fails lexicon validation. Input and
- *   supporting-record checks run before `avatar`/`banner` uploads; nothing is written.
+ *   20 tags or 1,000 items, an invalid item, an item that is the Collection itself, more than 200
+ *   records in one write, duplicate new tag keys, a URI that is not an `org.hypercerts.collection`
+ *   record or belongs to another repository, or a resulting record that fails lexicon validation.
+ *   Input and supporting-record checks run before `avatar`/`banner` uploads; nothing is written.
  * @throws {@link RecordResolutionError} The Collection, a referenced `{ uri }` record or a
  *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
  *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);
@@ -128,15 +208,16 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
- *   `code: "InvalidSwap"` when `collection.cid` does not match or the Collection (or repo, when
- *   also creating a new location or tags) changed concurrently. Nothing was written. Without a
- *   pinned `collection.cid`, call again to read afresh; a stale `collection.cid` fails again, so
- *   call again without it, or with the Collection's current CID.
+ *   `code: "InvalidSwap"` when `collection.cid` does not match, the Collection (or repo, when also
+ *   creating new records) changed concurrently, or an item of `items` that kept its stored
+ *   reference was re-pinned or removed meanwhile. Nothing was written. Without a pinned
+ *   `collection.cid`, call again to read afresh; a stale `collection.cid` fails again, so call
+ *   again without it, or with the Collection's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
- * @throws {@link PartialWriteError} For organization writes through CGS creating a new location or
- *   tags, a later request failed after at least one record landed. Nothing is rolled back.
+ * @throws {@link PartialWriteError} For organization writes through CGS creating a new location,
+ *   tags or items, a later request failed after at least one record landed. Nothing is rolled back.
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
  *   the call stay uploaded.
@@ -148,16 +229,27 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  * {@link createSDKContext}) a new one, for the updated Collection, is signed before the write and
  * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
  * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ * either. Records the call creates, such as a new location or item, are signed like any record this
+ * SDK creates.
  *
- * `{ uri }` values in `description`, `location` and `tags` are strong references: each record is
- * read to pin its current CID. URL strings in `avatar` and `banner` are stored as given and never
- * fetched.
+ * `{ uri }` values in `description`, `location`, `tags` and `items` are strong references: each
+ * record is read to pin its current CID, except an item `{ uri }` that the Collection already
+ * lists, which keeps the CID of the stored item it is matched with and is not read again. URL
+ * strings in `avatar` and `banner` are stored as given and never fetched.
  *
- * When the call only updates fields on the Collection itself (no new `location` or `tags` created),
- * it sends a single `putRecord` guarded by `swapRecord` so unrelated writes to the repository do
- * not conflict. When it also creates a new `location` or `tags`, it sends one atomic `applyWrites`
- * guarded by `swapCommit` on the account's own PDS. For organization writes through CGS
+ * `items` stores the list you pass as given, in that order and without removing duplicates; how its
+ * entries are matched with the stored items, for the weights and CIDs they keep, is described at
+ * {@link UpdateCollectionInput.items}. The items are validated before anything is uploaded or
+ * written (their shape, the 1,000 limit and an item that is the Collection itself before any
+ * request; the limit of 200 records in one write, for new records, after the first read of the
+ * Collection). If another writer changes the stored reference of an item that kept it, or removes
+ * that item, while the call runs, the call fails with `InvalidSwap` and writes nothing.
+ *
+ * When the call only updates fields on the Collection itself (no new `location`, `tags` or inline
+ * items created), it sends a single `putRecord` guarded by `swapRecord` so unrelated writes to the
+ * repository do not conflict. When it also creates a new `location`, `tags` or inline items
+ * (`{ activity }`, `{ feature }`, `{ collection }`), it sends one atomic `applyWrites` guarded by
+ * `swapCommit` on the account's own PDS. For organization writes through CGS
  * (`{ repo: orgDid }`), writes are sent one record per request without `swapCommit` (though
  * `swapRecord` still guards the Collection update itself, and a mid-batch failure throws
  * {@link PartialWriteError}).
@@ -165,8 +257,9 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  * `Blob`/`File` values (`avatar`, `banner`, a new location's `{ blob }`) are uploaded before the
  * write and are not rolled back if it fails; see {@link uploadBlob}. The Collection is read first,
  * and read again when the call uploads blobs or has other records to read or create (a `{ uri }`
- * reference, a new location or tag); a call with none of those, for example one that only changes
- * the title, reads once. `collection.cid` is checked on every read, so a change that lands during
+ * reference that is not an item the Collection already lists, a new location, tag or item); a call
+ * with none of those, for example one that only changes the title or reorders the stored items,
+ * reads once. `collection.cid` is checked on every read, so a change that lands during
  * the uploads fails after the blobs are uploaded. Without it, the fields you did not pass are taken
  * from the last read, and the check on the Collection itself fails only if it changes after that
  * read. When the call creates records in the account's own repository, the one atomic write is
@@ -184,6 +277,24 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  *   shortDescription: null, // clears the summary and any stale shortDescriptionFacets
  * });
  * ```
+ *
+ * @example Replacing the items: reorder, reweight, add and remove in one call
+ * ```ts
+ * import { updateCollection } from "@hypercerts-org/sdk/collection";
+ *
+ * // `context` comes from createSDKContext; `created` came from createCollection with weighted items.
+ * const updated = await updateCollection(context, {
+ *   collection: { uri: created.uri, cid: created.cid },
+ *   items: [
+ *     // Keeps the weight this item has in the Collection.
+ *     { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e9" },
+ *     // Sets a weight.
+ *     { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8", weight: "3" },
+ *     // Removes the weight this item has.
+ *     { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7f1", weight: null },
+ *   ], // any other item is removed; `items: null` removes the field, `items: []` empties the list
+ * });
+ * ```
  */
 export async function updateCollection(
   context: SDKContext,
@@ -193,14 +304,22 @@ export async function updateCollection(
   return runRecordPatch(context, COLLECTION_PATCH_SPEC, input, options, planCollectionPatch);
 }
 
-function planCollectionPatch(build: BuildContext, parsed: ParsedCollectionMetadata) {
+function planCollectionPatch(build: BuildContext, parsed: ParsedCollectionUpdate) {
   const metaSlots = planCollectionMetadataSlots(build, parsed);
+  const items = planItems(build, parsed);
   return {
-    slots: collectSlots(metaSlots.descriptionSlot, metaSlots.locationSlot, metaSlots.tagSlots),
+    slots: collectSlots(
+      metaSlots.descriptionSlot,
+      metaSlots.locationSlot,
+      metaSlots.tagSlots,
+      items?.map((item) => item.slot),
+    ),
     media: {
       avatar: [parsed.avatar, "image"] as const,
       banner: [parsed.banner, "largeImage"] as const,
     },
+    // An item `{ uri }` the Collection already lists keeps its stored reference and is not read.
+    knownRefs: items && ((current: collection.Main) => storedItemRefs(items, current)),
     buildRecord: (
       current: collection.Main,
       media: { readonly avatar?: unknown; readonly banner?: unknown },
@@ -208,11 +327,24 @@ function planCollectionPatch(build: BuildContext, parsed: ParsedCollectionMetada
       refOf: PatchResolution["refOf"],
       skipSlots: boolean,
     ) =>
-      buildPatchedCollectionMetadata("updateCollection", "Collection", current, parsed, metaSlots, {
-        media,
-        refOf,
-        skipSlots,
-      }),
+      withPatchedItems(
+        buildPatchedCollectionMetadata(
+          "updateCollection",
+          "Collection",
+          current,
+          parsed,
+          metaSlots,
+          {
+            media,
+            refOf,
+            skipSlots,
+          },
+        ),
+        current,
+        parsed.items,
+        items,
+        { refOf, skipSlots },
+      ),
     toResult: (
       written: StrongRef,
       created: Parameters<typeof summariseCollectionMetadata>[1],
@@ -220,6 +352,43 @@ function planCollectionPatch(build: BuildContext, parsed: ParsedCollectionMetada
     ): UpdateCollectionResult => ({
       ...written,
       ...summariseCollectionMetadata(metaSlots, created, refOf),
+      ...compact({ items: items?.map((item) => item.result(created, refOf)) }),
     }),
+  };
+}
+
+// The items to store, validated and planned like the items of `createCollection`, without sending a
+// request, so a bad item fails before anything is read or uploaded.
+function planItems(
+  build: BuildContext,
+  parsed: ParsedCollectionUpdate,
+): readonly PlannedReplacementItem[] | undefined {
+  if (parsed.items === undefined || parsed.items === null) return undefined;
+  const planned = parsed.items.map((item, i) =>
+    planReplacementItem(build, `input.items[${i}]`, item),
+  );
+  assertNoSelfItem(build, parsed.collection.uri, parsed.items, "input.items");
+  return planned;
+}
+
+// Puts the `items` of the update on `record`, which holds the stored list: `null` removes the field
+// and a list becomes the stored list, in order. In the preview before the uploads (`skipSlots`) the
+// stored list stands in, as no reference is known yet.
+function withPatchedItems(
+  record: Omit<collection.Main, "$type">,
+  current: collection.Main,
+  input: ParsedCollectionUpdate["items"],
+  planned: readonly PlannedReplacementItem[] | undefined,
+  { refOf, skipSlots }: Pick<PatchResolution, "refOf" | "skipSlots">,
+): Omit<collection.Main, "$type"> {
+  if (input === null) {
+    const { items: _removed, ...rest } = record;
+    return rest;
+  }
+  if (planned === undefined || skipSlots || refOf === undefined) return record;
+  const weights = resolveReplacementWeights(current.items ?? [], planned);
+  return {
+    ...record,
+    items: planned.map((item, i) => collectionItem(refOf(item.slot), weights[i])),
   };
 }

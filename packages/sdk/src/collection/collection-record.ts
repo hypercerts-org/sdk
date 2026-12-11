@@ -2,6 +2,7 @@ import { type CidString, l, type RecordKeyString } from "@atproto/lex";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import { type BuildContext, startCall } from "../internal/build-context.js";
+import { property } from "../internal/describe.js";
 import {
   compact,
   MAX_TAGS,
@@ -29,7 +30,7 @@ import {
   submitRecordUpdate,
   validateStoredRecord,
 } from "../internal/record-update.js";
-import type { StoredRecord } from "../internal/resolve-record-ref.js";
+import type { StoredRecord, StrongRef } from "../internal/resolve-record-ref.js";
 import { type ReferenceOf, recordRef, resultOf, type Slot } from "../internal/slots.js";
 import { locationKind } from "../location/create-location.js";
 import { type VocabularyTagEntryResult, vocabularyTagKind } from "../tag/build-tag.js";
@@ -74,6 +75,56 @@ export function assertCollectionCapacity(
 }
 
 /**
+ * One item of a Collection as stored: the strong reference of the record it lists and, when given,
+ * its weight.
+ */
+export function collectionItem(ref: StrongRef, weight: string | undefined) {
+  return compact({ itemIdentifier: ref, itemWeight: weight });
+}
+
+/**
+ * Fails when an item of `items` is the Collection itself: it would pin the Collection's current
+ * CID, which the same write replaces. `field` names the list in the message, for example
+ * `input.items`. Throws `TypeError`.
+ */
+export function assertNoSelfItem(
+  build: BuildContext,
+  collectionUri: string,
+  items: readonly unknown[],
+  field: string,
+): void {
+  items.forEach((item, i) => {
+    if (property(item, "uri") === collectionUri) {
+      throw new TypeError(
+        `${build.operation}: ${field}[${i}] is the Collection itself (${collectionUri}). A Collection cannot contain itself. Nothing was sent.`,
+      );
+    }
+  });
+}
+
+/**
+ * The references the Collection already holds for the existing records among `planned`: an entry
+ * that is matched with a stored item of `current` (see {@link matchStoredItems}: by URI and
+ * occurrence) gets the reference that item stores, so the record is not read again. Entries that
+ * create a record, existing records the Collection does not list, and occurrences beyond the stored
+ * count have no entry in the result.
+ */
+export function storedItemRefs(
+  planned: readonly { readonly slot: Slot }[],
+  current: collection.Main,
+): Map<Slot, StrongRef> {
+  const matched = matchStoredItems(current.items ?? [], planned);
+  const reused = new Map<Slot, StrongRef>();
+  planned.forEach(({ slot }, i) => {
+    const item = matched[i];
+    if (item !== undefined) {
+      reused.set(slot, { uri: item.itemIdentifier.uri, cid: item.itemIdentifier.cid });
+    }
+  });
+  return reused;
+}
+
+/**
  * Chooses which of the planned entries to append to `current`, for the operations that take a
  * `deduplicate` option. With it (the default of the operations), an entry that points at an existing
  * record is skipped when its URI is already an item of `current` or an earlier entry has the same
@@ -102,6 +153,43 @@ export function selectItemsToAdd<T extends { readonly slot: Slot }>(
   return { toAdd, skipped };
 }
 
+type StoredItems = NonNullable<collection.Main["items"]>;
+type StoredItem = StoredItems[number];
+
+/**
+ * The stored item each entry of a list that replaces some of a Collection's items is matched with,
+ * one per entry, `undefined` for none. `stored` are the items being replaced, in stored order.
+ *
+ * An entry that points at an existing record is matched with a stored item with the same URI. A
+ * record that is listed more than once is matched by occurrence: the first entry for a URI with the
+ * first stored item with that URI, the second entry with the second, and entries beyond the stored
+ * count with none. An entry that creates a record matches none: it is new, so nothing stored is its.
+ * Every entry for an existing record counts as an occurrence, whatever else it sets.
+ *
+ * URIs are compared as exact strings and no record is read, so a stored item that names a record
+ * with a handle does not match an entry that names it with its DID.
+ */
+export function matchStoredItems(
+  stored: StoredItems,
+  entries: readonly { readonly slot: Slot }[],
+): (StoredItem | undefined)[] {
+  const byUri = new Map<string, StoredItem[]>();
+  for (const item of stored) {
+    const uri: string = item.itemIdentifier.uri;
+    const items = byUri.get(uri);
+    if (items === undefined) byUri.set(uri, [item]);
+    else items.push(item);
+  }
+  const occurrences = new Map<string, number>();
+  return entries.map(({ slot }) => {
+    if (slot.choice.kind !== "existing") return undefined;
+    const { uri } = slot.choice;
+    const occurrence = occurrences.get(uri) ?? 0;
+    occurrences.set(uri, occurrence + 1);
+    return byUri.get(uri)?.[occurrence];
+  });
+}
+
 /**
  * Resolves the `itemWeight` to store for each entry of a list that replaces some of a Collection's
  * items, for the operations whose entries may leave `weight` out to keep the stored one. `stored`
@@ -109,39 +197,20 @@ export function selectItemsToAdd<T extends { readonly slot: Slot }>(
  * for none.
  *
  * - A string `weight` is used as given, and `null` stores no weight.
- * - An omitted `weight` on an entry that points at an existing record takes the weight of the stored
- *   item with the same URI. A record that is listed more than once is matched by occurrence: the
- *   first entry for a URI takes the weight of the first stored item with that URI (none, when that
- *   item has none), the second entry the second's, and entries beyond the stored count get none.
- *   An entry with its own `weight` or `null` still counts as an occurrence, so it does not change
- *   which stored item the later entries for that URI are matched with.
+ * - An omitted `weight` takes the weight of the stored item the entry is matched with (see
+ *   {@link matchStoredItems}: by URI and occurrence, none when that item has none). An entry with
+ *   its own `weight` or `null` still counts as an occurrence, so it does not change which stored
+ *   item the later entries for that URI are matched with.
  * - An entry that creates a record never takes a weight: it is new, so nothing stored is its.
- *
- * URIs are compared as exact strings and no record is read, so a stored item that names a record
- * with a handle does not match an entry that names it with its DID.
  */
 export function resolveReplacementWeights(
-  stored: NonNullable<collection.Main["items"]>,
+  stored: StoredItems,
   entries: readonly { readonly slot: Slot; readonly weight: string | null | undefined }[],
 ): (string | undefined)[] {
-  const storedWeights = new Map<string, (string | undefined)[]>();
-  for (const item of stored) {
-    const uri: string = item.itemIdentifier.uri;
-    const weights = storedWeights.get(uri);
-    if (weights === undefined) storedWeights.set(uri, [item.itemWeight]);
-    else weights.push(item.itemWeight);
-  }
-  const occurrences = new Map<string, number>();
-  return entries.map(({ slot, weight }) => {
-    let carried: string | undefined;
-    if (slot.choice.kind === "existing") {
-      const { uri } = slot.choice;
-      const occurrence = occurrences.get(uri) ?? 0;
-      occurrences.set(uri, occurrence + 1);
-      carried = storedWeights.get(uri)?.[occurrence];
-    }
-    return weight === null ? undefined : (weight ?? carried);
-  });
+  const matched = matchStoredItems(stored, entries);
+  return entries.map(({ weight }, i) =>
+    weight === null ? undefined : (weight ?? matched[i]?.itemWeight),
+  );
 }
 
 /** Non-empty array schema for Collection item batch operations. */

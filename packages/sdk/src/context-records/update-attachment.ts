@@ -3,7 +3,7 @@ import * as attachment from "@hypercerts-org/lexicon/org/hypercerts/context/atta
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import type { SDKContext } from "../context.js";
 import { WriteRejectedError } from "../errors.js";
-import type { BuildContext } from "../internal/build-context.js";
+import { type BuildContext, nothingWritten } from "../internal/build-context.js";
 import {
   cidString,
   compact,
@@ -442,12 +442,8 @@ function missingKeptBlob(
       `${build.operation}: ${field}.blobCid (${blobCid}) is not present in the stored Attachment's content. Pass a new Blob to upload or omit it. Nothing was written.`,
     );
   }
-  const outcome =
-    build.uploads.size > 0
-      ? "nothing was written (blobs uploaded earlier in this call are not rolled back)"
-      : "nothing was written";
   return new WriteRejectedError(
-    `${build.operation}: ${field}.blobCid (${blobCid}) is no longer in the content of the Attachment ${uri}, which changed while this call was running, so ${outcome}. The SDK neither retries nor merges. Read the Attachment afresh and call again.`,
+    `${build.operation}: ${field}.blobCid (${blobCid}) is no longer in the content of the Attachment ${uri}, which changed while this call was running, so ${nothingWritten(build.uploads.size > 0)}. The SDK neither retries nor merges. Read the Attachment afresh and call again.`,
     [],
     { status: 400, code: "InvalidSwap" },
   );

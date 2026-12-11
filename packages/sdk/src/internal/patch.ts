@@ -1,5 +1,6 @@
 import type { CidString, l } from "@atproto/lex";
-import { type BuildContext, invalidUpdatedRecord } from "./build-context.js";
+import { WriteRejectedError } from "../errors.js";
+import { type BuildContext, invalidUpdatedRecord, nothingWritten } from "./build-context.js";
 import { assertPatchedMediaLimits, type MediaEntry, uploadPatchedMedia } from "./media.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import type { RecordKind } from "./record-kind.js";
@@ -180,6 +181,9 @@ export function resolvePatchedSlots<T>(
  * Whether `preparePatchWrites` reads the record a second time: it does when it makes any request
  * after the first read (supporting slots to prepare, or blobs to upload). An update whose result
  * depends on what the record held at the first read uses this to tell the two reads apart.
+ *
+ * `slots` are the ones `preparePatchWrites` prepares, so an update that passes `knownRefs` leaves
+ * out the slots those cover.
  */
 export function rereadsRecord(slots: readonly Slot[], uploadsBlobs: boolean): boolean {
   return slots.length > 0 || uploadsBlobs;
@@ -207,6 +211,7 @@ export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undef
  * 3. Validates direct scalar/inline fields against the lexicon before any supporting reads/uploads.
  * 4. Prepares supporting slots (`{ uri }` reads, key checks, new supporting records) BEFORE
  *    uploading the updated record's own blobs, preventing orphan blob uploads on pre-write errors.
+ *    A slot whose reference `knownRefs` already has, from the first read, is not read again.
  * 5. Reads the repo head only when new supporting records are created and the target applies them
  *    in one commit (see `readCommitGuard`; the Certified Group Service never uses a head), and
  *    re-reads the target record whenever any network work occurred so concurrent changes are either
@@ -225,6 +230,21 @@ export async function preparePatchWrites<
   /** Reads the target record; `afterUploads` is true when this patch's blobs are already uploaded. */
   readonly read: (stage: { readonly afterUploads: boolean }) => Promise<TState>;
   readonly validatePreview: (state: TState) => void;
+  /**
+   * Reuses the references some of `slots` already have in the record as first read: `of` gives
+   * them, those slots are not read from the PDS again, and `refOf` answers with the given
+   * reference. When the record is read a second time, the references must still be the same there,
+   * or the call fails with `InvalidSwap` (see `assertKnownRefsUnchanged`), so that writing them
+   * cannot undo a change another writer made meanwhile. `noun` and `uri` name the record in that
+   * message.
+   */
+  readonly knownRefs?:
+    | {
+        readonly noun: string;
+        readonly uri: string;
+        readonly of: (state: TState) => ReadonlyMap<Slot, StrongRef>;
+      }
+    | undefined;
 }): Promise<{
   /** The record as read before any upload; the same object as `state` when nothing was uploaded. */
   readonly initial: TState;
@@ -243,17 +263,20 @@ export async function preparePatchWrites<
     uploadExtra,
     read,
     validatePreview,
+    knownRefs,
   } = options;
   const uploadsBlobs = assertPatchedMediaLimits(build, mediaEntries) || extraBlobs === true;
   const initial = await read({ afterUploads: false });
   let state = initial;
 
-  const hasNetworkWork = rereadsRecord(slots, uploadsBlobs);
+  const known = knownRefs?.of(initial) ?? new Map<Slot, StrongRef>();
+  const slotsToRead = slots.filter((slot) => !known.has(slot));
+  const hasNetworkWork = rereadsRecord(slotsToRead, uploadsBlobs);
   if (hasNetworkWork) validatePreview(state);
 
   const prepared =
-    slots.length > 0
-      ? await prepareSlots(build, slots, { checkKeys: true, otherWrites: 1 })
+    slotsToRead.length > 0
+      ? await prepareSlots(build, slotsToRead, { checkKeys: true, otherWrites: 1 })
       : undefined;
   const [media, extra] = await Promise.all([
     uploadPatchedMedia(build, mediaEntries),
@@ -261,14 +284,48 @@ export async function preparePatchWrites<
   ]);
 
   const created = prepared?.created ?? new Map<Slot, PreparedRecord>();
-  const refOf: ReferenceOf = prepared?.refOf ?? missingRef;
+  const refOf: ReferenceOf = (slot) => known.get(slot) ?? (prepared?.refOf ?? missingRef)(slot);
   const head = await readCommitGuard(build, created);
 
   // `prepareSlots` uploads the blobs of new supporting records too, so ask what was uploaded, not
   // only whether the record's own media were.
-  if (hasNetworkWork) state = await read({ afterUploads: build.uploads.size > 0 });
+  if (hasNetworkWork) {
+    state = await read({ afterUploads: build.uploads.size > 0 });
+    if (knownRefs !== undefined) {
+      assertKnownRefsUnchanged(build, knownRefs, known, knownRefs.of(state));
+    }
+  }
 
   return { initial, state, media, extra, created, refOf, head };
+}
+
+/**
+ * Fails when a reference the update took from the first read of the record (`known`, which is not
+ * read from the PDS again) is not what the second read (`latest`, the one the write is guarded by)
+ * holds for that slot: another writer re-pinned it or removed it meanwhile, so writing the old
+ * reference would undo that change. Throws {@link WriteRejectedError} (`status: 400`, `code:
+ * "InvalidSwap"`, `attempted: []`), the same conflict a pinned `cid` reports when the record
+ * changed.
+ */
+function assertKnownRefsUnchanged(
+  build: BuildContext,
+  { noun, uri }: { readonly noun: string; readonly uri: string },
+  known: ReadonlyMap<Slot, StrongRef>,
+  latest: ReadonlyMap<Slot, StrongRef>,
+): void {
+  for (const [slot, ref] of known) {
+    const now = latest.get(slot);
+    if (now?.cid === ref.cid) continue;
+    const change =
+      now === undefined
+        ? `${ref.uri} is no longer in the ${noun} ${uri}, where the call read it at the start`
+        : `the ${noun} ${uri} no longer holds ${ref.uri} with the CID (${ref.cid}) the call read at the start, its CID there is now ${now.cid}`;
+    throw new WriteRejectedError(
+      `${build.operation}: ${change}, so ${nothingWritten(build.uploads.size > 0)}. Read the ${noun} afresh and call again.`,
+      [],
+      { status: 400, code: "InvalidSwap" },
+    );
+  }
 }
 
 function missingRef(): never {

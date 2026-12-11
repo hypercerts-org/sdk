@@ -2,7 +2,7 @@ import { type CidString, l, type NsidString, type RecordKeyString } from "@atpro
 import type { SDKContext } from "../context.js";
 import { RecordAlreadyExistsError, WriteRejectedError } from "../errors.js";
 import type { WriteOptions } from "../write-options.js";
-import { type BuildContext, prepareUpdated, startCall } from "./build-context.js";
+import { type BuildContext, nothingWritten, prepareUpdated, startCall } from "./build-context.js";
 import { describeError, isRecordNotFound } from "./describe.js";
 import { cidString, strictObject } from "./input.js";
 import type { MediaEntry } from "./media.js";
@@ -112,11 +112,8 @@ function assertSingletonTarget(
     assertExpectedRecordCid(build, noun, uri, stored, cid, afterUploads, `input.${field}`);
     return;
   }
-  const outcome = afterUploads
-    ? "so nothing was written (blobs uploaded earlier in this call are not rolled back)."
-    : "so nothing was written.";
   throw new WriteRejectedError(
-    `${build.operation}: the ${noun} ${uri} does not exist, but input.${field}.cid was ${cid}, ${outcome} The SDK neither retries nor merges. Leave out input.${field} to create it.`,
+    `${build.operation}: the ${noun} ${uri} does not exist, but input.${field}.cid was ${cid}, so ${nothingWritten(afterUploads)}. The SDK neither retries nor merges. Leave out input.${field} to create it.`,
     [],
     { status: 400, code: "InvalidSwap" },
   );

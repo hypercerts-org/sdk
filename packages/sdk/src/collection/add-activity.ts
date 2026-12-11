@@ -12,7 +12,7 @@ import {
   parseInput,
   prepareUpdated,
 } from "../internal/build-context.js";
-import { compact, strictObject } from "../internal/input.js";
+import { strictObject } from "../internal/input.js";
 import type { PreparedRecord } from "../internal/prepare-record.js";
 import { parseOwnTargetUri } from "../internal/record-update.js";
 import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
@@ -21,6 +21,7 @@ import { readCommitGuard, submitWrites } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   assertCollectionCapacity,
+  collectionItem,
   selectItemsToAdd,
   validateStoredCollection,
 } from "./collection-record.js";
@@ -106,7 +107,7 @@ export async function addActivity(
   const head = await readCommitGuard(build, created);
   const second = await readCollection(context, build, target, uri, planned, deduplicate);
   if (second.skipped !== undefined) return second.skipped;
-  const item = compact({ itemIdentifier: refOf(planned.slot), itemWeight: weight });
+  const item = collectionItem(refOf(planned.slot), weight);
   const updated = await appendItem(build, target, second.current, rkey, item);
 
   await submitWrites(build, [...created.values()], {

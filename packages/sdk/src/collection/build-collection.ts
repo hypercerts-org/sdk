@@ -2,6 +2,7 @@ import { l } from "@atproto/lex";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import * as feature from "@hypercerts-org/lexicon/org/hypercerts/entity/feature";
+import { clearableEntryWeight } from "../activity/activity-entry.js";
 import {
   type ActivityInput,
   type CreateActivityResult,
@@ -47,6 +48,7 @@ import {
   type VocabularyTagInput,
   vocabularyTagKind,
 } from "../tag/build-tag.js";
+import { collectionItem } from "./collection-record.js";
 
 /**
  * One item of a new Collection: exactly one of `activity`, `feature`, `collection` or `uri`, with an
@@ -216,13 +218,22 @@ const collectionKind = recordKind(
   { avatar: mediaTransform("image"), banner: mediaTransform("largeImage") },
 );
 
-const itemInput = strictObject({
+const itemChoices = {
   activity: l.optional(l.unknown()),
   feature: l.optional(l.unknown()),
   collection: l.optional(l.unknown()),
   uri: l.optional(l.string()),
+};
+
+const itemInput = strictObject({
+  ...itemChoices,
   weight: l.optional(weightString(WEIGHT_MAX_LENGTH)),
 });
+
+// An item of a list that replaces stored items may also have `weight: null`.
+const replacementItemInput = strictObject({ ...itemChoices, weight: clearableEntryWeight });
+
+type ItemChoices = Pick<l.InferOutput<typeof itemInput>, keyof typeof itemChoices>;
 
 const ITEM_CHOICES = ["activity", "feature", "collection", "uri"] as const;
 
@@ -235,6 +246,15 @@ const ITEM_TYPES: Readonly<Record<string, CollectionItemType>> = {
 /** Planned Collection item: its record slot, result builder, and optional weight. */
 export interface PlannedCollectionItem extends Planned<CreateCollectionItemResult> {
   readonly weight: string | undefined;
+}
+
+/**
+ * Planned item of a list that replaces stored items: like {@link PlannedCollectionItem}, with
+ * `null` for a weight the entry clears. `undefined` is an entry that gives none, and takes the
+ * stored one.
+ */
+export interface PlannedReplacementItem extends Planned<CreateCollectionItemResult> {
+  readonly weight: string | null | undefined;
 }
 
 /**
@@ -334,9 +354,7 @@ function storedFields(
       description: longDescriptionValue(input.description, description, refOf),
       location: location && refOf(location),
       tags: tags?.map(refOf),
-      items: items?.map((item) =>
-        compact({ itemIdentifier: refOf(item.slot), itemWeight: item.weight }),
-      ),
+      items: items?.map((item) => collectionItem(refOf(item.slot), item.weight)),
     }),
   };
 }
@@ -350,6 +368,31 @@ export function planCollectionItem(
   uriPath = "uri",
 ): PlannedCollectionItem {
   const item = parseInput(build, field, itemInput, value);
+  return { ...planItemChoice(build, field, item, activityImage, uriPath), weight: item.weight };
+}
+
+/**
+ * Like {@link planCollectionItem}, for an item of a list that replaces the stored items
+ * (`updateCollection`): `weight` may also be `null`, which the caller reads as "no weight", while
+ * an omitted `weight` is left for the caller to resolve. Throws TypeError, naming the field.
+ */
+export function planReplacementItem(
+  build: BuildContext,
+  field: string,
+  value: unknown,
+): PlannedReplacementItem {
+  const item = parseInput(build, field, replacementItemInput, value);
+  return { ...planItemChoice(build, field, item, undefined, "uri"), weight: item.weight };
+}
+
+// The record an item points at or creates, whichever of its choices is given.
+function planItemChoice(
+  build: BuildContext,
+  field: string,
+  item: ItemChoices,
+  activityImage: string | undefined,
+  uriPath: string,
+): Planned<CreateCollectionItemResult> {
   const given = ITEM_CHOICES.filter((choice) => item[choice] !== undefined);
   if (given.length !== 1) {
     throw new TypeError(
@@ -357,17 +400,15 @@ export function planCollectionItem(
     );
   }
   // `uri` first: it is the only choice the schema types, the rest are planned by their builders.
-  const target =
-    item.uri !== undefined
-      ? existingItem(build, `${field}.${uriPath}`, item.uri)
-      : planNewItem(build, field, item, activityImage);
-  return { ...target, weight: item.weight };
+  return item.uri !== undefined
+    ? existingItem(build, `${field}.${uriPath}`, item.uri)
+    : planNewItem(build, field, item, activityImage);
 }
 
 function planNewItem(
   build: BuildContext,
   field: string,
-  item: l.InferOutput<typeof itemInput>,
+  item: ItemChoices,
   activityImage: string | undefined,
 ): Planned<CreateCollectionItemResult> {
   if (item.activity !== undefined) {

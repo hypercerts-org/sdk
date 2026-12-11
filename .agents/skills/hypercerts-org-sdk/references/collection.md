@@ -2,7 +2,7 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup and error handling, [activity.md](activity.md) for an `activity` item, [feature.md](feature.md) for a `feature` item and [tag.md](tag.md) / [location.md](location.md) for tags and locations. Every example assumes `context` from `createSDKContext`.
 
-Six operations: `createCollection` creates a **new** Collection with its items; `updateCollection` updates metadata on an existing Collection; `addCollectionItems` appends a batch of items (new or existing, deduplicated by default); `removeCollectionItems` removes items by URI; `addActivityToCollection` adds a single Activity (new or existing) to an existing Collection; `deleteCollection` deletes an existing Collection.
+Six operations: `createCollection` creates a **new** Collection with its items; `updateCollection` updates the metadata of an existing Collection and, with `items`, replaces its whole list of items; `addCollectionItems` appends a batch of items (new or existing, deduplicated by default); `removeCollectionItems` removes items by URI; `addActivityToCollection` adds a single Activity (new or existing) to an existing Collection; `deleteCollection` deletes an existing Collection.
 
 For `type: "project"`, prefer `createProject` ([project.md](project.md)): `createCollection` can create a Project with Activities (and Features or child Collections) but also one with no Activity at all, while `createProject` guarantees it has at least one Activity. Use `createCollection` when a Project needs Features or child Collections. To publish work, create a project with `createProject`: an Activity on its own may not show up or work in other apps in the ecosystem, and apps expect a project that holds its activities.
 
@@ -128,7 +128,7 @@ Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `Write
 
 ## updateCollection
 
-Updates metadata on an existing `org.hypercerts.collection` record (any `type`). Omitted fields keep their value; `null` clears an optional field.
+Updates an existing `org.hypercerts.collection` record (any `type`): its metadata and, with `items`, its whole list of items. Omitted fields keep their value; `null` clears an optional field.
 
 ```ts
 import { updateCollection } from "@hypercerts-org/sdk/collection";
@@ -140,20 +140,36 @@ const updated = await updateCollection(context, {
   description: "Long description text", // string | LeafletDocument | { uri } | null
   avatar: avatarBlob, // Blob/File (uploaded), URL string, or null
 });
+
+// Replace the items: the list you pass becomes the stored list, in that order.
+const replaced = await updateCollection(context, {
+  collection: { uri: created.uri, cid: updated.cid }, // each update changes the Collection: pass the CID the last call returned
+  items: [
+    { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e9" }, // omits weight -> keeps the weight it has in the Collection
+    { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8", weight: "3" }, // sets a weight
+    { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7f1", weight: null }, // removes the weight it has
+    { activity: { title: "New project", shortDescription: "Created in the same write." } }, // new, no weight
+  ], // any other item is removed
+});
 ```
 
-- At least one field besides `collection`. `title` can't be `null`. `type` can't be changed, and `items` are never touched here (use `addCollectionItems` / `removeCollectionItems`).
+- At least one field besides `collection`. `title` can't be `null`. `type` can't be changed.
 - `collection`: `{ uri, cid? }`, not the whole result of `createCollection` (`TypeError`).
 - `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`; keeping the same text keeps them. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
 - `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `location`: new data | `{ uri }` | null
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
+- `items`: `{ activity | feature | collection | uri, weight?: string | null }[] | null`, the entries of `createCollection` (at most 1000). Replaces the whole list, in the given order: reorder, reweight, add and remove in one call. An item you leave out is removed. Omitted keeps the items, `null` removes the field, `[]` stores an empty list (`items: []`). Nothing is deduplicated: the same `{ uri }` twice gives two items. A Collection cannot list itself. Only `itemIdentifier` and `itemWeight` are stored, so extra fields on stored items are not kept. `addCollectionItems`, `removeCollectionItems` and `addActivityToCollection` add or remove items without sending the list. On a Project this replaces all its items, Activities included; `updateProject` `activities` replaces only the Activities.
+  - `weight` on `{ uri }`: omitted keeps the stored weight of that URI, `null` removes it, a string sets it. A new Activity, Feature or Collection has none unless you set one.
+  - A record listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the weight (none if that item has none) and the CID of the 1st stored item with that URI, the 2nd entry the 2nd's. Entries beyond the stored count have no weight and are read to pin their CID. An entry with its own `weight` still counts.
+  - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) is replaced but its weight is not carried to the DID form. Pass `weight` then.
 - `avatar`, `banner`: `Blob`/`File` | URL string | null
-- `{ uri }` values (`description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `avatar` and `banner` are stored as given.
-- Doesn't touch `type`, `items`, `createdAt` or unknown fields.
+- `{ uri }` values (`description`, `location`, `tags`, `items`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. The exception is an item `{ uri }` the Collection already lists: it keeps the CID of the stored item it is matched with (by occurrence, as for the weight) and is not read again. URL strings in `avatar` and `banner` are stored as given.
+- With `items` set, the result also has `items`: one entry per input item, in order, as in `createCollection` (`created`, `type`). It is absent when the call did not set `items`. The CID of an item that was already listed is the one the Collection stores for it, which can be older than the record's current CID. One call cannot refresh it: to pin the current CID, remove the item in one call and add it again in another.
+- Doesn't touch `type`, `createdAt` or unknown fields.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
-- Without `cid`: builds on the latest read; the Collection itself conflicts only if it changes right before the write.
-- A new location or tags are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Collection is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
+- Without `cid`: builds on the latest read, `items` weights included; the Collection itself conflicts only if it changes right before the write. An `items` entry that kept the CID the Collection stored for it also fails (`InvalidSwap`) if another writer re-pinned or removed that item while the call ran; read the Collection afresh and call again.
+- New records (a new location, tag or inline item) are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Collection is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Collection, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
 ### `UpdateCollectionInput`
@@ -169,6 +185,7 @@ const updated = await updateCollection(context, {
 | `avatar` / `banner` | `string \| Blob \| null` | Optional. URL string, uploaded image (`5 MB` / `10 MB`), or `null` to clear. |
 | `location` | `LocationInput \| { uri } \| null` | Optional. New or existing `app.certified.location`, or `null` to clear. |
 | `tags` | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20 vocabulary tags, `[]` to store empty, or `null` to clear. |
+| `items` | `UpdateCollectionItemInput[] \| null` | Optional. Replaces the whole list (at most 1000): `{ activity \| feature \| collection \| uri, weight?: string \| null }`. An omitted `weight` on `{ uri }` keeps the stored one, `null` removes it. `[]` stores an empty list, `null` removes the field. |
 
 ## addCollectionItems
 
