@@ -238,7 +238,7 @@ const res = await removeCollectionItems(context, {
 // res: { uri, cid, removed }
 ```
 
-- `items`: `{ uri }[]`, at least one, strictly `{ uri }`: `{ uri, cid }` (for example `item.itemIdentifier`) throws `TypeError`; pass `{ uri: item.itemIdentifier.uri }`. Any AT-URI works, handle form included. URIs are compared with the stored `itemIdentifier.uri` strings; the referenced records are not read or deleted.
+- `items`: `{ uri }[]`, at least one, strictly `{ uri }`: `{ uri, cid }` (for example `item.itemIdentifier`) throws `TypeError`; pass `{ uri: item.itemIdentifier.uri }`. Any AT-URI works, handle form included (`updateCollection` and `addCollectionItems` take DIDs only, so this is how to remove an item another app stored with a handle). URIs are compared with the stored `itemIdentifier.uri` strings; the referenced records are not read or deleted.
 - Removes every matching entry. Returns `removed: 0` without writing when none match. Removing the last item stores `items: []`.
 - Doesn't touch the Collection's other fields or the records the items point at.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version. A stale `cid` always fails: pass the current one, or none.

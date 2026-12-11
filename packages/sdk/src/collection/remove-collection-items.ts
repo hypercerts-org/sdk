@@ -29,7 +29,9 @@ export interface RemoveCollectionItemsInput {
   collection: RecordTarget;
   /**
    * The items to remove, each strictly as `{ uri }`, any AT-URI (a handle authority is accepted, so
-   * an item another app stored that way can be removed). At least one item is required.
+   * an item another app stored that way can be removed; {@link updateCollection} and
+   * {@link addCollectionItems} take only DIDs, so they cannot keep or add such an item). At least
+   * one item is required.
    *
    * Pass `{ uri: item.itemIdentifier.uri }` — objects with extra fields such as `{ uri, cid }` are
    * rejected with `TypeError`. URIs are matched directly against the Collection's stored

@@ -128,7 +128,7 @@ const addCollectionItemsSpec = {
  * network request (so malformed URIs or weights fail with `TypeError` even if they would have been
  * deduplicated). With `deduplicate: true` (the default), skipped duplicate `{ uri }` items are not
  * fetched; if every item is skipped, no write is sent and the Collection's existing `{ uri, cid }`
- * is returned with `added: 0`, and its `signatures` are left as they are.
+ * is returned with `added: 0`.
  *
  * When all appended items are existing `{ uri }` references, the SDK sends a single `putRecord`
  * guarded by `swapRecord`. When any item creates new records, it sends one atomic `applyWrites`

@@ -63,9 +63,8 @@ export type UpdateAttachmentContentItem = Blob | string | KeptAttachmentBlob;
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including `subjects`, `contentType`,
- * `content`, `createdAt`, other `signatures`, non-plain `description`, and any extra fields on the
- * stored record); `null` removes an optional field. The stored `createdVia` is replaced; see
- * {@link updateAttachment}.
+ * `content`, `createdAt`, non-plain `description`, and any extra fields on the stored record);
+ * `null` removes an optional field.
  *
  * When `shortDescription` changes or is cleared and `shortDescriptionFacets` is omitted, any
  * existing `shortDescriptionFacets` are removed so stale byte offsets are not left behind.
@@ -142,8 +141,8 @@ export interface UpdateAttachmentResult extends StrongRef {
 
 /**
  * Updates an existing `org.hypercerts.context.attachment` record in the signed-in account's
- * repository (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, other
- * `signatures` and any untouched fields.
+ * repository (or an organization's with `{ repo: orgDid }`), preserving `createdAt` and any
+ * untouched fields.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -190,12 +189,7 @@ export interface UpdateAttachmentResult extends StrongRef {
  * @throws {@link Error} The client is not authenticated, or a blob upload failed.
  *
  * @remarks
- * Signatures: the Attachment's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
- * {@link createSDKContext}) a new one, for the updated Attachment, is signed before the write and
- * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
- * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ * The record's `createdVia` signature is replaced: see {@link CreateSDKContextOptions.signer}.
  *
  * `{ uri }` values in `subjects`, `description`, `location` and `tags` are strong references: each
  * record is read to pin its current CID. URL strings in `content` are stored as given and never

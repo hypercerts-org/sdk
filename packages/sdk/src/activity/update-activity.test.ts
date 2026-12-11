@@ -725,6 +725,25 @@ describe("updateActivity", () => {
     expect((partialErr as PartialWriteError).written).toHaveLength(1);
   });
 
+  it("stores each contributor as given: a weight stored for the same contributor is not carried over", async () => {
+    const { context, puts } = fakeRepo({ records: { [activityUri]: baseStored } });
+
+    await updateActivity(context, {
+      activity: { uri: activityUri },
+      // Alice is stored with weight "1"; this entry omits it, and so has none.
+      contributors: [{ identity: { inline: "did:plc:alice" } }],
+    });
+
+    expect(puts[0]?.value.contributors).toEqual([
+      {
+        contributorIdentity: {
+          $type: "org.hypercerts.claim.activity#contributorIdentity",
+          identity: "did:plc:alice",
+        },
+      },
+    ]);
+  });
+
   it("validates CEL workScope scalars, >100 usedTags, and mixed record + inline contributors before uploading image", async () => {
     const image = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
 
