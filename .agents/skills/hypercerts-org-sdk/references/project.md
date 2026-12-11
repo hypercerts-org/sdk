@@ -90,7 +90,7 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[]`            | Rich-text facets of `shortDescription`, passed as given. Copied into the default Activity.                                      |
 | `createdAt`              | `string`                               | ISO 8601; defaults to the time of the call, for every new record.                                                               |
 
-Not supported: `type` and `items` (a Project is always `type: "project"`; its items are its `activities`), Features and child Collections in a Project (use `createCollection`), `signatures`, adding Activities to a Project that exists (use `addActivityToProject`), changing an existing Project (use `updateProject`).
+Not supported: `type` and `items` (a Project is always `type: "project"`; its items are its `activities`), Features and child Collections in a Project (use `createCollection`), adding Activities to a Project that exists (use `addActivityToProject`), changing an existing Project (use `updateProject`).
 
 ## `updateProject`
 
@@ -123,7 +123,7 @@ const updated = await updateProject(context, {
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 - `avatar`, `banner`: `Blob`/`File` | URL string | null
 - `{ uri }` values (`activities`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `avatar` and `banner` are stored as given.
-- Doesn't touch `type`, `createdAt`, `signatures`, unknown fields, or non-Activity items (beyond the order above).
+- Doesn't touch `type`, `createdAt`, unknown fields, or non-Activity items (beyond the order above).
 - With `project.cid`: fails (`InvalidSwap`) unless the Project is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
 - Without `cid`: builds on the latest read, weights included; the Project itself conflicts only if it changes right before the write.
 - New records (a new Activity, location or tag) are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Project is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
@@ -172,7 +172,7 @@ const again = await addActivityToProject(context, {
 again.skipped; // true when that Activity was already an item of the Project: nothing was written
 ```
 
-- `activity` is the data of a new Activity or `{ uri }` of an existing one, never both; `weight` goes beside it, not inside. Validation, the item's position and weight, `signatures`, the 1000-item limit, `deduplicate` (default `true`: an `activity: { uri }` that the first read of the Project already lists is skipped without reading it, nothing is written, and the result has `skipped: true`; if another writer lists it only after that read, it is read, but nothing is written and the result is the same), `InvalidSwap` and uploads are all as in [addActivityToCollection](collection.md#addactivitytocollection).
+- `activity` is the data of a new Activity or `{ uri }` of an existing one, never both; `weight` goes beside it, not inside. Validation, the item's position and weight, the 1000-item limit, `deduplicate` (default `true`: an `activity: { uri }` that the first read of the Project already lists is skipped without reading it, nothing is written, and the result has `skipped: true`; if another writer lists it only after that read, it is read, but nothing is written and the result is the same), `InvalidSwap` and uploads are all as in [addActivityToCollection](collection.md#addactivitytocollection).
 - The Collection must have `type: "project"`. Any other type, or none, is a `TypeError` that names `addActivityToCollection`; the check runs before anything else, so also before a listed Activity is skipped, and again on the second read, so a Collection that stopped being a Project in between is refused. A Collection of another type: use `addActivityToCollection`.
 - `project` is `{ uri }`, never a bare string, and must be your own Project, with a DID. Another account's Project is a `TypeError`.
 - After `WriteOutcomeUnknownError`, `attempted` lists the new records and, last, the Project (only the Project for a `{ uri }`). Compare the Project's stored CID with the Project entry of `attempted`: a match means the append applied, so do not retry; any other CID is inconclusive. With the default `deduplicate`, calling again with a `{ uri }` is safe: if the append applied, it returns `skipped: true` and writes nothing. A new Activity, or `deduplicate: false`, can add a second item, so reconcile `items` by hand first.

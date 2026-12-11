@@ -5,6 +5,7 @@ import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
+import { inlineSignature } from "../test-utils/records.js";
 import {
   RecordAlreadyExistsError,
   RecordResolutionError,
@@ -51,13 +52,7 @@ const baseStored: LexMap = {
       extra: "preserved",
     },
   ],
-  signatures: [
-    {
-      $type: "app.certified.signature.defs#createdVia",
-      signature: { $bytes: "AQID" },
-      key: "did:web:app.example#key",
-    },
-  ],
+  signatures: [inlineSignature],
   createdAt: "2024-01-01T00:00:00.000Z",
 };
 

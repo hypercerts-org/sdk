@@ -196,6 +196,9 @@ importers:
       '@atproto-labs/did-resolver':
         specifier: 0.3.11
         version: 0.3.11
+      '@atproto/crypto':
+        specifier: 0.5.7
+        version: 0.5.7
       '@atproto/lex-cbor':
         specifier: 0.1.7
         version: 0.1.7

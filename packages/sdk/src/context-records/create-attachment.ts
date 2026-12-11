@@ -155,7 +155,7 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  * or `{ uri }` of an existing record of any type, which is read and stored as a strong reference.
  * The SDK never creates a document record.
  *
- * Not supported: the lexicon's `signatures` and `shortDescriptionFacets`, and a blob that was
+ * Not supported: `signatures` in the input and `shortDescriptionFacets`, and a blob that was
  * uploaded already.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
@@ -176,6 +176,8 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).

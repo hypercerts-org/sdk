@@ -81,14 +81,22 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  *   `collection.cid` and the first attempt did succeed, the repeat fails with `"InvalidSwap"`
  *   (the Collection has a new CID): leave `cid` out or pass the current one.
  * @throws {@link WriteResultMismatchError} The PDS reported a different URI or CID than computed.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written.
  * @throws {@link Error} The client is not authenticated.
  *
  * @remarks
+ * Signatures: the Collection's `createdVia` signature signed the version that was read, so it no
+ * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
+ * {@link createSDKContext}) a new one, for the updated Collection, is signed before the write and
+ * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
+ * kept as they were and are not checked: if they signed the earlier version, they no longer verify
+ * either.
+ *
  * Removing items never fetches or deletes the referenced records themselves; it matches URIs
  * against stored `itemIdentifier.uri` entries and updates only the Collection's `items` array
  * (storing `items: []` when the last item is removed). Sends a single `putRecord` guarded by
- * `swapRecord`, so unrelated writes to the repository do not conflict. The Collection's
- * `signatures` are kept as they are, neither checked nor re-signed.
+ * `swapRecord`, so unrelated writes to the repository do not conflict.
  *
  * @example
  * ```ts

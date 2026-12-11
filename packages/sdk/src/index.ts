@@ -18,9 +18,11 @@ export {
   RecordAlreadyExistsError,
   RecordResolutionError,
   ServiceAuthError,
+  SignatureError,
   WriteError,
   WriteOutcomeUnknownError,
   WriteRejectedError,
   WriteResultMismatchError,
 } from "./errors.js";
+export type { Signer } from "./signature/signer.js";
 export type { WriteOptions } from "./write-options.js";

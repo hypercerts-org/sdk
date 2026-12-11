@@ -5,6 +5,7 @@ import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods } from "../test-utils/fake-repo.js";
+import { inlineSignature } from "../test-utils/records.js";
 import {
   RecordResolutionError,
   removeCollectionItems,
@@ -35,13 +36,7 @@ const populatedStored: LexMap = {
     { itemIdentifier: { uri: itemA, cid: CID }, itemWeight: "3" },
     { itemIdentifier: { uri: itemC, cid: CID } },
   ],
-  signatures: [
-    {
-      $type: "app.certified.signature.defs#createdVia",
-      signature: { $bytes: "AQID" },
-      key: "did:web:app.example#key",
-    },
-  ],
+  signatures: [inlineSignature],
   createdAt: "2024-01-01T00:00:00.000Z",
 };
 

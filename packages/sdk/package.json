@@ -55,6 +55,10 @@
       "types": "./dist/project/index.d.ts",
       "default": "./dist/project/index.js"
     },
+    "./signature": {
+      "types": "./dist/signature/index.d.ts",
+      "default": "./dist/signature/index.js"
+    },
     "./social": {
       "types": "./dist/social/index.d.ts",
       "default": "./dist/social/index.js"
@@ -94,6 +98,7 @@
   },
   "dependencies": {
     "@atproto-labs/did-resolver": "0.3.11",
+    "@atproto/crypto": "0.5.7",
     "@atproto/lex-cbor": "0.1.7"
   }
 }

@@ -49,7 +49,7 @@ const OPERATION = "createCollection";
  * at build time, after other files may have uploaded. Uploaded blobs are not rolled back; see
  * {@link uploadBlob}.
  *
- * Not supported: the lexicon's `signatures` and a blob that was uploaded already. To change an
+ * Not supported: `signatures` in the input and a blob that was uploaded already. To change an
  * existing Collection's metadata or items, use {@link updateCollection},
  * {@link addCollectionItems}, {@link removeCollectionItems} or {@link addActivityToCollection}.
  *
@@ -70,6 +70,8 @@ const OPERATION = "createCollection";
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).

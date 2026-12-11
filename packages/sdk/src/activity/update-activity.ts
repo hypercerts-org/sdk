@@ -52,9 +52,9 @@ import { type RightsInput, rightsKind } from "./create-rights.js";
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including non-plain `description`,
- * structured CEL `workScope`, `rights`, `locations`, `contributors`, `createdAt`, `signatures` and
- * any extra fields on the stored record); `null` removes an optional field. `signatures` are
- * neither checked nor re-signed.
+ * structured CEL `workScope`, `rights`, `locations`, `contributors`, `createdAt`, other `signatures`
+ * and any extra fields on the stored record); `null` removes an optional field. The stored
+ * `createdVia` is replaced; see {@link updateActivity}.
  *
  * When `shortDescription` changes and `shortDescriptionFacets` is omitted, any existing
  * `shortDescriptionFacets` are removed so stale byte offsets are not left behind.
@@ -136,7 +136,7 @@ export interface UpdateActivityResult extends StrongRef {
 
 /**
  * Updates an existing `org.hypercerts.claim.activity` record in the signed-in account's repository
- * (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, `signatures` and any
+ * (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, other `signatures` and any
  * untouched fields.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
@@ -173,9 +173,19 @@ export interface UpdateActivityResult extends StrongRef {
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
  * @throws {@link PartialWriteError} For organization writes through CGS creating supporting
  *   records, a later request failed after at least one record landed. Nothing is rolled back.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
+ *   the call stay uploaded.
  * @throws {@link Error} The client is not authenticated, or a blob upload failed.
  *
  * @remarks
+ * Signatures: the Activity's `createdVia` signature signed the version that was read, so it no
+ * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
+ * {@link createSDKContext}) a new one, for the updated Activity, is signed before the write and
+ * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
+ * kept as they were and are not checked: if they signed the earlier version, they no longer verify
+ * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ *
  * `{ uri }` values in `description`, `rights`, `locations`, `workScope.usedTags` and `contributors`
  * are strong references: each record is read to pin its current CID. URL strings in `image` are
  * stored as given and never fetched.

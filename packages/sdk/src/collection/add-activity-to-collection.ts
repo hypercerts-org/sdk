@@ -82,7 +82,14 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * and the Collection go in one `applyWrites`, which can only be guarded by the repository's head
  * commit (`swapCommit`), so any write to the account since then fails it. Both fail with
  * {@link WriteRejectedError} (`code` `"InvalidSwap"`) and nothing is written: call again. Only your
- * own Collections; `signatures` are neither checked nor re-signed. See the SDK skill reference.
+ * own Collections.
+ *
+ * Signatures: the Collection's `createdVia` signature signed the version that was read, so it no
+ * longer verifies and is removed, whether or not the context has a `signer`. With a `signer`
+ * (see {@link createSDKContext}) a new one, for the updated Collection, is appended. Other entries
+ * in `signatures` (`#inline` signatures, references to proof records) are kept as they were, and
+ * are not checked: if they signed the earlier version, they no longer verify either. The Activity,
+ * if new, and its records are signed like any record this SDK creates.
  *
  * With `{ repo: orgDid }` the Collection must be in the organization's repository. A new Activity is
  * created first, then the Collection is replaced with one `putRecord` guarded by the Collection's own
@@ -113,6 +120,9 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
+ * Nothing was written; blobs uploaded earlier in the call stay uploaded.
  * @throws {@link Error} If an upload fails, or the Collection is full (1000 items). Nothing was
  * written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write, including `"InvalidSwap"` (the

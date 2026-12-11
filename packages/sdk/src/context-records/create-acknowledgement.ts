@@ -101,7 +101,7 @@ const acknowledgementKind: RecordKind<AcknowledgementInput> = recordKind(
  * two records; nothing is looked up or deduplicated. `createdAt` defaults to the time of the call.
  * An acknowledgement has no location or tag fields.
  *
- * Not supported: the lexicon's `signatures`.
+ * Not supported: `signatures` in the input.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated; the record is created in that account's repo.
@@ -117,6 +117,8 @@ const acknowledgementKind: RecordKind<AcknowledgementInput> = recordKind(
  * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:

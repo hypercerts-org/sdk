@@ -5,6 +5,7 @@ import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods } from "../test-utils/fake-repo.js";
+import { inlineSignature } from "../test-utils/records.js";
 import {
   PartialWriteError,
   RecordAlreadyExistsError,
@@ -57,13 +58,7 @@ const baseProject: LexMap = {
     { itemIdentifier: { uri: featureUri, cid: CID }, itemWeight: "1" },
     { itemIdentifier: { uri: nestedCollectionUri, cid: CID } },
   ],
-  signatures: [
-    {
-      $type: "app.certified.signature.defs#createdVia",
-      signature: { $bytes: "AQID" },
-      key: "did:web:app.example#key",
-    },
-  ],
+  signatures: [inlineSignature],
   extraField: "preserved",
   createdAt: "2025-01-01T00:00:00.000Z",
 };

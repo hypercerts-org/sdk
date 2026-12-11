@@ -63,7 +63,7 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | `items`                  | `CollectionItemInput[]`                  | At most 1000. `{ activity \| feature \| collection \| uri, weight? }`.         |
 | `createdAt`              | `string`                                 | ISO 8601; defaults to the time of the call, for every new record.               |
 
-Not supported: `signatures`. To edit an existing Collection's metadata or items, use `updateCollection`, `addCollectionItems` or `removeCollectionItems` below.
+To edit an existing Collection's metadata or items, use `updateCollection`, `addCollectionItems` or `removeCollectionItems` below.
 
 ## addActivityToCollection
 
@@ -100,7 +100,7 @@ again.skipped; // true when that Activity was already an item of the Collection
 - `collection.uri` must be `at://<did>/org.hypercerts.collection/<rkey>` with **your** DID. Another type of record, a handle, or another account's Collection throws `TypeError` before anything is sent.
 - `activity` is the Activity's own data or `{ uri }`, not wrapped in another `{ activity }`, and `uri` is never mixed with Activity fields. `weight` goes next to `activity`, not inside it, and is a positive decimal string of at most 100 characters.
 - `activity: { uri }` must be an Activity (a Feature or a Collection is a `TypeError`) with a DID. It is read once for its CID, which the item stores (a strong reference), and never changed. It may belong to another account if public; the PDS is found with the context's `didResolver` ([SKILL.md](../SKILL.md#2-create-the-context-once)).
-- The item is appended last. Everything else in the Collection (`createdAt`, existing items, unknown fields, `signatures`) is kept as it was. `signatures` is not re-signed: after the append, an earlier signature no longer matches the content.
+- The item is appended last. Everything else in the Collection (`createdAt`, existing items, unknown fields) is kept as it was.
 - A Collection that holds 1000 items is full: `Error`, nothing written. A Collection that does not exist or is not a valid `org.hypercerts.collection` record: `RecordResolutionError` (`reason` `"not_found"` or `"invalid"`), nothing written. The repository's latest commit and the second read of the Collection come after a new Activity's uploads, so a `RecordResolutionError` from either leaves those blobs uploaded.
 - Deduplication (`deduplicate`, default `true`, as in `addCollectionItems`): an `activity: { uri }` whose URI is already an item is **skipped**. The URI is compared as a string with the Collection the call reads first, so the Activity is not read, nothing is written, and the call returns `skipped: true` with the Collection as read. The check runs again on the read before the write, in case another writer listed it meanwhile: the Activity has been read by then, but nothing is written. A new Activity (its data) is never skipped: a second call creates a second Activity and a second item. Pass `deduplicate: false` to append an existing Activity that is already listed, which lists it twice. A full Collection (1000 items) still lets a listed Activity be skipped.
 - To add multiple items, Features, child Collections, or records of any other lexicon, use `addCollectionItems` below. Adding to another account's Collection is not supported.
@@ -150,7 +150,7 @@ const updated = await updateCollection(context, {
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 - `avatar`, `banner`: `Blob`/`File` | URL string | null
 - `{ uri }` values (`description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `avatar` and `banner` are stored as given.
-- Doesn't touch `type`, `items`, `createdAt`, `signatures` or unknown fields.
+- Doesn't touch `type`, `items`, `createdAt` or unknown fields.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
 - Without `cid`: builds on the latest read; the Collection itself conflicts only if it changes right before the write.
 - A new location or tags are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Collection is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
@@ -192,7 +192,7 @@ const res = await addCollectionItems(context, {
 - `deduplicate` (default `true`): a `{ uri }` item already in the Collection, or listed earlier in `items`, is skipped without being read. Nothing is written when every item is skipped (`added: 0`). New inline items are never skipped; `deduplicate: false` appends duplicates.
 - Each `{ uri }` item that is appended is a strong reference: the SDK reads the record and pins its CID, so an unreadable one stops the call.
 - At most 1000 items after deduplication and 200 new records per call, checked before any upload.
-- Doesn't touch the Collection's other fields, `signatures` included.
+- Doesn't touch the Collection's other fields.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version, even if it changes during an upload of a new item's files; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
 - Without `cid`: builds on the latest read; the Collection itself conflicts only if it changes right before the write.
 - New inline items and their supporting records are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Collection is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
@@ -222,7 +222,7 @@ const res = await removeCollectionItems(context, {
 
 - `items`: `{ uri }[]`, at least one, strictly `{ uri }`: `{ uri, cid }` (for example `item.itemIdentifier`) throws `TypeError`; pass `{ uri: item.itemIdentifier.uri }`. Any AT-URI works, handle form included. URIs are compared with the stored `itemIdentifier.uri` strings; the referenced records are not read or deleted.
 - Removes every matching entry. Returns `removed: 0` without writing when none match. Removing the last item stores `items: []`.
-- Doesn't touch the Collection's other fields, `signatures` included, or the records the items point at.
+- Doesn't touch the Collection's other fields or the records the items point at.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version. A stale `cid` always fails: pass the current one, or none.
 - Without `cid`: builds on the latest read; the Collection itself conflicts only if it changes right before the write.
 - Read failures (the Collection) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.

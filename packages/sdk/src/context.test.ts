@@ -1,12 +1,14 @@
 // The SDK's own tsconfig has no Node types (`types: []`); only this test needs `util`.
 // @ts-expect-error TS2591: no @types/node in this package.
 import { inspect } from "node:util";
+import { P256Keypair, Secp256k1Keypair } from "@atproto/crypto";
 import { Client } from "@atproto/lex";
 import { createDidResolver, type DidResolver, DidResolverCommon } from "@atproto-labs/did-resolver";
 import type { IdentityResolver } from "@atproto-labs/identity-resolver";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSDKContext } from "./context.js";
 import * as rootEntry from "./index.js";
+import { signerFromKeypair } from "./signature/index.js";
 
 const client = new Client({ service: "https://pds.example.test" });
 
@@ -153,6 +155,62 @@ describe("createSDKContext", () => {
   );
 });
 
+describe("createSDKContext with a signer", () => {
+  const sign = () => Promise.resolve(new Uint8Array(64));
+
+  it("keeps the signer, and works with a CGS API key and no client", () => {
+    const signer = { key: "did:web:app.example#signing-key", sign };
+
+    expect(createSDKContext({ client, signer }).signer).toBe(signer);
+    const withKey = createSDKContext({
+      signer,
+      cgs: { url: "https://cgs.example.test", auth: { kind: "apiKey", key: "cgsk_ref.secret" } },
+    });
+    expect(withKey.signer).toBe(signer);
+  });
+
+  it.each([
+    ["secp256k1", () => Secp256k1Keypair.create()],
+    ["P-256", () => P256Keypair.create()],
+  ])("accepts a did:key signer for a %s keypair", async (_name, create) => {
+    const signer = signerFromKeypair(await create());
+
+    expect(createSDKContext({ client, signer }).signer).toBe(signer);
+  });
+
+  it.each([
+    ["no sign method", { key: "did:web:app.example#signing-key" }, "sign(cidBytes)"],
+    ["a key without a fragment", { key: "did:web:app.example", sign }, "signer.key"],
+    ["a handle as the key", { key: "app.example#signing-key", sign }, "signer.key"],
+    [
+      "a did:key with another fragment",
+      { key: "did:key:zQ3sh#other", sign },
+      "fragment of a did:key",
+    ],
+    [
+      "an Ed25519 did:key",
+      {
+        key: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK#z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        sign,
+      },
+      "did:key for a key type atproto does not support",
+    ],
+    [
+      "a key over 512 characters",
+      { key: `did:web:app.example#${"k".repeat(500)}`, sign },
+      "a key may be at most 512 UTF-8 bytes (got 520)",
+    ],
+    [
+      "a key over 512 UTF-8 bytes with fewer than 512 characters",
+      { key: `did:web:app.example#${"é".repeat(250)}`, sign },
+      "a key may be at most 512 UTF-8 bytes (got 520)",
+    ],
+  ])("throws a TypeError for a signer with %s", (_name, signer, message) => {
+    // @ts-expect-error The point is to reject what the types already forbid.
+    expect(() => createSDKContext({ client, signer })).toThrow(message);
+  });
+});
+
 describe("createSDKContext with a CGS API key", () => {
   const cgs = { url: "https://cgs.test", did: "did:web:cgs.test" } as const;
   const key = "cgsk_ref123.s3cr3tValue";
@@ -287,10 +345,12 @@ describe("root entrypoint error exports", () => {
     expect(rootEntry.ServiceAuthError).toBeTypeOf("function");
     expect(rootEntry.PermissionError).toBeTypeOf("function");
     expect(rootEntry.RecordResolutionError).toBeTypeOf("function");
+    expect(rootEntry.SignatureError).toBeTypeOf("function");
   });
 
-  it("exports the root's RecordResolutionError from every subpath whose operations can throw it", async () => {
-    // Each can read a record, the repository head or whether a key is free before writing.
+  it("exports the root's RecordResolutionError and SignatureError from every subpath whose operations can throw them", async () => {
+    // Each can read a record, the repository head or whether a key is free before writing, and
+    // signs what it writes when the context has a signer.
     const subpaths = await Promise.all([
       import("./activity/index.js"),
       import("./actor/index.js"),
@@ -305,6 +365,7 @@ describe("root entrypoint error exports", () => {
     ]);
     for (const entry of subpaths) {
       expect(entry.RecordResolutionError).toBe(rootEntry.RecordResolutionError);
+      expect(entry.SignatureError).toBe(rootEntry.SignatureError);
     }
   });
 });
