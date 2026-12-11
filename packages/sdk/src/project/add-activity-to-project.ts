@@ -17,10 +17,10 @@ const OPERATION = "addActivityToProject";
 export interface AddActivityToProjectInput
   extends Omit<AddActivityToCollectionInput, "collection"> {
   /**
-   * The Project to add to: `{ uri, cid? }` with the URI as `at://<did>/org.hypercerts.collection/<rkey>`,
-   * a Collection of type `project` in the repository written to (your own, or `{ repo }`),
-   * identified by a DID. Pass `{ uri: created.uri, cid: created.cid }` rather than the full result
-   * of {@link createProject}.
+   * The Project to add to: `{ uri, cid? }` with the URI as
+   * `at://<did>/org.hypercerts.collection/<rkey>`, a Collection of type `project` in the repository
+   * written to (your own, or `{ repo }`), identified by a DID. Pass
+   * `{ uri: created.uri, cid: created.cid }` rather than the full result of {@link createProject}.
    */
   project: RecordTarget;
 }

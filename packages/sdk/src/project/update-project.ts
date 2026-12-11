@@ -180,8 +180,9 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *   `code: "InvalidSwap"` when `project.cid` does not match, the Project (or repo, when also
  *   creating new records) changed concurrently, it stopped being a Project while the call ran, an
  *   Activity of `activities` that kept its stored reference was re-pinned or removed, or another
- *   writer listed an Activity the call read as not listed, meanwhile. Nothing was written. Without a pinned `project.cid`, call again to read afresh; a stale
- *   `project.cid` fails again, so call again without it, or with the Project's current CID.
+ *   writer listed an Activity the call read as not listed, meanwhile. Nothing was written. Without
+ *   a pinned `project.cid`, call again to read afresh; a stale `project.cid` fails again, so call
+ *   again without it, or with the Project's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.

@@ -208,9 +208,9 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  *   `code: "InvalidSwap"` when `collection.cid` does not match, the Collection (or repo, when also
  *   creating new records) changed concurrently, or an item of `items` that kept its stored
  *   reference was re-pinned or removed, or another writer listed a record the call read as not
- *   listed, meanwhile. Nothing was written. Without a pinned
- *   `collection.cid`, call again to read afresh; a stale `collection.cid` fails again, so call
- *   again without it, or with the Collection's current CID.
+ *   listed, meanwhile. Nothing was written. Without a pinned `collection.cid`, call again to read
+ *   afresh; a stale `collection.cid` fails again, so call again without it, or with the
+ *   Collection's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
