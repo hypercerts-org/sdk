@@ -218,7 +218,12 @@ export async function addCollectionItems(
     {
       creates: [...created.values()],
       swapCommit: head,
-      ...appendRetryAdvice("Collection", deduplicate, secondPass.toAdd),
+      ...appendRetryAdvice(
+        "Collection",
+        deduplicate,
+        secondPass.toAdd,
+        parsed.collection.cid && "input.collection.cid",
+      ),
     },
   );
 

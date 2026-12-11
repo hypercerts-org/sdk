@@ -824,6 +824,44 @@ describe("updateProject with Activities the Project already lists", () => {
     });
   });
 
+  it("fails with InvalidSwap when another writer lists an Activity again between the reads, so an entry that was new now matches an item", async () => {
+    const records: Record<string, LexMap> = { [projectUri]: stored };
+    let reads = 0;
+    const { context, puts } = fakeRepo({
+      existing: { [activityAUri]: CURRENT_CID },
+      records,
+      onRequest: (method) => {
+        // The second read is the second A, which the Project did not list a second time; another
+        // writer lists it just then, so the next read of the Project matches it.
+        if (method === "com.atproto.repo.getRecord" && ++reads === 2) {
+          records[projectUri] = {
+            ...stored,
+            items: [
+              listed(activityAUri, "3"),
+              listed(activityBUri),
+              listed(featureUri, "1"),
+              listed(activityAUri, "7", OTHER_CID),
+            ],
+          };
+        }
+      },
+    });
+
+    const error = await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityAUri } }, { activity: { uri: activityAUri } }],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap", attempted: [] });
+    expect((error as Error).message).toMatch(
+      new RegExp(
+        `the Project ${projectUri} now lists ${activityAUri} where the call read it at the start as not listed.*Read the Project afresh and call again\\.`,
+      ),
+    );
+    expect(puts).toHaveLength(0);
+  });
+
   describe("when an Activity is listed more than once with different CIDs", () => {
     const pinnedTwice: LexMap = {
       ...baseProject,

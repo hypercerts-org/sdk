@@ -989,6 +989,37 @@ describe("updateCollection with items", () => {
     });
   });
 
+  it("fails with InvalidSwap when another writer lists a record between the reads that an entry read as not listed", async () => {
+    const records: Record<string, LexMap> = { [collectionUri]: stored };
+    let reads = 0;
+    const { context, puts } = fakeRepo({
+      existing: { [d]: D_CID },
+      records,
+      onRequest: (method) => {
+        // The second read is D, which the Collection does not list; another writer lists it just
+        // then, so the next read of the Collection matches it.
+        if (method === "com.atproto.repo.getRecord" && ++reads === 2) {
+          records[collectionUri] = {
+            ...stored,
+            items: [...(stored.items as LexMap[]), listed(d, "7")],
+          };
+        }
+      },
+    });
+
+    const error = await updateCollection(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: a }, { uri: d }],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap", attempted: [] });
+    expect((error as Error).message).toMatch(
+      new RegExp(`now lists ${d} where the call read it at the start as not listed`),
+    );
+    expect(puts).toHaveLength(0);
+  });
+
   describe("when a record is listed more than once with different CIDs", () => {
     // The same Activity pinned twice: A at CID and, later, at OTHER_CID.
     const pinnedTwice: LexMap = {

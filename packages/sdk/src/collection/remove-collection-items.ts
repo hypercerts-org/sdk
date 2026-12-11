@@ -7,6 +7,7 @@ import type { WriteOptions } from "../write-options.js";
 import {
   collectionMutationSchema,
   nonEmptyItems,
+  pinnedRepeatNote,
   type RecordTarget,
   readOwnCollection,
   startCollection,
@@ -14,8 +15,8 @@ import {
 } from "./collection-record.js";
 
 // Completes "calling removeCollectionItems again is safe: ..." in the unknown-outcome message.
-const RETRY_SAFE_REASON =
-  "the call reads the Collection first, so a repeat call finds the items already removed and writes nothing";
+const retrySafeReason = (cidField: string | undefined) =>
+  `the call reads the Collection first, so a repeat call finds the items already removed and writes nothing${pinnedRepeatNote("Collection", cidField)}`;
 
 /**
  * Input for {@link removeCollectionItems}: the Collection to edit and the item URIs to remove.
@@ -132,7 +133,10 @@ export async function removeCollectionItems(
     { ...current, items: nextItems },
     rkey,
     stored.ref.cid,
-    { retrySafe: true, retrySafeReason: RETRY_SAFE_REASON },
+    {
+      retrySafe: true,
+      retrySafeReason: retrySafeReason(parsed.collection.cid && "input.collection.cid"),
+    },
   );
 
   return { ...updated.ref, removed };

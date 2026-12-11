@@ -58,10 +58,11 @@ export type CapacityChange =
 
 /**
  * Fails before writing when `addingCount` more items would take a Collection past the lexicon's
- * 1,000-item limit. `currentCount` is the number of items the call keeps. The operations check on
- * their first read, before any upload, and again on their second read, after uploads, so blobs may
- * already be uploaded when the second check fails. Throws a plain `Error`, as the limit is the
- * Collection's and not a mistake in the input's shape.
+ * 1,000-item limit. `currentCount` is the number of items the call keeps; `change` says whether the
+ * call adds to them (the default) or replaces the rest. The operations check on their first read,
+ * before any upload, and again on their second read, after uploads, so blobs may already be
+ * uploaded when the second check fails. Throws a plain `Error`, as the limit is the Collection's
+ * and not a mistake in the input's shape.
  */
 export function assertCollectionCapacity(
   build: BuildContext,
@@ -69,18 +70,32 @@ export function assertCollectionCapacity(
   uri: string,
   currentCount: number,
   addingCount: number,
-  change: CapacityChange = { kind: "add" },
+  change?: CapacityChange,
 ): void {
   const total = currentCount + addingCount;
   if (total <= MAX_COLLECTION_ITEMS) return;
   const limit = `the most a ${noun} can hold (${MAX_COLLECTION_ITEMS})`;
-  const detail =
-    change.kind === "replace"
-      ? `keeps ${currentCount} ${change.kept} that this call does not replace, so replacing the rest with ${addingCount} would give ${total} items, above ${limit}. No record was written. Pass fewer entries in ${change.list}, or remove the ${change.kept} first with removeCollectionItems`
-      : addingCount === 1
-        ? `already lists ${currentCount} items, ${limit}, so one more cannot be added. No record was written. Remove items first with removeCollectionItems, or create another ${noun} for it`
-        : `lists ${currentCount} items and adding ${addingCount} would reach ${total}, above ${limit}. No record was written. Add fewer items, remove items first with removeCollectionItems, or create another ${noun} for them`;
-  throw new Error(`${build.operation}: the ${noun} ${uri} ${detail}.`);
+  throw new Error(
+    `${build.operation}: the ${noun} ${uri} ${overCapacity(noun, limit, currentCount, addingCount, change)}.`,
+  );
+}
+
+// What is wrong, and what to do, for a Collection that the change would take over its limit.
+function overCapacity(
+  noun: string,
+  limit: string,
+  currentCount: number,
+  addingCount: number,
+  change: CapacityChange | undefined,
+): string {
+  const total = currentCount + addingCount;
+  if (change?.kind === "replace") {
+    return `keeps ${currentCount} ${change.kept} that this call does not replace, so replacing the rest with ${addingCount} would give ${total} items, above ${limit}. No record was written. Pass fewer entries in ${change.list}, or remove the ${change.kept} first with removeCollectionItems`;
+  }
+  if (addingCount === 1) {
+    return `already lists ${currentCount} items, ${limit}, so one more cannot be added. No record was written. Remove items first with removeCollectionItems, or create another ${noun} for it`;
+  }
+  return `lists ${currentCount} items and adding ${addingCount} would reach ${total}, above ${limit}. No record was written. Add fewer items, remove items first with removeCollectionItems, or create another ${noun} for them`;
 }
 
 /**
@@ -229,20 +244,33 @@ export function replacementItems(
 }
 
 /**
+ * What to add to the reason an operation's repeat is safe (see `retrySafeReason`) when the caller
+ * pinned the record's `cid` (`cidField` names it, for example `input.collection.cid`): once the
+ * first attempt applied, the record no longer has that CID, so a repeat with it fails with
+ * `InvalidSwap` instead of finding the change made.
+ */
+export const pinnedRepeatNote = (noun: string, cidField: string | undefined): string =>
+  cidField === undefined
+    ? ""
+    : ` (leave out ${cidField}: once the first attempt applied, the ${noun} no longer has that CID, so a repeat with it fails with InvalidSwap)`;
+
+/**
  * The unknown-outcome advice of an operation that appends `entries` to a Collection, to spread into
  * the options of `submitCollectionUpdate`. With `deduplicate` and only existing records, a repeat
  * call reads the Collection, finds them listed and writes nothing, so it is safe. An entry that
- * creates a record would be created again under a new key.
+ * creates a record would be created again under a new key. `cidField` names the `cid` the caller
+ * pinned, if any (see {@link pinnedRepeatNote}).
  */
 export function appendRetryAdvice(
   noun: string,
   deduplicate: boolean,
   entries: readonly { readonly slot: Slot }[],
+  cidField: string | undefined,
 ): Pick<RecordUpdateOptions, "retrySafe" | "retrySafeReason"> {
   if (!deduplicate || entries.some(({ slot }) => slot.choice.kind !== "existing")) return {};
   return {
     retrySafe: true,
-    retrySafeReason: `the call reads the ${noun} first, so a repeat call finds what it adds already listed and writes nothing`,
+    retrySafeReason: `the call reads the ${noun} first, so a repeat call finds what it adds already listed and writes nothing${pinnedRepeatNote(noun, cidField)}`,
   };
 }
 

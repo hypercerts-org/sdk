@@ -319,12 +319,13 @@ export async function preparePatchWrites<
 }
 
 /**
- * Fails when a reference the update took from the first read of the record (`known`, which is not
- * read from the PDS again) is not what the second read (`latest`, the one the write is guarded by)
- * holds for that slot: another writer re-pinned it or removed it meanwhile, so writing the old
- * reference would undo that change. Throws {@link WriteRejectedError} (`status: 400`, `code:
- * "InvalidSwap"`, `attempted: []`), the same conflict a pinned `cid` reports when the record
- * changed.
+ * Fails when what the second read of the record (`latest`, the one the write is guarded by) holds
+ * for the slots that were matched with stored items differs from the first (`known`, whose
+ * references are not read from the PDS again): another writer re-pinned a matched item, removed it,
+ * or added one that now matches a slot the first read found no item for, so writing the old
+ * references or the weights and fields of the new item would mix two versions of the record.
+ * Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`, `attempted: []`), the
+ * same conflict a pinned `cid` reports when the record changed.
  */
 function assertKnownRefsUnchanged(
   build: BuildContext,
@@ -335,16 +336,30 @@ function assertKnownRefsUnchanged(
   for (const [slot, ref] of known) {
     const now = latest.get(slot);
     if (now?.cid === ref.cid) continue;
-    const change =
+    throw changedSinceFirstRead(
+      build,
+      noun,
       now === undefined
         ? `${ref.uri} is no longer in the ${noun} ${uri}, where the call read it at the start`
-        : `the ${noun} ${uri} no longer holds ${ref.uri} with the CID (${ref.cid}) the call read at the start, its CID there is now ${now.cid}`;
-    throw new WriteRejectedError(
-      `${build.operation}: ${change}, so ${nothingWritten(build.uploads.size > 0)}. Read the ${noun} afresh and call again.`,
-      [],
-      { status: 400, code: "InvalidSwap" },
+        : `the ${noun} ${uri} no longer holds ${ref.uri} with the CID (${ref.cid}) the call read at the start, its CID there is now ${now.cid}`,
     );
   }
+  for (const [slot, ref] of latest) {
+    if (known.has(slot)) continue;
+    throw changedSinceFirstRead(
+      build,
+      noun,
+      `the ${noun} ${uri} now lists ${ref.uri} where the call read it at the start as not listed`,
+    );
+  }
+}
+
+function changedSinceFirstRead(build: BuildContext, noun: string, change: string) {
+  return new WriteRejectedError(
+    `${build.operation}: ${change}, so ${nothingWritten(build.uploads.size > 0)}. Read the ${noun} afresh and call again.`,
+    [],
+    { status: 400, code: "InvalidSwap" },
+  );
 }
 
 function missingRef(): never {

@@ -443,6 +443,18 @@ describe("addActivityToCollection when the outcome of the write is unknown", () 
     );
   });
 
+  it("tells a caller who pinned collection.cid to leave it out when calling again", async () => {
+    const error = await failed({
+      activity: { uri: existing },
+      collection: { uri: collectionUri, cid: await cidOf(stored) },
+    });
+
+    expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(error.message).toMatch(
+      /again is safe: .*\(leave out input\.collection\.cid: once the first attempt applied, the Collection no longer has that CID, so a repeat with it fails with InvalidSwap\)/,
+    );
+  });
+
   it.each<[string, Partial<AddActivityToCollectionInput>, RegExp]>([
     ["a new Activity", {}, /would create duplicates with new record keys/],
     [

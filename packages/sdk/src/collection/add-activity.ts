@@ -127,7 +127,12 @@ export async function addActivity(
       noun: target.noun,
       creates: [...created.values()],
       swapCommit: head,
-      ...appendRetryAdvice(target.noun, parsed.deduplicate, [planned]),
+      ...appendRetryAdvice(
+        target.noun,
+        parsed.deduplicate,
+        [planned],
+        parsed.target.cid && `input.${target.field}.cid`,
+      ),
     },
   );
   return { ...updated.ref, activity: planned.result(created, refOf), added: 1, skipped: 0 };
