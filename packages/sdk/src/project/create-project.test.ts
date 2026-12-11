@@ -56,59 +56,53 @@ describe("createProject without activities", () => {
     createdAt: "2024-02-01T00:00:00.000Z",
   };
 
-  it.each<[string, ProjectInput]>([
-    ["omitted", project],
-    ["empty", { ...project, activities: [] }],
-  ])(
-    "creates exactly one default Activity that copies the Project's text and banner, and nothing else, when activities is %s",
-    async (_, input) => {
-      const { context, requests, creates } = fakeRepo();
+  it("creates exactly one default Activity that copies the Project's text and banner, and nothing else, when activities is omitted", async () => {
+    const { context, requests, creates } = fakeRepo();
 
-      const result = await createProject(context, input);
+    const result = await createProject(context, project);
 
-      // The banner file is uploaded once, for the Project's banner and the Activity's image, then
-      // everything is written in one request: the Project's location and tag, the one Activity,
-      // and the Project last.
-      expect(methods(requests).filter((method) => method.endsWith("uploadBlob"))).toHaveLength(1);
-      expect(methods(requests).at(-1)).toBe("com.atproto.repo.applyWrites");
-      expect(creates).toHaveLength(1);
-      const writes = creates[0] ?? [];
-      expect(writes.map((write) => write.collection)).toEqual([
-        LOCATION,
-        VOCAB,
-        ACTIVITY,
-        COLLECTION,
-      ]);
-      const created = writeOf(writes, ACTIVITY);
-      const stored = writeOf(writes, COLLECTION);
-      const banner = stored.value.banner as { image: unknown };
-      // No location, tags, avatar, rights, contributors or dates, and the call's timestamp, which is
-      // not the Project's.
-      expect(created.value).toEqual({
-        $type: ACTIVITY,
-        title: "Phobjikha valley",
-        shortDescription: "Restoring the valley",
-        shortDescriptionFacets: facets,
-        description: { $type: DESCRIPTION_STRING, value: "A long text about the valley." },
-        langs: ["en"],
-        image: { $type: "org.hypercerts.defs#smallImage", image: banner.image },
-        createdAt: expect.not.stringMatching(/^2024-02-01/),
-      });
-      expect(stored.value).toMatchObject({
-        type: "project",
-        description: { value: "A long text about the valley." },
-        banner: { $type: "org.hypercerts.defs#largeImage" },
-        avatar: { uri: "https://example.org/valley.png" },
-      });
-      expect(stored.value.items).toEqual([{ itemIdentifier: refTo(created) }]);
-      expect(result).toEqual({
-        ...refTo(stored),
-        location: { ...refTo(writeOf(writes, LOCATION)), created: true },
-        tags: [{ ...refTo(writeOf(writes, VOCAB)), created: true }],
-        activities: [{ ...refTo(created), created: true, locations: [], contributors: [] }],
-      });
-    },
-  );
+    // The banner file is uploaded once, for the Project's banner and the Activity's image, then
+    // everything is written in one request: the Project's location and tag, the one Activity,
+    // and the Project last.
+    expect(methods(requests).filter((method) => method.endsWith("uploadBlob"))).toHaveLength(1);
+    expect(methods(requests).at(-1)).toBe("com.atproto.repo.applyWrites");
+    expect(creates).toHaveLength(1);
+    const writes = creates[0] ?? [];
+    expect(writes.map((write) => write.collection)).toEqual([
+      LOCATION,
+      VOCAB,
+      ACTIVITY,
+      COLLECTION,
+    ]);
+    const created = writeOf(writes, ACTIVITY);
+    const stored = writeOf(writes, COLLECTION);
+    const banner = stored.value.banner as { image: unknown };
+    // No location, tags, avatar, rights, contributors or dates, and the call's timestamp, which is
+    // not the Project's.
+    expect(created.value).toEqual({
+      $type: ACTIVITY,
+      title: "Phobjikha valley",
+      shortDescription: "Restoring the valley",
+      shortDescriptionFacets: facets,
+      description: { $type: DESCRIPTION_STRING, value: "A long text about the valley." },
+      langs: ["en"],
+      image: { $type: "org.hypercerts.defs#smallImage", image: banner.image },
+      createdAt: expect.not.stringMatching(/^2024-02-01/),
+    });
+    expect(stored.value).toMatchObject({
+      type: "project",
+      description: { value: "A long text about the valley." },
+      banner: { $type: "org.hypercerts.defs#largeImage" },
+      avatar: { uri: "https://example.org/valley.png" },
+    });
+    expect(stored.value.items).toEqual([{ itemIdentifier: refTo(created) }]);
+    expect(result).toEqual({
+      ...refTo(stored),
+      location: { ...refTo(writeOf(writes, LOCATION)), created: true },
+      tags: [{ ...refTo(writeOf(writes, VOCAB)), created: true }],
+      activities: [{ ...refTo(created), created: true, locations: [], contributors: [] }],
+    });
+  });
 
   const document: LeafletDocument = { $type: LEAFLET, blocks: [] };
   const documentUri = uriOf("pub.leaflet.document");
@@ -205,11 +199,24 @@ describe("createProject without activities", () => {
   it("asks for a shortDescription, naming the field, and sends nothing", async () => {
     const { context, requests } = fakeRepo();
 
-    for (const activities of [undefined, []]) {
-      await expect(
-        createProject(context, { title: "Phobjikha valley", activities }),
-      ).rejects.toThrow(
-        /input\.shortDescription is required when `activities` is omitted or empty/,
+    await expect(createProject(context, { title: "Phobjikha valley" })).rejects.toThrow(
+      /input\.shortDescription is required when `activities` is omitted, because/,
+    );
+
+    expect(requests).toHaveLength(0);
+  });
+
+  it("refuses `activities: []` with what to do instead, whatever else the input holds, and sends nothing", async () => {
+    const { context, requests } = fakeRepo();
+
+    for (const input of [{ title: "Phobjikha valley" }, project]) {
+      const error = await createProject(context, { ...input, activities: [] }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as Error).message).toBe(
+        'createProject: input.activities is empty, but a Project needs at least one Activity. Omit `activities` for the default Activity, which is made from the Project\'s own fields, or pass at least one entry. To create a Project with no Activity, use createCollection from @hypercerts-org/sdk/collection with type "project".',
       );
     }
 

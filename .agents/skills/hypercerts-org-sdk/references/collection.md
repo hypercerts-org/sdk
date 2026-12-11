@@ -4,7 +4,7 @@ Read [../SKILL.md](../SKILL.md) first for setup and error handling, [activity.md
 
 Six operations: `createCollection` creates a **new** Collection with its items; `updateCollection` updates the metadata of an existing Collection and, with `items`, replaces its whole list of items; `addCollectionItems` appends a batch of items (new or existing, deduplicated by default); `removeCollectionItems` removes items by URI; `addActivityToCollection` adds a single Activity (new or existing) to an existing Collection; `deleteCollection` deletes an existing Collection.
 
-For `type: "project"`, prefer `createProject` ([project.md](project.md)): `createCollection` can create a Project with Activities (and Features or child Collections) but also one with no Activity at all, while `createProject` guarantees it has at least one Activity. Use `createCollection` when a Project needs Features or child Collections. To publish work, create a project with `createProject`: an Activity on its own may not show up or work in other apps in the ecosystem, and apps expect a project that holds its activities.
+For `type: "project"`, prefer `createProject` ([project.md](project.md)): `createCollection` can create a Project with Activities (and Features or child Collections) but also one with no Activity at all, while `createProject` guarantees it has at least one Activity at creation (`updateProject`, `updateCollection` and `removeCollectionItems` can empty it later). Use `createCollection` when a Project needs Features or child Collections. To publish work, create a project with `createProject`: an Activity on its own may not show up or work in other apps in the ecosystem, and apps expect a project that holds its activities.
 
 ## createCollection
 

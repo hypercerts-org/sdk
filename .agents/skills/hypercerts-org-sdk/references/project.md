@@ -24,7 +24,7 @@ const project = await createProject(context, {
 project.activities[0]; // { uri, cid, created: true, locations: [], contributors: [] }
 ```
 
-With `activities`, you choose them, and no default Activity is created. Each entry is `{ activity, weight? }`, where `activity` is the data of a new Activity or `{ uri }` of an existing one:
+With `activities`, you choose them, and no default Activity is created. `activities: []` is a `TypeError`: omit `activities` for the default Activity. Each entry is `{ activity, weight? }`, where `activity` is the data of a new Activity or `{ uri }` of an existing one:
 
 ```ts
 const project = await createProject(context, {
@@ -52,7 +52,7 @@ project.activities[1]; // { uri, cid, created: false }
 
 ### The default Activity
 
-When `activities` is omitted or empty, the Activity copies these fields of the Project, and **only** these:
+When `activities` is omitted, the Activity copies these fields of the Project, and **only** these:
 
 - `title`, `shortDescription` and `shortDescriptionFacets`, as they are.
 - `description`, as it is: text, a Leaflet document, or `{ uri }` (the record is read once, and the Project and the Activity store the same strong reference).
@@ -79,8 +79,8 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | Field                    | Type                                   | Notes                                                                                                                           |
 | ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `title`                  | `string`                               | Required. At most 800 bytes and 80 graphemes. Copied into the default Activity, which holds at most 256 bytes.                  |
-| `shortDescription`       | `string`                               | At most 3000 bytes and 300 graphemes. **Required** when `activities` is omitted or empty: copied into the default Activity.     |
-| `activities`             | `ProjectActivityInput[]`               | At most 1000. `{ activity: ActivityInput \| { uri }, weight? }`. Omitted or empty: one default Activity. A non-empty array: no default Activity.   |
+| `shortDescription`       | `string`                               | At most 3000 bytes and 300 graphemes. **Required** when `activities` is omitted: copied into the default Activity.     |
+| `activities`             | `ProjectActivityInput[]`               | At most 1000, at least one. `{ activity: ActivityInput \| { uri }, weight? }`. Omitted: one default Activity. A non-empty array: no default Activity. `[]` throws `TypeError`.   |
 | `description`            | `string \| LeafletDocument \| { uri }` | Inline text or document, or a strong reference to a record of any type. Copied into the default Activity as it is.              |
 | `langs`                  | `string[]`                             | Up to three BCP-47 tags. Copied into the default Activity.                                                                      |
 | `avatar`                 | `string \| Blob`                       | URL stored as is, or an image uploaded (up to 5 MB). Not copied into the default Activity.                                      |

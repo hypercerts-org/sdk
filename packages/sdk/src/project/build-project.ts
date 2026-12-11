@@ -55,8 +55,9 @@ export interface ProjectInput
   /** A summary, at most 3000 characters and 300 graphemes. Required without `activities`. */
   shortDescription?: string | undefined;
   /**
-   * The Activities, in the order stored, at most 1000. Omitted or empty: one default Activity is
-   * created from the Project. See {@link ProjectActivityInput}.
+   * The Activities, in the order stored, at most 1000, at least one. Omitted: one default Activity
+   * is created from the Project. `[]` is a `TypeError`: omit `activities` for the default Activity.
+   * See {@link ProjectActivityInput}.
    */
   activities?: readonly ProjectActivityInput[] | undefined;
 }
@@ -158,6 +159,11 @@ export async function prepareProject(
 // The Project as a Collection's input: type `project`, its Activities (or the default) as items.
 function readProject(build: BuildContext, value: unknown) {
   const { activities, ...project } = parseProjectInput(build, value);
+  if (activities?.length === 0) {
+    throw new TypeError(
+      `${build.operation}: input.activities is empty, but a Project needs at least one Activity. Omit \`activities\` for the default Activity, which is made from the Project's own fields, or pass at least one entry. To create a Project with no Activity, use createCollection from @hypercerts-org/sdk/collection with type "project".`,
+    );
+  }
   const entries = (activities ?? []).map((entry, i) =>
     planEntry(build, `input.activities[${i}]`, entry),
   );
@@ -197,7 +203,7 @@ function defaultActivity(
 ): ActivityInput {
   if (project.shortDescription === undefined) {
     throw new TypeError(
-      `${build.operation}: input.shortDescription is required when \`activities\` is omitted or empty, because the Project then gets one default Activity, which copies input.title, input.shortDescription and more of the Project. Pass shortDescription, or pass \`activities\`.`,
+      `${build.operation}: input.shortDescription is required when \`activities\` is omitted, because the Project then gets one default Activity, which copies input.title, input.shortDescription and more of the Project. Pass shortDescription, or pass \`activities\`.`,
     );
   }
   const { banner, ...text } = parseInput(
