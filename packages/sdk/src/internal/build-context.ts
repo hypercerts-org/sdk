@@ -155,6 +155,17 @@ export function describeWrittenRepo(build: BuildContext): string {
 }
 
 /**
+ * Says what a refusal made after the read but before the write left behind, to complete a sentence
+ * such as "..., so <this>.": nothing was written and, when the call uploaded blobs first
+ * (`afterUploads`), that those are not rolled back.
+ */
+export function nothingWritten(afterUploads: boolean): string {
+  return afterUploads
+    ? "nothing was written (blobs uploaded earlier in this call are not rolled back)"
+    : "nothing was written";
+}
+
+/**
  * Splits `uri` into its parts (see `parseRecordUri`) and checks that it names a record of
  * `collection` in the signed-in account's own repo, before any request is sent.
  *

@@ -6,6 +6,7 @@ import {
   type BuildContext,
   createBuildContext,
   describeWrittenRepo,
+  nothingWritten,
   parseInput,
   parseOwnRecordUri,
   prepareUpdated,
@@ -22,7 +23,7 @@ import {
 } from "./patch.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { recordTarget } from "./record-target.js";
-import { readRecord, type StoredRecord } from "./resolve-record-ref.js";
+import { readRecord, type StoredRecord, type StrongRef } from "./resolve-record-ref.js";
 import { isInputObject, type ReferenceOf, type Slot } from "./slots.js";
 import { type SubmitOptions, submitWrites } from "./submit-writes.js";
 
@@ -99,11 +100,8 @@ export function assertExpectedRecordCid(
   cidLabel = "a CID",
 ): void {
   if (expectedCid === undefined || stored.ref.cid === expectedCid) return;
-  const outcome = afterUploads
-    ? "so nothing was written (blobs uploaded earlier in this call are not rolled back)."
-    : "so nothing was written.";
   throw new WriteRejectedError(
-    `${build.operation}: the ${noun} ${uri} no longer has the version (CID ${expectedCid}) that was given (current CID is ${stored.ref.cid}), ${outcome} The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without ${cidLabel}.`,
+    `${build.operation}: the ${noun} ${uri} no longer has the version (CID ${expectedCid}) that was given (current CID is ${stored.ref.cid}), so ${nothingWritten(afterUploads)}. The SDK neither retries nor merges. Read the ${noun} afresh and call again with its current CID, or without ${cidLabel}.`,
     [],
     { status: 400, code: "InvalidSwap" },
   );
@@ -174,12 +172,8 @@ export function assertFacetsStillFit(
 ): void {
   if (parsed.shortDescription !== undefined || !parsed.shortDescriptionFacets?.length) return;
   if (storedSummary(initial) === storedSummary(current)) return;
-  const outcome =
-    build.uploads.size > 0
-      ? "Nothing was written (blobs uploaded earlier in this call are not rolled back)."
-      : "Nothing was written.";
   throw new WriteRejectedError(
-    `${build.operation}: the shortDescription of the ${noun} ${uri} changed while this call was running, so input.shortDescriptionFacets no longer points into it. ${outcome} Read the ${noun} afresh and call again with facets for its current shortDescription, or pass shortDescription together with the facets.`,
+    `${build.operation}: the shortDescription of the ${noun} ${uri} changed while this call was running, so input.shortDescriptionFacets no longer points into it, and ${nothingWritten(build.uploads.size > 0)}. Read the ${noun} afresh and call again with facets for its current shortDescription, or pass shortDescription together with the facets.`,
     [],
     { status: 400, code: "InvalidSwap" },
   );
@@ -267,7 +261,7 @@ function assertRequiredNotNull(
  * Full lifecycle for a partial update of an existing record by `{ uri, cid? }`, which fails if the
  * record changed since it was read: auth & input check → own-URI check → patch-field check →
  * offline plan → read/check CID → preview validation → supporting slots → media uploads →
- * `readHead` / re-read → atomic write.
+ * `readHead` / re-read → check of the references taken from the first read → atomic write.
  */
 export async function runRecordPatch<
   TSchema extends l.RecordSchema,
@@ -289,6 +283,15 @@ export async function runRecordPatch<
     readonly media: TMedia;
     readonly extraBlobs?: boolean | undefined;
     readonly uploadExtra?: (() => Promise<TExtra>) | undefined;
+    /**
+     * The references the stored record already holds for some of `slots`, as `current` has them:
+     * those slots are not read again, and the stored reference is used. The write is guarded by the
+     * second read, so after it the same function is applied to the record read then, and the call
+     * fails with `InvalidSwap` if a reference is not the same.
+     */
+    readonly knownRefs?:
+      | ((current: l.InferOutput<TSchema>) => ReadonlyMap<Slot, StrongRef>)
+      | undefined;
     readonly buildRecord: (
       current: l.InferOutput<TSchema>,
       media: { [K in keyof TMedia]: unknown },
@@ -327,6 +330,7 @@ export async function runRecordPatch<
         true,
       ),
     );
+  const { knownRefs } = planned;
   const { initial, state, media, extra, created, refOf, head } = await preparePatchWrites({
     build,
     slots: planned.slots,
@@ -336,6 +340,11 @@ export async function runRecordPatch<
     read: ({ afterUploads }) =>
       readOwnRecord(build, spec.schema, spec.noun, target, spec.checkStored, afterUploads),
     validatePreview,
+    knownRefs: knownRefs && {
+      noun: spec.noun,
+      uri: target.uri,
+      of: (first) => knownRefs(first.current),
+    },
   });
 
   assertFacetsStillFit(build, spec.noun, target.uri, parsed, initial.current, state.current);
