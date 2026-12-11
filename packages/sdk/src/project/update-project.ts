@@ -97,7 +97,12 @@ export interface UpdateProjectActivityInput extends Omit<ProjectActivityInput, "
  * `description`, `location`, `tags` or `activities` set by the call.
  */
 export interface UpdateProjectResult extends Omit<UpdateCollectionResult, "items"> {
-  /** Present when the call set `activities` to an array, in input order. */
+  /**
+   * Present when the call set `activities` to an array, one result per input entry in order, as in
+   * {@link createProject}: `created` says whether the call created the Activity. The CID of an
+   * Activity that was already listed is the one the Project stores for it, which can be older than
+   * the Activity's current CID (see {@link UpdateProjectInput.activities}).
+   */
   activities?: readonly ProjectActivityResult[];
 }
 
@@ -173,9 +178,9 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `project.cid` does not match, the Project (or repo, when also
- *   creating new records) changed concurrently, it stopped being a Project while the call ran, or
- *   an Activity of `activities` that kept its stored reference was re-pinned or removed meanwhile.
- *   Nothing was written. Without a pinned `project.cid`, call again to read afresh; a stale
+ *   creating new records) changed concurrently, it stopped being a Project while the call ran, an
+ *   Activity of `activities` that kept its stored reference was re-pinned or removed, or another
+ *   writer listed an Activity the call read as not listed, meanwhile. Nothing was written. Without a pinned `project.cid`, call again to read afresh; a stale
  *   `project.cid` fails again, so call again without it, or with the Project's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
@@ -212,8 +217,10 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * that lands during the uploads fails after the blobs are uploaded. Without `project.cid`, the
  * fields you did not pass (and the weights and fields of kept Activities) are taken from the last
  * read, and the check on the Project itself fails only if it changes after that read. If another
- * writer re-pins or removes an Activity that kept its stored reference while the call runs, the
- * call fails with `InvalidSwap` and writes nothing. When the call creates records in the account's own repository, the one atomic write is also
+ * writer re-pins or removes an Activity that kept its stored reference, or lists one the call read
+ * as not listed, while the call runs, the call fails with `InvalidSwap` and writes nothing.
+ *
+ * When the call creates records in the account's own repository, the one atomic write is also
  * guarded by the repository's latest commit, so any write to the repository since then fails it
  * with `InvalidSwap`, even when the Project is unchanged.
  *

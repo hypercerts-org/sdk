@@ -207,7 +207,8 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `collection.cid` does not match, the Collection (or repo, when also
  *   creating new records) changed concurrently, or an item of `items` that kept its stored
- *   reference was re-pinned or removed meanwhile. Nothing was written. Without a pinned
+ *   reference was re-pinned or removed, or another writer listed a record the call read as not
+ *   listed, meanwhile. Nothing was written. Without a pinned
  *   `collection.cid`, call again to read afresh; a stale `collection.cid` fails again, so call
  *   again without it, or with the Collection's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
@@ -233,8 +234,9 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  * described at {@link UpdateCollectionInput.items}. The items are validated before anything is
  * uploaded or written (their shape, the 1,000 limit and an item that is the Collection itself
  * before any request; the limit of 200 records in one write, for new records, after the first read
- * of the Collection). If another writer changes the stored reference of an item that kept it, or
- * removes that item, while the call runs, the call fails with `InvalidSwap` and writes nothing.
+ * of the Collection). If another writer changes the stored reference of an item that kept it,
+ * removes that item, or lists a record the call read as not listed, while the call runs, the call
+ * fails with `InvalidSwap` and writes nothing.
  *
  * When the call only updates fields on the Collection itself (no new `location`, `tags` or inline
  * items created), it sends a single `putRecord` guarded by `swapRecord` so unrelated writes to the
