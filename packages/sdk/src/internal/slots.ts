@@ -392,7 +392,7 @@ async function readBeforeWriting(
     settle(slots, ({ choice, field }) =>
       choice.kind === "existing"
         ? read(choice.uri).catch((error: unknown) => {
-            throw locateRead(error, field, "optional");
+            throw locateRead(error, field);
           })
         : undefined,
     ),

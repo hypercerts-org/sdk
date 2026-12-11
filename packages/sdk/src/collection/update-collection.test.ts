@@ -746,9 +746,10 @@ describe("updateCollection with items", () => {
 
     expect(error).toBeInstanceOf(RecordResolutionError);
     expect(error).toMatchObject({ target: d, reason: "not_found" });
-    expect((error as Error).message).toBe(
-      `updateCollection: cannot resolve ${d}: the record was not found. It was passed in input.items[1].uri. Fix the URI there, or remove it from the input.`,
+    expect((error as Error).message).toMatch(
+      /cannot resolve .*: the record was not found\. It was passed in input\.items\[1\]\.uri\. Check the URI\./,
     );
+    expect((error as Error).message).toContain(d);
     expect(puts).toHaveLength(0);
   });
 

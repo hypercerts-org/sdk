@@ -89,28 +89,25 @@ export function resolutionFailure(
  * what to do, by `reason`. Other errors pass through. A read made for several inputs is shared, so
  * each input adds its own field to its copy of the error.
  *
- * `use` says what the caller can do about a URI that does not resolve: a record the input may leave
- * out (`"optional"`, for example an item) or one it must name (`"required"`, the record to change).
+ * The advice fits any input that holds a record, required or not: it asks for the URI or the
+ * record to be checked, and does not offer to leave the input out.
  */
-export function locateRead(error: unknown, field: string, use: "optional" | "required"): unknown {
+export function locateRead(error: unknown, field: string): unknown {
   if (!(error instanceof RecordResolutionError)) return error;
   return new RecordResolutionError(
-    `${error.message} It was passed in ${field}. ${readAdvice(error.reason, use)}`,
+    `${error.message} It was passed in ${field}. ${readAdvice(error.reason)}`,
     { target: error.target, reason: error.reason },
     { cause: error.cause },
   );
 }
 
-function readAdvice(reason: RecordResolutionReason, use: "optional" | "required"): string {
-  const orLeaveOut = use === "optional" ? ", or remove it from the input" : "";
+function readAdvice(reason: RecordResolutionReason): string {
   switch (reason) {
     case "unavailable":
       return "Call again.";
     case "invalid":
-      return `Retrying will not help: the PDS refused the read or answered with something the SDK cannot use. Check the record${orLeaveOut}.`;
+      return "Retrying will not help: the PDS refused the read or answered with something the SDK cannot use. Check the record.";
     case "not_found":
-      return use === "optional"
-        ? "Fix the URI there, or remove it from the input."
-        : "Check the URI.";
+      return "Check the URI.";
   }
 }

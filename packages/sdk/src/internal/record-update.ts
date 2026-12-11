@@ -176,7 +176,7 @@ export async function readOwnRecord<S extends l.RecordSchema>(
     (error: unknown) => {
       // Only the first read can blame the input: the re-read found the record on the first one, so
       // the URI was right, and a failure there is a change made while the call ran.
-      throw stage.reread ? error : locateRead(error, `${field}.uri`, "required");
+      throw stage.reread ? error : locateRead(error, `${field}.uri`);
     },
   );
   // The pinned CID comes first: a record another writer changed into something this operation
