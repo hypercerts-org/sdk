@@ -98,6 +98,17 @@ const paths: UpdatePath[] = [
       updateCollection(context, { collection: { uri: collectionUri }, title: "Renamed" }),
   },
   {
+    name: "updateCollection with items",
+    stored: { ...collection, items: [listed] },
+    uri: collectionUri,
+    others: { [profileUri]: { $type: PROFILE, displayName: "Alice", createdAt: CREATED_AT } },
+    run: (context) =>
+      updateCollection(context, {
+        collection: { uri: collectionUri },
+        items: [{ uri: profileUri }, { uri: listedUri }],
+      }),
+  },
+  {
     name: "updateProfile",
     stored: { $type: PROFILE, displayName: "Alice", createdAt: CREATED_AT },
     uri: profileUri,
@@ -259,5 +270,28 @@ describe("records an update creates", () => {
       expect(await createdViaVerifies(record, DID, didKey)).toBe(true);
     }
     expect(updated?.value.locations).toEqual([{ uri: expect.any(String), cid: created?.cid }]);
+  });
+
+  it("include an Activity listed inline in updateCollection items, which the Collection lists by its signed CID", async () => {
+    const repo = fakeRepo({
+      records: { [collectionUri]: signedBefore(collection) },
+    });
+    const { context, didKey } = await signing(repo.context);
+
+    await updateCollection(context, {
+      collection: { uri: collectionUri },
+      items: [{ activity: { title: "Planting", shortDescription: "Trees" } }],
+    });
+
+    const [created] = repo.creates[0] ?? [];
+    const [updated] = repo.updates[0] ?? [];
+    expect(created?.collection).toBe(ACTIVITY);
+    for (const record of [created?.value ?? {}, updated?.value ?? {}]) {
+      expect(createdVia(record)).toHaveLength(1);
+      expect(await createdViaVerifies(record, DID, didKey)).toBe(true);
+    }
+    expect(updated?.value.items).toEqual([
+      { itemIdentifier: { uri: expect.any(String), cid: created?.cid } },
+    ]);
   });
 });

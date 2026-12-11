@@ -5,6 +5,7 @@ import { clearableEntryWeight, planActivityEntry } from "../activity/activity-en
 import {
   assertCollectionCapacity,
   buildPatchedCollectionMetadata,
+  collectionItem,
   collectionMetadataSchemaFields,
   MAX_COLLECTION_ITEMS,
   planCollectionMetadataSlots,
@@ -45,9 +46,10 @@ import type { ProjectActivityInput, ProjectActivityResult } from "./build-projec
  * {@link UpdateProjectInput.activities} for how an Activity listed more than once is matched.
  *
  * Passing `type` or `items` throws `TypeError`. To change a Project's non-Activity items, use
- * `addCollectionItems` or `removeCollectionItems` from `@hypercerts-org/sdk/collection`;
- * `updateCollection` from there changes only the metadata of a Collection of another type, never
- * its `items`.
+ * `addCollectionItems` or `removeCollectionItems` from `@hypercerts-org/sdk/collection`. To replace
+ * every item of the Project, its Activities included, pass `items` to `updateCollection` from
+ * there: unlike `activities`, it replaces the whole list. `updateCollection` also changes the
+ * metadata of a Collection of another type.
  */
 export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collection" | "items"> {
   /**
@@ -101,7 +103,7 @@ export interface UpdateProjectResult extends Omit<UpdateCollectionResult, "items
 const REFUSED_FIELDS = {
   type: 'a Project always has type "project". To update a Collection of another type, use updateCollection from @hypercerts-org/sdk/collection',
   items:
-    "a Project updates its Activities in `activities`, each { activity, weight? } with the data of a new Activity or { uri } of an existing one. To change non-Activity items, use addCollectionItems or removeCollectionItems from @hypercerts-org/sdk/collection",
+    "a Project updates its Activities in `activities`, each { activity, weight? } with the data of a new Activity or { uri } of an existing one. To change non-Activity items, use addCollectionItems or removeCollectionItems from @hypercerts-org/sdk/collection. To replace every item of the Project, Activities included, use updateCollection with `items` from @hypercerts-org/sdk/collection",
 } as const;
 
 const activityEntry = strictObject({ activity: l.unknown(), weight: clearableEntryWeight });
@@ -317,7 +319,7 @@ export async function updateProject(
           plannedActivities.map(({ planned, weight }) => ({ slot: planned.slot, weight })),
         );
         const activityItems = plannedActivities.map(({ planned }, i) =>
-          compact({ itemIdentifier: refOf(planned.slot), itemWeight: weights[i] }),
+          collectionItem(refOf(planned.slot), weights[i]),
         );
         // An empty result is stored as `items: []`: only `null` removes a field, as everywhere.
         return { ...base, items: [...before, ...activityItems, ...after] };

@@ -1,7 +1,5 @@
 import { l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import { property } from "../internal/describe.js";
-import { compact } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import { prepareSlots } from "../internal/slots.js";
 import { readCommitGuard } from "../internal/submit-writes.js";
@@ -13,6 +11,8 @@ import {
 } from "./build-collection.js";
 import {
   assertCollectionCapacity,
+  assertNoSelfItem,
+  collectionItem,
   collectionMutationSchema,
   nonEmptyItems,
   type RecordTarget,
@@ -166,14 +166,7 @@ export async function addCollectionItems(
   const planned = parsed.items.map((item, i) =>
     planCollectionItem(build, `input.items[${i}]`, item),
   );
-  parsed.items.forEach((item, i) => {
-    // The item would pin the Collection's current CID, which this same write replaces.
-    if (property(item, "uri") === parsed.collection.uri) {
-      throw new TypeError(
-        `${build.operation}: input.items[${i}] is the Collection itself (${parsed.collection.uri}). A Collection cannot contain itself. Nothing was sent.`,
-      );
-    }
-  });
+  assertNoSelfItem(build, parsed.collection.uri, parsed.items, "input.items");
 
   const first = await readOwnCollection(build, parsed.collection);
   const firstPass = selectItemsToAdd(planned, first.current, deduplicate);
@@ -214,9 +207,7 @@ export async function addCollectionItems(
     secondPass.toAdd.length,
   );
 
-  const appended = secondPass.toAdd.map((item) =>
-    compact({ itemIdentifier: refOf(item.slot), itemWeight: item.weight }),
-  );
+  const appended = secondPass.toAdd.map((item) => collectionItem(refOf(item.slot), item.weight));
   const updated = await submitCollectionUpdate(
     build,
     { ...second.current, items: [...existingItems, ...appended] },
