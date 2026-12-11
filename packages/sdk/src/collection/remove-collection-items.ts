@@ -57,7 +57,7 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
  *   client.
  * @param input - The Collection target `{ uri, cid? }` and a non-empty list of `{ uri }` items to
- *   remove.
+ *   remove. Fails if the record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
  *   organization's repository through the Certified Group Service.
  * @returns The Collection's URI and CID, and how many item entries were removed (`0` when none
@@ -86,12 +86,7 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  * @throws {@link Error} The client is not authenticated.
  *
  * @remarks
- * Signatures: the Collection's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
- * {@link createSDKContext}) a new one, for the updated Collection, is signed before the write and
- * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
- * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either.
+ * The record's `createdVia` signature is replaced: see {@link CreateSDKContextOptions.signer}.
  *
  * Removing items never fetches or deletes the referenced records themselves; it matches URIs
  * against stored `itemIdentifier.uri` entries and updates only the Collection's `items` array

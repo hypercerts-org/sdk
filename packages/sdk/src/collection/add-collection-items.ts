@@ -1,5 +1,6 @@
 import { l } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
+import { rereadStage } from "../internal/patch.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import { prepareSlots } from "../internal/slots.js";
 import { readCommitGuard } from "../internal/submit-writes.js";
@@ -10,6 +11,7 @@ import {
   planCollectionItem,
 } from "./build-collection.js";
 import {
+  appendRetryAdvice,
   assertCollectionCapacity,
   assertNoSelfItem,
   collectionItem,
@@ -79,7 +81,7 @@ const addCollectionItemsSpec = {
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
  *   client.
  * @param input - The Collection target `{ uri, cid? }`, a non-empty list of items, and optional
- *   `deduplicate` (default `true`).
+ *   `deduplicate` (default `true`). Fails if the record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
  *   organization's repository through the Certified Group Service.
  * @returns The Collection's URI and CID, `added` and `skipped` counts, and the appended items'
@@ -104,8 +106,11 @@ const addCollectionItemsSpec = {
  *   creating inline items) changed concurrently. Nothing was written. Without a pinned
  *   `collection.cid`, call again to read afresh; a stale `collection.cid` fails again, so call
  *   again without it, or with the Collection's current CID.
- * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
- *   retrying.
+ * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Calling again is safe when
+ *   every item is an existing `{ uri }` and `deduplicate` is on: the repeat finds the items listed
+ *   and writes nothing (with `collection.cid`, a repeat after an applied append fails with
+ *   `"InvalidSwap"`: leave `cid` out). With an item that creates a record, or `deduplicate: false`,
+ *   check `attempted` before retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
  * @throws {@link PartialWriteError} For organization writes through CGS creating inline items, a
  *   later request failed after at least one record landed. Nothing is rolled back.
@@ -116,12 +121,7 @@ const addCollectionItemsSpec = {
  *   or a blob upload failed.
  *
  * @remarks
- * Signatures: the Collection's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
- * {@link createSDKContext}) a new one, for the updated Collection, is signed before the write and
- * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
- * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ * The record's `createdVia` signature is replaced: see {@link CreateSDKContextOptions.signer}.
  *
  * Every `{ uri }` item that is appended (not skipped as a duplicate) is a strong reference: the SDK
  * reads the record to pin its current CID. All items in `input.items` are validated before any
@@ -188,7 +188,9 @@ export async function addCollectionItems(
   );
 
   const head = await readCommitGuard(build, created);
-  const second = await readOwnCollection(build, parsed.collection, build.uploads.size > 0);
+  const second = await readOwnCollection(build, parsed.collection, {
+    stage: rereadStage(build),
+  });
 
   // Re-check deduplication and capacity against the fresh Collection in case another write
   // landed while slots were prepared (when `collection.cid` was not pinned).
@@ -213,7 +215,11 @@ export async function addCollectionItems(
     { ...second.current, items: [...existingItems, ...appended] },
     rkey,
     second.stored.ref.cid,
-    { creates: [...created.values()], swapCommit: head },
+    {
+      creates: [...created.values()],
+      swapCommit: head,
+      ...appendRetryAdvice("Collection", deduplicate, secondPass.toAdd),
+    },
   );
 
   return {

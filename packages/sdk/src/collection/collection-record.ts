@@ -28,9 +28,8 @@ import {
   type RecordUpdateOptions,
   readOwnRecord,
   submitRecordUpdate,
-  validateStoredRecord,
 } from "../internal/record-update.js";
-import type { StoredRecord, StrongRef } from "../internal/resolve-record-ref.js";
+import type { StrongRef } from "../internal/resolve-record-ref.js";
 import { type ReferenceOf, recordRef, resultOf, type Slot } from "../internal/slots.js";
 import { locationKind } from "../location/create-location.js";
 import { type VocabularyTagEntryResult, vocabularyTagKind } from "../tag/build-tag.js";
@@ -44,19 +43,25 @@ export const MAX_COLLECTION_ITEMS = 1000;
 
 export type { RecordTarget } from "../internal/record-target.js";
 
-/** Validates a stored `org.hypercerts.collection` record against its lexicon + optional check. */
-export const validateStoredCollection = (
-  build: BuildContext,
-  noun: string,
-  stored: StoredRecord,
-  check?: (current: collection.Main, uri: string) => void,
-): collection.Main => validateStoredRecord(build, collection.main, noun, stored, check);
+/** What a call does to the items of a Collection, for the words of {@link assertCollectionCapacity}. */
+export type CapacityChange =
+  | { readonly kind: "add" }
+  | {
+      /**
+       * The call replaces some of the items and keeps the others: `kept` names the ones it keeps
+       * ("non-Activity items") and `list` the input field that holds the replacements.
+       */
+      readonly kind: "replace";
+      readonly kept: string;
+      readonly list: string;
+    };
 
 /**
- * Fails before writing when appending `addingCount` items would exceed the lexicon's 1,000-item
- * limit. The operations check on their first read, before any upload, and again on their second
- * read, after uploads, so blobs may already be uploaded when the second check fails. `counted`
- * names what `currentCount` counts, for an operation that keeps only some of the items.
+ * Fails before writing when `addingCount` more items would take a Collection past the lexicon's
+ * 1,000-item limit. `currentCount` is the number of items the call keeps. The operations check on
+ * their first read, before any upload, and again on their second read, after uploads, so blobs may
+ * already be uploaded when the second check fails. Throws a plain `Error`, as the limit is the
+ * Collection's and not a mistake in the input's shape.
  */
 export function assertCollectionCapacity(
   build: BuildContext,
@@ -64,14 +69,18 @@ export function assertCollectionCapacity(
   uri: string,
   currentCount: number,
   addingCount: number,
-  counted = "items",
+  change: CapacityChange = { kind: "add" },
 ): void {
-  if (currentCount + addingCount <= MAX_COLLECTION_ITEMS) return;
+  const total = currentCount + addingCount;
+  if (total <= MAX_COLLECTION_ITEMS) return;
+  const limit = `the most a ${noun} can hold (${MAX_COLLECTION_ITEMS})`;
   const detail =
-    addingCount === 1
-      ? `already lists ${currentCount} ${counted}, the most a ${noun} can hold (${MAX_COLLECTION_ITEMS})`
-      : `lists ${currentCount} ${counted} and adding ${addingCount} would reach ${currentCount + addingCount}, above the most a ${noun} can hold (${MAX_COLLECTION_ITEMS})`;
-  throw new Error(`${build.operation}: the ${noun} ${uri} ${detail}. No record was written.`);
+    change.kind === "replace"
+      ? `keeps ${currentCount} ${change.kept} that this call does not replace, so replacing the rest with ${addingCount} would give ${total} items, above ${limit}. No record was written. Pass fewer entries in ${change.list}, or remove the ${change.kept} first with removeCollectionItems`
+      : addingCount === 1
+        ? `already lists ${currentCount} items, ${limit}, so one more cannot be added. No record was written. Remove items first with removeCollectionItems, or create another ${noun} for it`
+        : `lists ${currentCount} items and adding ${addingCount} would reach ${total}, above ${limit}. No record was written. Add fewer items, remove items first with removeCollectionItems, or create another ${noun} for them`;
+  throw new Error(`${build.operation}: the ${noun} ${uri} ${detail}.`);
 }
 
 /**
@@ -213,6 +222,24 @@ export function resolveReplacementWeights(
   );
 }
 
+/**
+ * The unknown-outcome advice of an operation that appends `entries` to a Collection, to spread into
+ * the options of `submitCollectionUpdate`. With `deduplicate` and only existing records, a repeat
+ * call reads the Collection, finds them listed and writes nothing, so it is safe. An entry that
+ * creates a record would be created again under a new key.
+ */
+export function appendRetryAdvice(
+  noun: string,
+  deduplicate: boolean,
+  entries: readonly { readonly slot: Slot }[],
+): Pick<RecordUpdateOptions, "retrySafe" | "retrySafeReason"> {
+  if (!deduplicate || entries.some(({ slot }) => slot.choice.kind !== "existing")) return {};
+  return {
+    retrySafe: true,
+    retrySafeReason: `the call reads the ${noun} first, so a repeat call finds what it adds already listed and writes nothing`,
+  };
+}
+
 /** Non-empty array schema for Collection item batch operations. */
 export function nonEmptyItems<T>(item: l.Validator<T>) {
   return l.refine(l.array(item), {
@@ -260,28 +287,42 @@ export function startCollection<TParsed extends { collection: ParsedRecordTarget
 }
 
 /**
- * Reads the target Collection, validates it, and enforces `target.cid` when given. `afterUploads` is
- * true for the read after the operation's uploads.
+ * How {@link readOwnCollection} names what it reads: `noun` is what the record is called in
+ * messages ("Collection" or "Project"), `field` the input field that holds the target.
+ */
+export interface OwnCollectionRead {
+  readonly noun?: string;
+  readonly field?: string;
+  /** Refuses a stored Collection by what it is; see `StoredRecordRefusal`. */
+  readonly check?: ((current: collection.Main, uri: string) => void) | undefined;
+  /** Which read this is. Default: the first. */
+  readonly stage?: patch.ReadStage | undefined;
+}
+
+/**
+ * Reads the target Collection, validates it, and enforces `target.cid` when given, on the read the
+ * `stage` says.
  */
 export const readOwnCollection = (
   build: BuildContext,
   target: ParsedRecordTarget,
-  afterUploads = false,
-) => readOwnRecord(build, collection.main, "Collection", target, undefined, afterUploads);
+  { noun = "Collection", field = "input.collection", check, stage }: OwnCollectionRead = {},
+) => readOwnRecord(build, collection.main, noun, target, { field, check, stage });
 
 /**
  * Prepares the updated Collection record under `rkey` and submits it with the `creates` in
  * `options`. An operation whose repeat is safe says so there (`retrySafe`), so its unknown-outcome
- * message does not warn that a second call would apply the change again.
+ * message does not warn that a second call would apply the change again. `noun` is what the record
+ * is called in messages, "Project" for a Project.
  */
 export const submitCollectionUpdate = (
   build: BuildContext,
   nextRecord: Omit<collection.Main, "$type">,
   rkey: RecordKeyString,
   swapRecord: CidString,
-  options?: RecordUpdateOptions,
+  { noun = "Collection", ...options }: RecordUpdateOptions & { readonly noun?: string } = {},
 ): Promise<PreparedRecord> =>
-  submitRecordUpdate(build, collection.main, "Collection", nextRecord, rkey, swapRecord, options);
+  submitRecordUpdate(build, collection.main, noun, nextRecord, rkey, swapRecord, options);
 
 /** Shared metadata input schema fields for `updateCollection` and `updateProject`. */
 export const collectionMetadataSchemaFields = {

@@ -297,12 +297,14 @@ describe("delete validation and write error handling", () => {
     [
       "a URI from another collection",
       { activity: { uri: collectionUri } },
-      /is a org.hypercerts.collection record, not a org.hypercerts.claim.activity record/,
+      /input\.activity\.uri points at a record of type org\.hypercerts\.collection, but it must be of type org\.hypercerts\.claim\.activity.*Pass the URI of the org\.hypercerts\.claim\.activity record to delete\. Nothing was sent\./,
     ],
     [
       "a record in another account's repository",
       { activity: { uri: `at://${OTHER_ACCOUNT}/org.hypercerts.claim.activity/${RKEY}` } },
-      new RegExp(`is in the repository of ${OTHER_ACCOUNT}, not of the signed-in account`),
+      new RegExp(
+        `input\\.activity\\.uri is in the repository of ${OTHER_ACCOUNT}, but this operation writes to the signed-in account.*deletes only that repository's own org\\.hypercerts\\.claim\\.activity records.*Nothing was sent\\.`,
+      ),
     ],
   ])("throws TypeError for %s before sending anything", async (_, input, message) => {
     const { context, requests } = fakeRepo();

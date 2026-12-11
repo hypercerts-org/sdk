@@ -132,7 +132,7 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
     }
   },
   checkStored: (current, uri) =>
-    assertIsProject("updateProject", uri, current.type, {
+    assertIsProject("updateProject", "input.project", uri, current.type, {
       verb: "update",
       operation: "updateCollection",
     }),
@@ -310,7 +310,7 @@ export async function updateProject(
           parsed.project.uri,
           nonActivityItems.length,
           plannedActivities.length,
-          "non-Activity items",
+          { kind: "replace", kept: "non-Activity items", list: "input.activities" },
         );
         if (skipSlots || refOf === undefined) return base;
 

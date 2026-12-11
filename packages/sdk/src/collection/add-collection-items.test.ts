@@ -3,9 +3,14 @@ import { cidForLex } from "@atproto/lex-cbor";
 import { describe, expect, it } from "vitest";
 import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
-import { CID, DID } from "../test-utils/fake-pds.js";
+import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
-import { addCollectionItems, RecordResolutionError, WriteRejectedError } from "./index.js";
+import {
+  addCollectionItems,
+  RecordResolutionError,
+  WriteOutcomeUnknownError,
+  WriteRejectedError,
+} from "./index.js";
 
 const COLLECTION = "org.hypercerts.collection";
 const ACTIVITY = "org.hypercerts.claim.activity";
@@ -282,13 +287,65 @@ describe("addCollectionItems", () => {
     expect(noop.skipped).toBe(1);
 
     // Adding a genuinely new item fails before fetching the item or writing.
-    await expect(
-      addCollectionItems(context, {
-        collection: { uri: collectionUri },
-        items: [{ uri: profileUri }],
-      }),
-    ).rejects.toThrow(/1000/);
+    const error = await addCollectionItems(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: profileUri }],
+    }).catch((e: unknown) => e);
+    // It says what is wrong, why and what to do.
+    expect((error as Error).message).toBe(
+      `addCollectionItems: the Collection ${collectionUri} already lists 1000 items, the most a Collection can hold (1000), so one more cannot be added. No record was written. Remove items first with removeCollectionItems, or create another Collection for it.`,
+    );
     expect(requests.some((r) => r.path.includes(PROFILE))).toBe(false);
+
+    const batch = await addCollectionItems(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: profileUri }, { uri: awardUri }],
+    }).catch((e: unknown) => e);
+    expect((batch as Error).message).toMatch(
+      /lists 1000 items and adding 2 would reach 1002.*Add fewer items, remove items first with removeCollectionItems, or create another Collection for them\.$/,
+    );
+  });
+
+  describe("when the outcome of the write is unknown", () => {
+    const failed = async (
+      items: Parameters<typeof addCollectionItems>[1]["items"],
+      deduplicate = true,
+    ): Promise<Error> => {
+      const { context } = fakeRepo({
+        records: { [collectionUri]: baseStored, ...existingRecords },
+        putRecord: () => json(500, {}),
+        applyWrites: () => json(500, {}),
+      });
+      const outcome = await addCollectionItems(context, {
+        collection: { uri: collectionUri },
+        items,
+        deduplicate,
+      }).catch((e: unknown) => e);
+      return outcome as Error;
+    };
+
+    it("says that calling again is safe when every item is an existing { uri } and deduplicate is on", async () => {
+      const error = await failed([{ uri: profileUri }, { uri: awardUri }]);
+
+      expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+      expect(error.message).toMatch(
+        /calling addCollectionItems again is safe: the call reads the Collection first, so a repeat call finds what it adds already listed and writes nothing/,
+      );
+    });
+
+    it.each([
+      [
+        "an item that creates a record",
+        [{ uri: profileUri }, { activity: { title: "Trees", shortDescription: "Planting trees" } }],
+        true,
+      ],
+      ["deduplicate: false", [{ uri: profileUri }], false],
+    ])("does not say so with %s", async (_, items, deduplicate) => {
+      const error = await failed(items, deduplicate);
+
+      expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+      expect(error.message).not.toMatch(/again is safe/);
+    });
   });
 
   it("rejects empty items, malformed URIs, wrong collection/repo, invalid stored record, and unauthenticated client", async () => {

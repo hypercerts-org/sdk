@@ -67,7 +67,7 @@ To edit an existing Collection's metadata or items, use `updateCollection`, `add
 
 ## addActivityToCollection
 
-`addActivityToCollection(context, { collection: { uri }, activity, weight?, deduplicate? })` appends an Activity to an **existing** `org.hypercerts.collection` record in your repo, in one `applyWrites` commit. `collection` is `{ uri }` of the Collection, never a bare string. `activity` is the data of a new Activity (the same input as `createActivity`; it and its new supporting records are created) or `{ uri }` of an existing Activity (reused unchanged). All of it exists afterwards, or none of it does.
+`addActivityToCollection(context, { collection: { uri, cid? }, activity, weight?, deduplicate? })` appends an Activity to an **existing** `org.hypercerts.collection` record in your repo, in one `applyWrites` commit. `collection` is `{ uri, cid? }` of the Collection, never a bare string. `activity` is the data of a new Activity (the same input as `createActivity`; it and its new supporting records are created) or `{ uri }` of an existing Activity (reused unchanged). All of it exists afterwards, or none of it does.
 
 ```ts
 import { addActivityToCollection } from "@hypercerts-org/sdk/collection";
@@ -87,31 +87,32 @@ const added = await addActivityToCollection(context, {
 added.activity; // { uri, cid, created: true, locations: [], contributors: [] }
 added.uri; // the Collection's URI, unchanged
 added.cid; // the CID of the Collection's new version
-added.skipped; // false: the Activity was appended
+added.added; // 1: the Activity was appended
+added.skipped; // 0
 
 // An existing Activity. Called again with the same `{ uri }`, it is skipped: nothing is written.
 const again = await addActivityToCollection(context, {
   collection,
   activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" },
 });
-again.skipped; // true when that Activity was already an item of the Collection
+again.skipped; // 1 when that Activity was already an item of the Collection (then `added` is 0)
 ```
 
-- `collection.uri` must be `at://<did>/org.hypercerts.collection/<rkey>` with **your** DID. Another type of record, a handle, or another account's Collection throws `TypeError` before anything is sent.
+- `collection.uri` must be `at://<did>/org.hypercerts.collection/<rkey>` with **your** DID. Another type of record, a handle, or another account's Collection throws `TypeError` before anything is sent. With `collection.cid` the call fails (`InvalidSwap`) unless the Collection still has that version, on both reads; a stale `cid` always fails, so pass the current one or none.
 - `activity` is the Activity's own data or `{ uri }`, not wrapped in another `{ activity }`, and `uri` is never mixed with Activity fields. `weight` goes next to `activity`, not inside it, and is a positive decimal string of at most 100 characters.
 - `activity: { uri }` must be an Activity (a Feature or a Collection is a `TypeError`) with a DID. It is read once for its CID, which the item stores (a strong reference), and never changed. It may belong to another account if public; the PDS is found with the context's `didResolver` ([SKILL.md](../SKILL.md#2-create-the-context-once)).
 - The item is appended last. Everything else in the Collection (`createdAt`, existing items, unknown fields) is kept as it was.
-- A Collection that holds 1000 items is full: `Error`, nothing written. A Collection that does not exist or is not a valid `org.hypercerts.collection` record: `RecordResolutionError` (`reason` `"not_found"` or `"invalid"`), nothing written. The repository's latest commit and the second read of the Collection come after a new Activity's uploads, so a `RecordResolutionError` from either leaves those blobs uploaded.
-- Deduplication (`deduplicate`, default `true`, as in `addCollectionItems`): an `activity: { uri }` whose URI is already an item is **skipped**. The URI is compared as a string with the Collection the call reads first, so the Activity is not read, nothing is written, and the call returns `skipped: true` with the Collection as read. The check runs again on the read before the write, in case another writer listed it meanwhile: the Activity has been read by then, but nothing is written. A new Activity (its data) is never skipped: a second call creates a second Activity and a second item. Pass `deduplicate: false` to append an existing Activity that is already listed, which lists it twice. A full Collection (1000 items) still lets a listed Activity be skipped.
+- A Collection that holds 1000 items is full: `Error` that says to remove items or use another Collection, nothing written. A Collection that does not exist or is not a valid `org.hypercerts.collection` record: `RecordResolutionError` (`reason` `"not_found"` or `"invalid"`), nothing written. The repository's latest commit and the second read of the Collection come after a new Activity's uploads, so a `RecordResolutionError` from either leaves those blobs uploaded.
+- Deduplication (`deduplicate`, default `true`, as in `addCollectionItems`): an `activity: { uri }` whose URI is already an item is **skipped**. The URI is compared as a string with the Collection the call reads first, so the Activity is not read, nothing is written, and the call returns `skipped: 1` (and `added: 0`) with the Collection as read. The check runs again on the read before the write, in case another writer listed it meanwhile: the Activity has been read by then, but nothing is written. A new Activity (its data) is never skipped: a second call creates a second Activity and a second item. Pass `deduplicate: false` to append an existing Activity that is already listed, which lists it twice. A full Collection (1000 items) still lets a listed Activity be skipped.
 - To add multiple items, Features, child Collections, or records of any other lexicon, use `addCollectionItems` below. Adding to another account's Collection is not supported.
-- The result is a flat strong reference to the **updated Collection** (`uri` unchanged, `cid` of its new version) plus `activity`, which is `created: true` with the nested results of `createActivity`, or `created: false` for a `{ uri }`, and `skipped`. The Collection is the main record because the call changes it; the Activity may only be reused. When `skipped` is `true`, `uri` and `cid` are the Collection as it was read, and `activity` is the item as the Collection lists it (`created: false`; its `cid` is the one the item pins, which may be older than the Activity's current version, because the Activity is not read).
+- The result is a flat strong reference to the **updated Collection** (`uri` unchanged, `cid` of its new version) plus `activity`, which is `created: true` with the nested results of `createActivity`, or `created: false` for a `{ uri }`, and the counts `added` and `skipped` (`1` or `0`, as in `addCollectionItems`). The Collection is the main record because the call changes it; the Activity may only be reused. When `skipped` is `1`, `uri` and `cid` are the Collection as it was read, and `activity` is the item as the Collection lists it (`created: false`; its `cid` is the one the item pins, which may be older than the Activity's current version, because the Activity is not read).
 - For a Collection of type `project`, `addActivityToProject` ([project.md](project.md)) also checks the type.
 
 ### Concurrent writes (`InvalidSwap`)
 
 A concurrent change to the Collection's `items` is never overwritten with a stale list. With `activity: { uri }` the write is conditional on the Collection's own version (`putRecord` with `swapRecord`): only a change to that Collection fails it, other writes to the account do not. With a new Activity the write is one `applyWrites` conditional on the account's latest commit, so any write to the account since the read fails it. When it did change you get `WriteRejectedError` with `code === "InvalidSwap"`: see [Concurrent changes](../SKILL.md#concurrent-changes-invalidswap) for the rule and the retry example.
 
-Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `WriteOutcomeUnknownError`, `attempted` lists the new records and, last, the Collection (only the Collection for a `{ uri }`, written with one `putRecord`): read the Collection's CID and compare it with the Collection entry of `attempted`. A match means the append applied: do not retry. Any other CID is inconclusive (another writer may have changed it before or after). With the default `deduplicate`, calling again with a `{ uri }` is safe: if the append applied, it returns `skipped: true` and writes nothing. A new Activity, or `deduplicate: false`, can add a second item, so reconcile `items` by hand first.
+Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `WriteOutcomeUnknownError`, `attempted` lists the new records and, last, the Collection (only the Collection for a `{ uri }`, written with one `putRecord`): read the Collection's CID and compare it with the Collection entry of `attempted`. A match means the append applied: do not retry. Any other CID is inconclusive (another writer may have changed it before or after). With the default `deduplicate`, calling again with a `{ uri }` is safe: if the append applied, it returns `skipped: 1` and writes nothing (with `collection.cid` it fails with `InvalidSwap` instead: leave `cid` out). A new Activity, or `deduplicate: false`, can add a second item, so reconcile `items` by hand first.
 
 ### Uploads are outside the commit
 
@@ -121,7 +122,7 @@ Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `Write
 
 | Field           | Type                          | Notes                                                                                                         |
 | --------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `collection`    | `{ uri }`                     | Required. `at://<your did>/org.hypercerts.collection/<rkey>`. Must already exist and hold under 1000 items.  |
+| `collection`    | `{ uri, cid? }`               | Required. `at://<your did>/org.hypercerts.collection/<rkey>`. Must already exist and hold under 1000 items. `cid`: the version it must still have. |
 | `activity`      | `ActivityInput \| { uri }`    | Required. A new Activity (the input of `createActivity`, see [activity.md](activity.md)) or `{ uri }` of an existing one. |
 | `weight`        | `string`                      | Optional. Positive decimal string, at most 100 characters. Left out of the item when omitted.                 |
 | `deduplicate`   | `boolean`                     | Optional, default `true`. Skips an `activity: { uri }` that is already an item; a new Activity is never skipped. |

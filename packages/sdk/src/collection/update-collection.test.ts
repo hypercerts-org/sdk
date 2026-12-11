@@ -279,6 +279,8 @@ describe("updateCollection", () => {
     expect((error as WriteRejectedError).code).toBe("InvalidSwap");
     expect((error as WriteRejectedError).status).toBe(400);
     expect((error as WriteRejectedError).attempted).toEqual([]);
+    // The advice names the input to change, as the singleton updates do.
+    expect((error as WriteRejectedError).message).toMatch(/or without input\.collection\.cid\.$/);
     expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
   });
 
@@ -680,6 +682,22 @@ describe("updateCollection with items", () => {
       typed(a),
       { uri: d, cid: D_CID, type: "activity", created: false },
     ]);
+  });
+
+  it("names the entry and what to do when a { uri } it has to read does not exist", async () => {
+    const { context, puts } = fakeRepo({ records: { [collectionUri]: stored } });
+
+    const error = await updateCollection(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: a }, { uri: d }],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: d, reason: "not_found" });
+    expect((error as Error).message).toBe(
+      `updateCollection: cannot resolve ${d}: the record was not found. It was passed in input.items[1].uri. Fix the URI there, or remove it from the input.`,
+    );
+    expect(puts).toHaveLength(0);
   });
 
   it("creates inline items in one applyWrites guarded by the head commit, next to a reused item", async () => {

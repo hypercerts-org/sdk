@@ -394,7 +394,7 @@ describe("updateProject", () => {
         activities: [{ activity: { uri: activityAUri } }, { activity: { uri: activityBUri } }],
       }),
     ).rejects.toThrow(
-      /lists 999 non-Activity items and adding 2 would reach 1001, above the most a Project can hold \(1000\)/,
+      /keeps 999 non-Activity items that this call does not replace, so replacing the rest with 2 would give 1001 items, above the most a Project can hold \(1000\)\. No record was written\. Pass fewer entries in input\.activities, or remove the non-Activity items first with removeCollectionItems\./,
     );
     expect(methods(requests)).not.toContain("com.atproto.repo.uploadBlob");
     expect(puts).toHaveLength(0);
@@ -664,7 +664,8 @@ describe("updateProject", () => {
       { itemIdentifier: { uri: activityAUri, cid: CID }, itemWeight: "7" },
     ]);
 
-    // Concurrent type mutation between Read 1 & Read 2 during avatar upload is rejected
+    // A type change between Read 1 and Read 2, during the avatar upload, is a conflict (InvalidSwap),
+    // not a mistake in the input: Read 1 accepted the Project.
     const avatar = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
     const raceRecords: Record<string, LexMap> = { [projectUri]: baseProject };
     const race = fakeRepo({
@@ -675,9 +676,14 @@ describe("updateProject", () => {
         }
       },
     });
-    await expect(
-      updateProject(race.context, { project: { uri: projectUri }, avatar }),
-    ).rejects.toThrow(/updateCollection/);
+    const raced = await updateProject(race.context, { project: { uri: projectUri }, avatar }).catch(
+      (e: unknown) => e,
+    );
+    expect(raced).toBeInstanceOf(WriteRejectedError);
+    expect(raced).toMatchObject({ status: 400, code: "InvalidSwap", attempted: [] });
+    expect((raced as Error).message).toMatch(
+      /the Project .* changed while this call was running and is now a Collection that has type "favorites".*nothing was written \(blobs uploaded earlier in this call are not rolled back\)/,
+    );
     expect(race.puts).toHaveLength(0);
   });
 });

@@ -15,6 +15,25 @@ export type PatchToResult<TResult> = (
   refOf: ReferenceOf,
 ) => TResult;
 
+/**
+ * Which read of the record an operation is making. An operation that makes network requests after
+ * its first read reads the record again before it writes (`reread`), and that read can come after
+ * blob uploads (`afterUploads`), which a failure then says were not rolled back.
+ */
+export interface ReadStage {
+  readonly reread: boolean;
+  readonly afterUploads: boolean;
+}
+
+/** The first read of the record, before any request that follows it. */
+export const FIRST_READ: ReadStage = { reread: false, afterUploads: false };
+
+/** The read before the write, after the call's other requests: `afterUploads` if it uploaded blobs. */
+export const rereadStage = (build: BuildContext): ReadStage => ({
+  reread: true,
+  afterUploads: build.uploads.size > 0,
+});
+
 /** Ensures at least one patchable field in `fields` is defined on `parsed`, else throws `TypeError`. */
 export function assertHasPatchField<T extends object>(
   build: BuildContext,
@@ -227,8 +246,8 @@ export async function preparePatchWrites<
   readonly media: TMedia;
   readonly extraBlobs?: boolean | undefined;
   readonly uploadExtra?: (() => Promise<TExtra>) | undefined;
-  /** Reads the target record; `afterUploads` is true when this patch's blobs are already uploaded. */
-  readonly read: (stage: { readonly afterUploads: boolean }) => Promise<TState>;
+  /** Reads the target record, for the `stage` of the call it is. */
+  readonly read: (stage: ReadStage) => Promise<TState>;
   readonly validatePreview: (state: TState) => void;
   /**
    * Reuses the references some of `slots` already have in the record as first read: `of` gives
@@ -266,7 +285,7 @@ export async function preparePatchWrites<
     knownRefs,
   } = options;
   const uploadsBlobs = assertPatchedMediaLimits(build, mediaEntries) || extraBlobs === true;
-  const initial = await read({ afterUploads: false });
+  const initial = await read(FIRST_READ);
   let state = initial;
 
   const known = knownRefs?.of(initial) ?? new Map<Slot, StrongRef>();
@@ -290,7 +309,7 @@ export async function preparePatchWrites<
   // `prepareSlots` uploads the blobs of new supporting records too, so ask what was uploaded, not
   // only whether the record's own media were.
   if (hasNetworkWork) {
-    state = await read({ afterUploads: build.uploads.size > 0 });
+    state = await read(rereadStage(build));
     if (knownRefs !== undefined) {
       assertKnownRefsUnchanged(build, knownRefs, known, knownRefs.of(state));
     }
