@@ -687,3 +687,245 @@ describe("updateProject", () => {
     expect(race.puts).toHaveLength(0);
   });
 });
+
+describe("updateProject with Activities the Project already lists", () => {
+  const listed = (uri: string, itemWeight?: string, cid: string = CID) => ({
+    itemIdentifier: { uri, cid },
+    ...(itemWeight === undefined ? {} : { itemWeight }),
+  });
+  const activityCUri = `at://${DID}/${ACTIVITY}/3jzfcijpj2z2c`;
+  const activityDUri = `at://${DID}/${ACTIVITY}/3jzfcijpj2z2d`;
+  // The CID the PDS reports for the Activities, different from the one stored in the Project, so a
+  // reused reference and a freshly read one can be told apart.
+  const CURRENT_CID = "bafkreiagkgddx5ozaitcwf6emipmgqcuj7ybm5jfipmzvewx2iuhfwfeku";
+  const stored: LexMap = {
+    ...baseProject,
+    items: [listed(activityAUri, "3"), listed(activityBUri), listed(featureUri, "1")],
+  };
+  const typed = (uri: string, cid: string = CID) => ({ uri, cid, created: false });
+
+  it("reorders with one putRecord, keeping the stored CIDs and weights without reading the Activities", async () => {
+    // The Activities are not registered with the fake: reading either would fail the call, and one
+    // that was deleted since the Project listed it can still be kept.
+    const { context, requests, puts } = fakeRepo({ records: { [projectUri]: stored } });
+
+    const result = await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityBUri } }, { activity: { uri: activityAUri } }],
+    });
+
+    expect(methods(requests)).toEqual(["com.atproto.repo.getRecord", "com.atproto.repo.putRecord"]);
+    expect(puts[0]?.swapRecord).toBe(await cidOf(stored));
+    expect(puts[0]?.value.items).toEqual([
+      listed(activityBUri),
+      listed(activityAUri, "3"),
+      listed(featureUri, "1"),
+    ]);
+    expect(result.activities).toEqual([typed(activityBUri), typed(activityAUri)]);
+  });
+
+  it("pins the stored CID, not the Activity's current one, and the current one for an Activity it does not list yet", async () => {
+    const { context, requests, puts } = fakeRepo({
+      records: { [projectUri]: stored },
+      existing: { [activityAUri]: CURRENT_CID, [activityCUri]: CURRENT_CID },
+    });
+
+    const result = await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityAUri } }, { activity: { uri: activityCUri } }],
+    });
+
+    expect(methods(requests)).toEqual([
+      "com.atproto.repo.getRecord", // the Project
+      "com.atproto.repo.getRecord", // C, which the Project does not list; A is not read
+      "com.atproto.repo.getRecord", // the Project again, before the write
+      "com.atproto.repo.putRecord",
+    ]);
+    expect(puts[0]?.value.items).toEqual([
+      listed(activityAUri, "3"),
+      listed(activityCUri, undefined, CURRENT_CID),
+      listed(featureUri, "1"),
+    ]);
+    expect(result.activities).toEqual([typed(activityAUri), typed(activityCUri, CURRENT_CID)]);
+  });
+
+  describe("when another writer changes the Project between the two reads, without project.cid", () => {
+    // A keeps its stored reference from the first read and C has to be read, so the Project is read
+    // again before the write, the read the write is guarded by.
+    const change = async (changed: LexMap) => {
+      const records: Record<string, LexMap> = { [projectUri]: stored };
+      let reads = 0;
+      const repo = fakeRepo({
+        existing: { [activityCUri]: CURRENT_CID },
+        records,
+        onRequest: (method) => {
+          if (method === "com.atproto.repo.getRecord" && ++reads === 2) {
+            records[projectUri] = changed;
+          }
+        },
+      });
+      // `error` stays undefined when the call succeeds, so a test that expects a write says so.
+      let error: unknown;
+      await updateProject(repo.context, {
+        project: { uri: projectUri },
+        activities: [{ activity: { uri: activityAUri } }, { activity: { uri: activityCUri } }],
+      }).catch((e: unknown) => {
+        error = e;
+      });
+      return { repo, error };
+    };
+
+    it("fails with InvalidSwap, writing nothing, when an Activity that kept its stored reference was re-pinned", async () => {
+      const { repo, error } = await change({
+        ...stored,
+        items: [
+          listed(activityAUri, "3", OTHER_CID),
+          listed(activityBUri),
+          listed(featureUri, "1"),
+        ],
+      });
+
+      expect(error).toBeInstanceOf(WriteRejectedError);
+      expect(error).toMatchObject({ status: 400, code: "InvalidSwap", attempted: [] });
+      expect((error as Error).message).toMatch(
+        new RegExp(`no longer holds ${activityAUri} with the CID \\(${CID}\\).*now ${OTHER_CID}`),
+      );
+      expect((error as Error).message).toMatch(/Read the Project afresh and call again\./);
+      expect(repo.puts).toHaveLength(0);
+    });
+
+    it("fails with InvalidSwap when an Activity that kept its stored reference was removed", async () => {
+      const { repo, error } = await change({
+        ...stored,
+        items: [listed(activityBUri), listed(featureUri, "1")],
+      });
+
+      expect(error).toMatchObject({ code: "InvalidSwap" });
+      expect((error as Error).message).toMatch(
+        new RegExp(`${activityAUri} is no longer in the Project ${projectUri}`),
+      );
+      expect(repo.puts).toHaveLength(0);
+    });
+
+    it("still writes when the change is to another field, taking the weights from the second read", async () => {
+      const { repo, error } = await change({
+        ...stored,
+        title: "Edited concurrently",
+        items: [listed(activityAUri, "8"), listed(activityBUri), listed(featureUri, "1")],
+      });
+
+      expect(error).toBeUndefined();
+      expect(repo.puts[0]?.value.title).toBe("Edited concurrently");
+      expect(repo.puts[0]?.value.items).toEqual([
+        listed(activityAUri, "8"),
+        listed(activityCUri, undefined, CURRENT_CID),
+        listed(featureUri, "1"),
+      ]);
+    });
+  });
+
+  describe("when an Activity is listed more than once with different CIDs", () => {
+    const pinnedTwice: LexMap = {
+      ...baseProject,
+      items: [
+        listed(activityAUri, "2"),
+        listed(activityBUri),
+        listed(activityAUri, "7", OTHER_CID),
+      ],
+    };
+
+    it("keeps the CID of the stored occurrence each entry is matched with, without reading the Activity", async () => {
+      const { context, requests, puts } = fakeRepo({ records: { [projectUri]: pinnedTwice } });
+
+      await updateProject(context, {
+        project: { uri: projectUri },
+        activities: [{ activity: { uri: activityAUri } }, { activity: { uri: activityAUri } }],
+      });
+
+      expect(methods(requests)).toEqual([
+        "com.atproto.repo.getRecord",
+        "com.atproto.repo.putRecord",
+      ]);
+      expect(puts[0]?.value.items).toEqual([
+        listed(activityAUri, "2"),
+        listed(activityAUri, "7", OTHER_CID),
+      ]);
+    });
+
+    it("reads the Activity for an occurrence beyond the stored count, and gives it no weight", async () => {
+      const { context, requests, puts } = fakeRepo({
+        existing: { [activityAUri]: CURRENT_CID },
+        records: { [projectUri]: pinnedTwice },
+      });
+
+      await updateProject(context, {
+        project: { uri: projectUri },
+        activities: [
+          { activity: { uri: activityAUri } },
+          { activity: { uri: activityAUri } },
+          { activity: { uri: activityAUri } },
+        ],
+      });
+
+      expect(methods(requests)).toEqual([
+        "com.atproto.repo.getRecord", // the Project
+        "com.atproto.repo.getRecord", // the third A, which the Project does not list a third time
+        "com.atproto.repo.getRecord", // the Project again, before the write
+        "com.atproto.repo.putRecord",
+      ]);
+      expect(puts[0]?.value.items).toEqual([
+        listed(activityAUri, "2"),
+        listed(activityAUri, "7", OTHER_CID),
+        listed(activityAUri, undefined, CURRENT_CID),
+      ]);
+    });
+  });
+
+  it("keeps the other fields of a stored Activity item, and gives a new item only an identifier and a weight", async () => {
+    const withNote: LexMap = {
+      ...baseProject,
+      items: [
+        { ...listed(activityAUri, "3"), note: "kept" },
+        { ...listed(activityBUri, "4"), note: "dropped with its item" },
+        { ...listed(featureUri, "1"), note: "kept as it is" },
+      ],
+    };
+    const { context, puts } = fakeRepo({
+      records: { [projectUri]: withNote },
+      existing: { [activityDUri]: CURRENT_CID },
+    });
+
+    await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [
+        { activity: { uri: activityDUri }, weight: "9" }, // not listed: a new item
+        { activity: { uri: activityAUri }, weight: null }, // listed: weight cleared, `note` kept
+      ],
+    });
+
+    expect(puts[0]?.value.items).toEqual([
+      listed(activityDUri, "9", CURRENT_CID),
+      { ...listed(activityAUri), note: "kept" },
+      { ...listed(featureUri, "1"), note: "kept as it is" },
+    ]);
+  });
+
+  it("does not match a stored item that names the Activity with a handle, so none of its fields carry over", async () => {
+    const handleUri = `at://alice.example.com/${ACTIVITY}/3jzfcijpj2z2a`;
+    const withHandle: LexMap = {
+      ...baseProject,
+      items: [{ ...listed(handleUri, "4"), note: "stays with the handle form" }],
+    };
+    const { context, puts } = fakeRepo({
+      records: { [projectUri]: withHandle },
+      existing: { [activityAUri]: CURRENT_CID },
+    });
+
+    await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityAUri } }],
+    });
+
+    expect(puts[0]?.value.items).toEqual([listed(activityAUri, undefined, CURRENT_CID)]);
+  });
+});

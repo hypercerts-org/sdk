@@ -21,13 +21,12 @@ import {
 import {
   assertNoSelfItem,
   buildPatchedCollectionMetadata,
-  collectionItem,
   collectionMetadataSchemaFields,
   MAX_COLLECTION_ITEMS,
   type PatchResolution,
   planCollectionMetadataSlots,
   type RecordTarget,
-  resolveReplacementWeights,
+  replacementItems,
   storedItemRefs,
   summariseCollectionMetadata,
 } from "./collection-record.js";
@@ -37,9 +36,8 @@ import {
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values; `null` removes an optional field.
- * `type`, `createdAt`, other `signatures` and any extra fields on the stored record are always
- * preserved untouched, and `type` cannot be changed; the stored `createdVia` is replaced, see
- * {@link updateCollection}.
+ * `type`, `createdAt` and any extra fields on the stored record are always preserved untouched,
+ * and `type` cannot be changed.
  *
  * `items` replaces the whole list: the list you pass becomes the stored list, in that order, so one
  * call can reorder, reweight, add and remove items. {@link addCollectionItems},
@@ -94,30 +92,29 @@ export interface UpdateCollectionInput {
    * The new list of items, in order (at most 1,000), each as in {@link createCollection}: a new
    * Activity, Feature or child Collection (`{ activity }`, `{ feature }`, `{ collection }`) or
    * `{ uri }` of an existing record of any lexicon, with an optional `weight`. The list replaces the
-   * stored one: an item you leave out is removed. Only `itemIdentifier` and `itemWeight` are stored,
-   * so extra fields on stored items are not kept. Omitted: the items are kept. `null`: the `items`
-   * field is removed. `[]`: the Collection is left with an empty list.
+   * stored one: an item you leave out is removed. Omitted: the items are kept. `null`: the `items`
+   * field is removed. `[]`: the Collection is left with an empty list. Nothing is deduplicated: the
+   * list is stored as given, so the same `{ uri }` twice gives two items. A Collection cannot list
+   * itself. A Project is a Collection of type `project`, so on a Project this replaces all its
+   * items, not only its Activities (see {@link updateProject} to replace only those).
    *
-   * An existing `{ uri }` without `weight` keeps the weight the Collection stores for that URI;
-   * `weight: null` stores none and a string sets it. When the Collection lists a record more than
-   * once, entries and stored items are matched by occurrence: the first entry for a URI takes the
-   * weight of the first stored item with that URI (none, when that item has none), the second entry
-   * the second's, and entries beyond the stored count get none. An entry with its own `weight` still
-   * counts as an occurrence. A new Activity, Feature or Collection never takes a weight: without
-   * `weight` it has none. The stored weights are those of the read the write is built from, so with
-   * `collection.cid` they are the weights of that version. URIs are compared as exact strings and no
-   * handle is resolved: a stored item that names a record with a handle
-   * (`at://alice.example.com/...`) does not match the entry that names it with its DID, so pass
-   * `weight` when you replace such an item.
+   * An existing `{ uri }` that the Collection already lists keeps what the Collection stores for
+   * it: its `weight` when the entry omits it (`null` stores none, a string sets it), the CID its
+   * item pins, and any other fields of the item. It is not read again, so a listed record that was
+   * deleted since can be kept. That CID can be older than the record's current one, and one call
+   * cannot refresh it: to pin the current CID, remove the item in one call and add it again in
+   * another. Any other `{ uri }` is read to pin its current CID, and a new Activity, Feature or
+   * Collection has no weight unless it sets one.
    *
-   * An existing `{ uri }` that the Collection already lists keeps the CID that item stores (the
-   * stored item it is matched with by occurrence, as for the weight) and is not read again; any
-   * other `{ uri }` is read to pin its current CID. That CID can be older than the record's current
-   * one, and one call cannot refresh it: to pin the current CID, remove the item in one call and add
-   * it again in another. Nothing is deduplicated: the list is stored as given, so the same `{ uri }`
-   * twice gives two items. A Collection cannot list itself. A Project is a Collection of type
-   * `project`, so on a Project this replaces all its items, not only its Activities (see
-   * {@link updateProject} to replace only those).
+   * When the Collection lists a record more than once, entries and stored items are matched by
+   * occurrence: the first entry for a URI takes the first stored item with that URI (its weight,
+   * CID and fields; none, when it has no weight), the second entry the second's, and entries beyond
+   * the stored count are new. An entry with its own `weight` still counts as an occurrence. The
+   * stored items are those of the read the write is built from, so with `collection.cid` they are
+   * the items of that version. URIs are compared as exact strings and no handle is resolved: a
+   * stored item that names a record with a handle (`at://alice.example.com/...`) does not match the
+   * entry that names it with its DID. Such an item can be removed (leave it out) but not kept or
+   * reordered: pass the DID form, with `weight` if it had one.
    */
   items?: readonly UpdateCollectionItemInput[] | null | undefined;
 }
@@ -134,8 +131,8 @@ type ClearableWeight<T> = T extends unknown
   ? Omit<T, "weight"> & {
       /**
        * A positive decimal as a string, such as `"2"` or `"0.5"`, kept as written. Up to 100 chars.
-       * Omitted: an existing `{ uri }` keeps the weight the Collection stores for it (see
-       * {@link UpdateCollectionInput.items}); a new record has none. `null`: no weight.
+       * Omitted: an existing `{ uri }` keeps the weight the Collection stores for it, a new record
+       * has none (see {@link UpdateCollectionInput.items}). `null`: no weight.
        */
       weight?: string | null | undefined;
     }
@@ -180,7 +177,7 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
 /**
  * Updates an existing `org.hypercerts.collection` record in the signed-in account's repository (or
  * an organization's with `{ repo: orgDid }`): its metadata and, with `items`, its whole list of
- * items. Preserves `type`, `createdAt`, other `signatures` and any untouched fields.
+ * items. Preserves `type`, `createdAt` and any untouched fields.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -224,13 +221,7 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  * @throws {@link Error} The client is not authenticated, or a blob upload failed.
  *
  * @remarks
- * Signatures: the Collection's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
- * {@link createSDKContext}) a new one, for the updated Collection, is signed before the write and
- * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
- * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either. Records the call creates, such as a new location or item, are signed like any record this
- * SDK creates.
+ * The record's `createdVia` signature is replaced: see {@link CreateSDKContextOptions.signer}.
  *
  * `{ uri }` values in `description`, `location`, `tags` and `items` are strong references: each
  * record is read to pin its current CID, except an item `{ uri }` that the Collection already
@@ -238,12 +229,12 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  * strings in `avatar` and `banner` are stored as given and never fetched.
  *
  * `items` stores the list you pass as given, in that order and without removing duplicates; how its
- * entries are matched with the stored items, for the weights and CIDs they keep, is described at
- * {@link UpdateCollectionInput.items}. The items are validated before anything is uploaded or
- * written (their shape, the 1,000 limit and an item that is the Collection itself before any
- * request; the limit of 200 records in one write, for new records, after the first read of the
- * Collection). If another writer changes the stored reference of an item that kept it, or removes
- * that item, while the call runs, the call fails with `InvalidSwap` and writes nothing.
+ * entries are matched with the stored items, for the weights, CIDs and fields they keep, is
+ * described at {@link UpdateCollectionInput.items}. The items are validated before anything is
+ * uploaded or written (their shape, the 1,000 limit and an item that is the Collection itself
+ * before any request; the limit of 200 records in one write, for new records, after the first read
+ * of the Collection). If another writer changes the stored reference of an item that kept it, or
+ * removes that item, while the call runs, the call fails with `InvalidSwap` and writes nothing.
  *
  * When the call only updates fields on the Collection itself (no new `location`, `tags` or inline
  * items created), it sends a single `putRecord` guarded by `swapRecord` so unrelated writes to the
@@ -386,9 +377,5 @@ function withPatchedItems(
     return rest;
   }
   if (planned === undefined || skipSlots || refOf === undefined) return record;
-  const weights = resolveReplacementWeights(current.items ?? [], planned);
-  return {
-    ...record,
-    items: planned.map((item, i) => collectionItem(refOf(item.slot), weights[i])),
-  };
+  return { ...record, items: replacementItems(current.items ?? [], planned, refOf) };
 }

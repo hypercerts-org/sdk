@@ -113,19 +113,19 @@ const updated = await updateProject(context, {
 
 - At least one field besides `project`. `title` can't be `null`. `type` and `items` throw `TypeError`, as does a stored Collection whose `type` is not `"project"` (use `updateCollection`). To replace every item of the Project, Activities included, pass `items` to `updateCollection` instead of `activities` (it replaces the whole list, in your order).
 - `project`: `{ uri, cid? }`, not the whole result of `createProject` (`TypeError`).
-- `activities`: `{ activity: new data | { uri }, weight?: string | null }[]`. Replaces the Activity items, not `null`; `[]` stores `items: []` when no other items remain; at most 1000 items in all. Other items (Features, nested Collections) stay in order: the new Activities take the first stored Activity's place, earlier items stay before them, the rest follow. Change those with `addCollectionItems` / `removeCollectionItems`, or replace the whole list with `updateCollection` `items`.
-  - `weight` on `{ uri }`: omitted keeps the stored weight of that URI, `null` removes it, a string sets it. A new Activity has none unless you set one.
-  - An Activity listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the 1st stored weight for it (none if that item has none), the 2nd the 2nd, extra entries none. An entry with its own `weight` still counts.
-  - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) is replaced but its weight is not carried to the DID form. Pass `weight` then.
+- `activities`: `{ activity: new data | { uri }, weight?: string | null }[]`. Replaces the Activity items, not `null`; `[]` stores `items: []` when no other items remain; at most 1000 items in all. Features and nested Collections stay: see [Where Activities go](#where-activities-go).
+  - An Activity the Project already lists keeps what the Project stores for it: its weight when `weight` is omitted (`null` removes it, a string sets it), the CID its item pins, and any other fields of the item. It is not read again, so a listed Activity that was deleted since can be kept. That CID can be older than the Activity's current one, and one call cannot refresh it: to pin the current CID, remove the Activity in one call and add it again in another. Any other `{ uri }` is read and pinned at its current CID; a new Activity has no weight unless you set one.
+  - An Activity listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the weight, CID and fields of the 1st stored item for it (no weight if that item has none), the 2nd the 2nd's, extra entries are new. An entry with its own `weight` still counts.
+  - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) does not match its DID form, so nothing carries over from it. Leaving it out removes it; to keep it, pass the DID form, with `weight` if it had one.
 - `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
 - `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `location`: new data | `{ uri }` | null
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 - `avatar`, `banner`: `Blob`/`File` | URL string | null
-- `{ uri }` values (`activities`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `avatar` and `banner` are stored as given.
-- Doesn't touch `type`, `createdAt`, unknown fields, or non-Activity items (beyond the order above).
+- `{ uri }` values (`activities`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. The exception is an Activity the Project already lists (above). URL strings in `avatar` and `banner` are stored as given.
+- Doesn't touch `type`, `createdAt`, unknown fields, or non-Activity items (beyond the order below).
 - With `project.cid`: fails (`InvalidSwap`) unless the Project is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
-- Without `cid`: builds on the latest read, weights included; the Project itself conflicts only if it changes right before the write.
+- Without `cid`: builds on the latest read, weights included; the Project itself conflicts only if it changes right before the write. An `activities` entry that kept the CID the Project stored for it also fails (`InvalidSwap`) if another writer re-pinned or removed that Activity while the call ran, and so does a Project that stopped being a Project: read it afresh and call again.
 - New records (a new Activity, location or tag) are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Project is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Project, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
@@ -142,9 +142,24 @@ const updated = await updateProject(context, {
 | `avatar` / `banner`      | `string \| Blob \| null`               | Optional. URL stored as is, uploaded image (5 MB / 10 MB), or `null` to clear.                                |
 | `location`               | `LocationInput \| { uri } \| null`     | Optional. New or existing `app.certified.location`, or `null` to clear.                                       |
 | `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20; `[]` stores an empty list; only `null` removes the field.                         |
-| `activities`             | `UpdateProjectActivityInput[]`         | Optional. Replaces the Project's Activity items; non-Activity items stay. At most 1000 in all. `{ activity, weight?: string \| null }`: an omitted `weight` on `{ uri }` keeps the stored one, `null` removes it, a new Activity has none. `[]` removes the Activities and stores `items: []` if no other items remain. Not `null`. |
+| `activities`             | `UpdateProjectActivityInput[]`         | Optional. Replaces the Project's Activity items; non-Activity items stay. At most 1000 in all. `{ activity, weight?: string \| null }`: a listed Activity keeps its stored weight (omitted `weight`), CID and fields; `null` removes the weight, a new Activity has none. `[]` removes the Activities and stores `items: []` if no other items remain. Not `null`. |
 
 Not accepted: `type` and `items` (`TypeError`). Omitted fields keep their stored values.
+
+### Where Activities go
+
+`updateProject` cannot move an Activity relative to a Feature or a nested Collection. The operations place items differently:
+
+| Operation | Activities | Other items |
+| - | - | - |
+| `createProject` | In `activities` order. | None: a Project has only Activities when created. |
+| `addActivityToProject` | Appended last. | Untouched. |
+| `updateProject` `activities` | Take the first stored Activity's place, in your order; after all other items when there is none. | Those before the first Activity stay before; the rest, also those between Activities, follow. |
+| `updateCollection` `items` | As given: the whole list is yours. | Replaced with it, so list a Feature or Collection to keep it. |
+| `addCollectionItems` | Appended in order. | Untouched. |
+| `removeCollectionItems` | Every matching item is removed. | Untouched. |
+
+To put a Feature between Activities, or to move an Activity after one, replace the whole list with `updateCollection` `items`.
 
 ## addActivityToProject
 

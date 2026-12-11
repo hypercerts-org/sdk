@@ -200,26 +200,32 @@ export function matchStoredItems(
 }
 
 /**
- * Resolves the `itemWeight` to store for each entry of a list that replaces some of a Collection's
- * items, for the operations whose entries may leave `weight` out to keep the stored one. `stored`
- * are the items being replaced, in stored order; the result has one weight per entry, `undefined`
- * for none.
+ * The items to store for a list that replaces some of a Collection's items, one per entry, for the
+ * operations whose entries may leave `weight` out to keep the stored one. `stored` are the items
+ * being replaced, in stored order.
  *
- * - A string `weight` is used as given, and `null` stores no weight.
- * - An omitted `weight` takes the weight of the stored item the entry is matched with (see
- *   {@link matchStoredItems}: by URI and occurrence, none when that item has none). An entry with
- *   its own `weight` or `null` still counts as an occurrence, so it does not change which stored
- *   item the later entries for that URI are matched with.
- * - An entry that creates a record never takes a weight: it is new, so nothing stored is its.
+ * An entry that is matched with a stored item (see {@link matchStoredItems}: by URI and occurrence)
+ * is built from that item, so fields the SDK does not know survive a reorder or a reweight. Its
+ * `itemIdentifier` is `refOf(slot)`, and its `itemWeight`:
+ * - a string `weight` is used as given, and `null` stores no weight;
+ * - an omitted `weight` takes the weight of the matched item (none, when that item has none). An
+ *   entry with its own `weight` or `null` still counts as an occurrence, so it does not change which
+ *   stored item the later entries for that URI are matched with.
+ *
+ * An entry that creates a record, or an existing one the Collection does not list, matches no item:
+ * it is new, so it has an identifier and the weight it was given, nothing else.
  */
-export function resolveReplacementWeights(
+export function replacementItems(
   stored: StoredItems,
   entries: readonly { readonly slot: Slot; readonly weight: string | null | undefined }[],
-): (string | undefined)[] {
+  refOf: ReferenceOf,
+): StoredItem[] {
   const matched = matchStoredItems(stored, entries);
-  return entries.map(({ weight }, i) =>
-    weight === null ? undefined : (weight ?? matched[i]?.itemWeight),
-  );
+  return entries.map(({ slot, weight }, i) => {
+    const previous = matched[i];
+    const itemWeight = weight === null ? undefined : (weight ?? previous?.itemWeight);
+    return compact({ ...previous, itemIdentifier: refOf(slot), itemWeight });
+  });
 }
 
 /**
