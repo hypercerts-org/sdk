@@ -3,7 +3,7 @@
 ---
 
 - `addActivityToCollection` and `addActivityToProject` take `collection` / `project` as `{ uri, cid? }` and fail with `InvalidSwap` if the record no longer has that `cid`.
-- `updateProject` `activities` keeps the stored CID, weight and item fields of an Activity the Project already lists, as `updateCollection` `items` does. It is not read again, so a deleted one can be kept; `InvalidSwap` if another writer re-pins or removes it meanwhile.
+- `updateProject` `activities` keeps the stored CID and item fields of an Activity the Project already lists, and its weight unless the entry sets or clears it, as `updateCollection` `items` does. It is not read again, so a deleted one can be kept; `InvalidSwap` if another writer re-pins or removes it meanwhile.
 - `updateCollection` `items` and `updateProject` `activities` keep fields the SDK does not know on a stored item that an entry matches.
 - `createProject` throws `TypeError` for `activities: []`. Omit `activities` for the default Activity.
 - A Collection that stops being a Project while `updateProject` or `addActivityToProject` runs fails with `InvalidSwap`, not `TypeError`.
