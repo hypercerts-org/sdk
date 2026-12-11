@@ -240,6 +240,40 @@ export class PermissionError extends Error {
 }
 
 /**
+ * The signer threw, or returned a signature the SDK could see was unusable, so it stopped before
+ * writing any record.
+ *
+ * @remarks
+ * Thrown while preparing a record for a context created with a `signer` (see {@link createSDKContext}),
+ * and by `signRecord` in `@hypercerts-org/sdk/signature`. `key` is the signer's key reference, and
+ * `message` says what was wrong and what to change. A signer must return a raw 64-byte (`r` then
+ * `s`) low-S ECDSA signature over SHA-256 of the CID bytes. `cause` holds the error the signer
+ * threw, if it threw one.
+ *
+ * What the SDK can see depends on the key. Every signature must be 64 bytes. Only for a `did:key`
+ * is the signature also verified against the key and checked for low-S; for a `did:web` or
+ * `did:plc` key the SDK makes no network call, so a wrong key or a high-S signature is not
+ * detected, and no `SignatureError` is thrown for it. A `did:key` of a type atproto does not
+ * support (anything but secp256k1 and P-256, such as Ed25519) is not a `SignatureError`: the
+ * signer is refused with a `TypeError` when it is set up.
+ *
+ * Nothing was written. Blobs uploaded before the failure stay uploaded: the SDK uploads a record's
+ * files just before it signs that record, and does not undo uploads. Fix the signer (a KMS that
+ * returns DER signatures is a likely cause, and for a `did:key` so are high-S ones) and call again;
+ * the SDK does not retry.
+ */
+export class SignatureError extends Error {
+  override readonly name: string = "SignatureError";
+  /** The signer's key reference, for example `did:web:app.example#signing-key`. */
+  readonly key: string;
+
+  constructor(message: string, details: { readonly key: string }, options?: ErrorOptions) {
+    super(message, options);
+    this.key = details.key;
+  }
+}
+
+/**
  * Why a read the SDK makes before a write (a referenced record, its PDS, the repository's latest
  * commit, or whether a chosen key is free) failed:
  * - `"not_found"`: the record or DID document does not exist, or the DID is gone (HTTP 404 or 410);
