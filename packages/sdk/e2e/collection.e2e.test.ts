@@ -484,3 +484,75 @@ describe("updateCollection, addCollectionItems and removeCollectionItems", () =>
     expect(emptyStored.items).toEqual([]);
   });
 });
+
+describe("updateCollection with items", () => {
+  it("replaces the list in one write: reorders, reweights, removes, adds a record and a new Activity, keeps stored weights, then empties and clears it", async () => {
+    const [first, second, third] = [
+      await createActivity(user.context, base()),
+      await createActivity(user.context, base()),
+      await createActivity(user.context, base()),
+    ];
+    const created = await createCollection(user.context, {
+      type: "portfolio",
+      title: unique("E2E collection"),
+      items: [
+        { uri: first.uri, weight: "1" },
+        { uri: second.uri, weight: "2" },
+      ],
+    });
+
+    // `third` first, `first` reweighted and moved, `second` dropped, and a new Activity created in
+    // the same write.
+    const replaced = await updateCollection(user.context, {
+      collection: refOnly(created),
+      items: [
+        { uri: third.uri, weight: "5" },
+        { uri: first.uri, weight: "3" },
+        { activity: base() },
+      ],
+    });
+
+    expect(replaced.items?.map((item) => item.created)).toEqual([false, false, true]);
+    const stored = await expectStored(user.client, replaced);
+    expect(stored.type).toBe("portfolio");
+    const items = itemsOf(stored);
+    expect(items.map((item) => item.itemIdentifier.uri)).toEqual([
+      third.uri,
+      first.uri,
+      replaced.items?.[2]?.uri,
+    ]);
+    expect(items.map((item) => item.itemWeight)).toEqual(["5", "3", undefined]);
+    // `first` is listed at the CID the Collection already stored for it.
+    expect(items[1]?.itemIdentifier).toEqual(refOnly(first));
+    await expectReferencesResolve(user.client, stored);
+
+    // Reordering without weights keeps the stored ones, and `null` removes one.
+    const reordered = await updateCollection(user.context, {
+      collection: refOnly(replaced),
+      items: [{ uri: first.uri }, { uri: third.uri, weight: null }],
+    });
+    const reorderedItems = itemsOf(await expectStored(user.client, reordered));
+    expect(reorderedItems.map((item) => item.itemIdentifier.uri)).toEqual([first.uri, third.uri]);
+    expect(reorderedItems.map((item) => item.itemWeight)).toEqual(["3", undefined]);
+
+    const emptied = await updateCollection(user.context, {
+      collection: refOnly(reordered),
+      items: [],
+    });
+    expect(itemsOf(await expectStored(user.client, emptied))).toEqual([]);
+
+    const cleared = await updateCollection(user.context, {
+      collection: refOnly(emptied),
+      items: null,
+    });
+    expect("items" in (await expectStored(user.client, cleared))).toBe(false);
+
+    // The old version is no longer the current one.
+    const staleError = await updateCollection(user.context, {
+      collection: refOnly(replaced),
+      items: [{ uri: first.uri }],
+    }).catch((err: unknown) => err);
+    expect(staleError).toBeInstanceOf(WriteRejectedError);
+    expect((staleError as WriteRejectedError).code).toBe("InvalidSwap");
+  });
+});

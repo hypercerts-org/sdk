@@ -111,9 +111,9 @@ const updated = await updateProject(context, {
 });
 ```
 
-- At least one field besides `project`. `title` can't be `null`. `type` and `items` throw `TypeError`, as does a stored Collection whose `type` is not `"project"` (use `updateCollection`).
+- At least one field besides `project`. `title` can't be `null`. `type` and `items` throw `TypeError`, as does a stored Collection whose `type` is not `"project"` (use `updateCollection`). To replace every item of the Project, Activities included, pass `items` to `updateCollection` instead of `activities` (it replaces the whole list, in your order).
 - `project`: `{ uri, cid? }`, not the whole result of `createProject` (`TypeError`).
-- `activities`: `{ activity: new data | { uri }, weight?: string | null }[]`. Replaces the Activity items, not `null`; `[]` stores `items: []` when no other items remain; at most 1000 items in all. Other items (Features, nested Collections) stay in order: the new Activities take the first stored Activity's place, earlier items stay before them, the rest follow. Change those with `addCollectionItems` / `removeCollectionItems`.
+- `activities`: `{ activity: new data | { uri }, weight?: string | null }[]`. Replaces the Activity items, not `null`; `[]` stores `items: []` when no other items remain; at most 1000 items in all. Other items (Features, nested Collections) stay in order: the new Activities take the first stored Activity's place, earlier items stay before them, the rest follow. Change those with `addCollectionItems` / `removeCollectionItems`, or replace the whole list with `updateCollection` `items`.
   - `weight` on `{ uri }`: omitted keeps the stored weight of that URI, `null` removes it, a string sets it. A new Activity has none unless you set one.
   - An Activity listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the 1st stored weight for it (none if that item has none), the 2nd the 2nd, extra entries none. An entry with its own `weight` still counts.
   - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) is replaced but its weight is not carried to the DID form. Pass `weight` then.
