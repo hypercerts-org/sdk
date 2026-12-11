@@ -1,4 +1,4 @@
-import { l, type RecordKeyString } from "@atproto/lex";
+import { l } from "@atproto/lex";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import {
   type ActivityEntryResult,
@@ -6,27 +6,23 @@ import {
   planActivityEntry,
 } from "../activity/activity-entry.js";
 import type { SDKContext } from "../context.js";
-import {
-  type BuildContext,
-  createBuildContext,
-  parseInput,
-  prepareUpdated,
-} from "../internal/build-context.js";
+import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
 import { strictObject } from "../internal/input.js";
-import type { PreparedRecord } from "../internal/prepare-record.js";
-import { parseOwnTargetUri } from "../internal/record-update.js";
-import { readRecord, type StoredRecord, type StrongRef } from "../internal/resolve-record-ref.js";
+import { type ReadStage, rereadStage } from "../internal/patch.js";
+import { recordTarget } from "../internal/record-target.js";
+import { type ParsedRecordTarget, parseOwnTargetUri } from "../internal/record-update.js";
+import type { StoredRecord, StrongRef } from "../internal/resolve-record-ref.js";
 import { type Planned, prepareSlots } from "../internal/slots.js";
-import { readCommitGuard, submitWrites } from "../internal/submit-writes.js";
+import { readCommitGuard } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
 import {
+  appendRetryAdvice,
   assertCollectionCapacity,
   collectionItem,
+  readOwnCollection,
   selectItemsToAdd,
-  validateStoredCollection,
+  submitCollectionUpdate,
 } from "./collection-record.js";
-
-const collectionRef = strictObject({ uri: l.string() });
 
 /**
  * How one public operation names the Collection it adds to, and what else it requires of it.
@@ -35,22 +31,30 @@ const collectionRef = strictObject({ uri: l.string() });
  * the words of their messages and in the Project's check of the Collection's `type`.
  */
 interface AddActivityTarget {
-  /** The input field that holds the `{ uri }`, as the caller wrote it: "collection" or "project". */
+  /** The input field that holds the `{ uri, cid? }`, as the caller wrote it: "collection" or "project". */
   readonly field: string;
   /** What the record is called in messages: "Collection" or "Project". */
   readonly noun: string;
   /**
-   * Refuses a stored Collection this operation does not take: throws a TypeError that says what to
-   * do instead. Runs on both reads of the Collection, because only the second is guarded.
+   * Refuses a stored Collection this operation does not take, by throwing a `StoredRecordRefusal`
+   * that says what to do instead. Runs on both reads of the Collection, because only the second is
+   * guarded; on the second it is reported as `InvalidSwap`.
    */
   readonly check?: (stored: collection.Main, uri: string) => void;
 }
 
-/** What both public operations return: the Collection, the Activity, and whether nothing was written. */
-type AddActivityResult = StrongRef & { activity: ActivityEntryResult; skipped: boolean };
+/**
+ * What both public operations return: the Collection, the Activity, and how many items were added
+ * (`1`) or skipped (`1`, when the Activity was already an item and nothing was written).
+ */
+type AddActivityResult = StrongRef & {
+  activity: ActivityEntryResult;
+  added: 0 | 1;
+  skipped: 0 | 1;
+};
 
 /**
- * Adds one Activity, new or existing, to a Collection in the signed-in account's repo, in one atomic
+ * Adds one Activity, new or existing, to a Collection in the repository written to, in one atomic
  * write guarded against a concurrent change to the Collection.
  *
  * Order, so that a mistake costs as little as possible:
@@ -69,8 +73,12 @@ type AddActivityResult = StrongRef & { activity: ActivityEntryResult; skipped: b
  * 5. new records and the Collection go in one `applyWrites`; the Collection alone in one `putRecord`
  *    with `swapRecord`, which other writes to the account do not fail.
  *
- * Throws TypeError for input the caller must change, Error for anything unreadable or a Collection
- * that cannot take the item, and what `submitWrites` throws.
+ * The reads are `readOwnCollection`'s, as in `addCollectionItems`: a `cid` the caller pinned is
+ * checked on both, and a Collection the operation refuses is a TypeError on the first and
+ * `InvalidSwap` on the second. The write is `submitCollectionUpdate`'s.
+ *
+ * Throws TypeError for input the caller must change, Error for a Collection that cannot take the
+ * item, RecordResolutionError for anything unreadable, and what `submitCollectionUpdate` throws.
  *
  * The second read of step 4 is checked for a listed Activity again, as `addCollectionItems` does,
  * because another writer may have added it since the first read; the call then writes nothing, but
@@ -84,15 +92,16 @@ export async function addActivity(
   options?: WriteOptions,
 ): Promise<AddActivityResult> {
   const build = createBuildContext(context, operation, options);
-  const {
-    uri,
-    activity: activityValue,
-    weight,
-    deduplicate,
-  } = parseAddInput(build, target.field, input);
-  const rkey = parseOwnTargetUri(build, target.field, collection.main.$type, target.noun, uri);
-  const planned = planActivityEntry(build, "input.activity", activityValue);
-  const first = await readCollection(context, build, target, uri, planned, deduplicate);
+  const parsed = parseAddInput(build, target.field, input);
+  const rkey = parseOwnTargetUri(
+    build,
+    `input.${target.field}`,
+    collection.main.$type,
+    target.noun,
+    parsed.target.uri,
+  );
+  const planned = planActivityEntry(build, "input.activity", parsed.activity);
+  const first = await readCollection(build, target, parsed, planned);
   if (first.skipped !== undefined) return first.skipped;
 
   // The records that need the network are read as late as possible, to keep the window in which
@@ -105,32 +114,51 @@ export async function addActivity(
   // Only a request that also creates records needs the whole repo's head: it is one `applyWrites`,
   // which has no per-record check. An update alone is guarded by the Collection's own CID.
   const head = await readCommitGuard(build, created);
-  const second = await readCollection(context, build, target, uri, planned, deduplicate);
+  const second = await readCollection(build, target, parsed, planned, rereadStage(build));
   if (second.skipped !== undefined) return second.skipped;
-  const item = collectionItem(refOf(planned.slot), weight);
-  const updated = await appendItem(build, target, second.current, rkey, item);
 
-  await submitWrites(build, [...created.values()], {
-    updates: [{ record: updated, swapRecord: second.stored.ref.cid, noun: target.noun }],
-    swapCommit: head,
-  });
-  return { ...updated.ref, activity: planned.result(created, refOf), skipped: false };
+  const item = collectionItem(refOf(planned.slot), parsed.weight);
+  const updated = await submitCollectionUpdate(
+    build,
+    { ...second.current, items: [...(second.current.items ?? []), item] },
+    rkey,
+    second.stored.ref.cid,
+    {
+      noun: target.noun,
+      creates: [...created.values()],
+      swapCommit: head,
+      ...appendRetryAdvice(
+        target.noun,
+        parsed.deduplicate,
+        [planned],
+        parsed.target.cid && `input.${target.field}.cid`,
+      ),
+    },
+  );
+  return { ...updated.ref, activity: planned.result(created, refOf), added: 1, skipped: 0 };
 }
 
-// The input of both public operations, which differ only in the name of the field that holds the
-// Collection's `{ uri }`: that, the Activity (checked by `planActivityEntry`), the weight of its
-// item and `deduplicate`.
-function parseAddInput(build: BuildContext, field: string, input: unknown) {
+// What both public operations take, which differ only in the name of the field that holds the
+// Collection's `{ uri, cid? }`: that, the Activity (checked by `planActivityEntry`), the weight of
+// its item and `deduplicate`.
+interface AddInput {
+  readonly target: ParsedRecordTarget;
+  readonly activity: unknown;
+  readonly weight: string | undefined;
+  readonly deduplicate: boolean;
+}
+
+function parseAddInput(build: BuildContext, field: string, input: unknown): AddInput {
   const shape: Record<string, l.Validator> = {
-    [field]: l.unknown(),
+    [field]: recordTarget,
     activity: l.unknown(),
     weight: entryWeight,
     deduplicate: l.optional(l.boolean()),
   };
   const parsed = parseInput(build, "input", strictObject(shape), input);
-  const { uri } = parseInput(build, `input.${field}`, collectionRef, parsed[field]);
   return {
-    uri,
+    // The shape above made `parsed[field]` a record target.
+    target: parsed[field] as ParsedRecordTarget,
     activity: parsed.activity,
     weight: parsed.weight as string | undefined,
     deduplicate: (parsed.deduplicate as boolean | undefined) ?? true,
@@ -148,20 +176,23 @@ interface ReadCollection {
 }
 
 async function readCollection(
-  context: SDKContext,
   build: BuildContext,
   target: AddActivityTarget,
-  uri: string,
+  { target: record, deduplicate }: AddInput,
   planned: Planned<ActivityEntryResult>,
-  deduplicate: boolean,
+  stage?: ReadStage,
 ): Promise<ReadCollection> {
-  const stored = await readRecord(context, uri, build.operation);
-  const current = validateStoredCollection(build, target.noun, stored, target.check);
+  const { stored, current } = await readOwnCollection(build, record, {
+    noun: target.noun,
+    field: `input.${target.field}`,
+    check: target.check,
+    stage,
+  });
   const listed = listedActivity(planned, current, deduplicate);
   if (listed !== undefined) {
     return { stored, current, skipped: skippedResult(stored, listed) };
   }
-  assertCollectionCapacity(build, target.noun, uri, current.items?.length ?? 0, 1);
+  assertCollectionCapacity(build, target.noun, stored.ref.uri, current.items?.length ?? 0, 1);
   return { stored, current, skipped: undefined };
 }
 
@@ -184,26 +215,5 @@ function listedActivity(
 // The result of a call that wrote nothing because the Activity was already an item: the Collection
 // as read, and the Activity as the Collection lists it.
 function skippedResult({ ref }: StoredRecord, activity: StrongRef): AddActivityResult {
-  return { ...ref, activity: { ...activity, created: false }, skipped: true };
-}
-
-type Item = NonNullable<collection.Main["items"]>[number];
-
-// The Collection as it will be written: the stored record with `item` added at the end of `items`
-// and everything else untouched.
-async function appendItem(
-  build: BuildContext,
-  target: AddActivityTarget,
-  current: collection.Main,
-  rkey: RecordKeyString,
-  item: Item,
-): Promise<PreparedRecord> {
-  const items = current.items ?? [];
-  return prepareUpdated(
-    build,
-    target.noun,
-    collection.main,
-    { ...current, items: [...items, item] },
-    rkey,
-  );
+  return { ...ref, activity: { ...activity, created: false }, added: 0, skipped: 1 };
 }

@@ -83,3 +83,31 @@ export function resolutionFailure(
       : { target, reason: resolutionReason(error) };
   return new RecordResolutionError(message, details, { cause: error });
 }
+
+/**
+ * Adds to a failed read of a record the input points at the input that holds its URI (`field`) and
+ * what to do, by `reason`. Other errors pass through. A read made for several inputs is shared, so
+ * each input adds its own field to its copy of the error.
+ *
+ * The advice fits any input that holds a record, required or not: it asks for the URI or the
+ * record to be checked, and does not offer to leave the input out.
+ */
+export function locateRead(error: unknown, field: string): unknown {
+  if (!(error instanceof RecordResolutionError)) return error;
+  return new RecordResolutionError(
+    `${error.message} It was passed in ${field}. ${readAdvice(error.reason)}`,
+    { target: error.target, reason: error.reason },
+    { cause: error.cause },
+  );
+}
+
+function readAdvice(reason: RecordResolutionReason): string {
+  switch (reason) {
+    case "unavailable":
+      return "Call again.";
+    case "invalid":
+      return "Retrying will not help: the PDS refused the read or answered with something the SDK cannot use. Check the record.";
+    case "not_found":
+      return "Check the URI.";
+  }
+}

@@ -457,9 +457,15 @@ describe("createActivity description and facets", () => {
   ])("stores a description given as %s", async (_, description, stored, reads) => {
     const { context, requests, creates } = fakeRepo({ existing: { [documentUri]: CID } });
 
-    await createActivity(context, { ...base, description });
+    const result = await createActivity(context, { ...base, description });
 
     expect(writeOf(creates[0] ?? [], ACTIVITY).value.description).toEqual(stored);
+    // Only a `{ uri }` description is a record, so only it has a result, as `rights` has.
+    expect(result.description).toEqual(
+      description !== undefined && typeof description === "object" && "uri" in description
+        ? { uri: documentUri, cid: CID, created: false }
+        : undefined,
+    );
     expect(methods(requests).filter((method) => method.endsWith("getRecord"))).toHaveLength(reads);
   });
 

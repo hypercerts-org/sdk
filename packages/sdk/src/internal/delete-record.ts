@@ -1,14 +1,10 @@
-import type { CidString, l } from "@atproto/lex";
+import type { CidString, l, NsidString } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
 import type { WriteOptions } from "../write-options.js";
-import {
-  type BuildContext,
-  describeWrittenRepo,
-  parseOwnRecordUri,
-  startCall,
-} from "./build-context.js";
+import { type BuildContext, startCall } from "./build-context.js";
 import { strictObject } from "./input.js";
 import { type RecordTarget, recordTarget } from "./record-target.js";
+import { parseOwnTargetUri } from "./record-update.js";
 import { submitDelete } from "./submit-writes.js";
 
 /** Validated shape of a delete input after schema parsing: `cid`, when present, is a CID. */
@@ -28,7 +24,7 @@ export interface DeleteSpec<TField extends string> {
   /** Public operation name for error messages (for example `"deleteActivity"`). */
   readonly operation: string;
   /** Lexicon NSID of the only collection this operation may delete from. */
-  readonly collection: string;
+  readonly collection: NsidString;
   /** Input property holding the {@link RecordTarget}. */
   readonly field: TField;
   /** Cached schema from {@link deleteInputSchema}. */
@@ -64,7 +60,7 @@ export function deleterOf<
   TField extends keyof TInput & string = keyof TInput & string,
 >(
   operation: string,
-  collection: string,
+  collection: NsidString,
   field: TField,
   extra?: {
     readonly collectionHint?: string | undefined;
@@ -96,11 +92,9 @@ async function deleteOwnRecord<TField extends string>(
   const { build, parsed } = startCall(context, spec.operation, spec.schema, input, options);
   const { uri, cid: recordCid } = parsed[spec.field];
   const hint = spec.collectionHint ?? `Pass the URI of the ${spec.collection} record to delete.`;
-  parseOwnRecordUri(build, uri, spec.collection, {
-    collection: (actual) =>
-      `${build.operation}: ${uri} is a ${actual} record, not a ${spec.collection} record. ${hint} Nothing was sent.`,
-    repository: (did) =>
-      `${build.operation}: ${uri} is in the repository of ${did}, not of ${describeWrittenRepo(build)}. Only records in the repository written to can be deleted. Nothing was sent.`,
+  parseOwnTargetUri(build, `input.${spec.field}`, spec.collection, spec.collection, uri, {
+    verb: "deletes",
+    collectionHint: hint,
   });
   if (spec.beforeDelete !== undefined) {
     const decision = await spec.beforeDelete(build, { uri, cid: recordCid });

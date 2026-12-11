@@ -242,6 +242,22 @@ describe("removeCollectionItems", () => {
     expect(methods(requests).filter((method) => method.endsWith("putRecord"))).toHaveLength(1);
   });
 
+  it("tells a caller who pinned collection.cid to leave it out when calling again", async () => {
+    const { context } = fakeRepo({
+      records: { [collectionUri]: populatedStored },
+      putRecord: () => json(500, {}),
+    });
+
+    const error = await removeCollectionItems(context, {
+      collection: { uri: collectionUri, cid: await cidOf(populatedStored) },
+      items: [{ uri: itemC }],
+    }).catch((err: unknown) => err);
+
+    expect((error as Error).message).toMatch(
+      /again is safe: without input\.collection\.cid \(with it, a repeat fails with InvalidSwap once the first attempt applied, because the Collection no longer has that CID\), the call reads the Collection first.*writes nothing, most likely from the first attempt\./,
+    );
+  });
+
   it("gives the same safe-repeat advice when the outcome of a CGS write is unknown", async () => {
     const orgCollectionUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
     const { context } = fakeCgs({

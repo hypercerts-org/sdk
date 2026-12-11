@@ -68,6 +68,7 @@ const result = await createActivity(context, {
 });
 
 result.uri; // the Activity
+result.description; // { uri, cid, created: false }, only for a `description: { uri }`
 result.rights; // { uri, cid, created: true }
 result.locations[0]; // { uri, cid, created: true }
 result.contributors[0].identity; // { uri, cid, created: true }
@@ -256,7 +257,7 @@ const updated = await updateActivity(context, {
 - `workScope`: string | `{ expression, usedTags, version?, createdAt? }` | null. `usedTags` entries: new work-scope tag | `{ uri }`.
 - `rights`: new data | `{ uri }` | null
 - `locations`: (new data | `{ uri }`)[] | null. Replaces the list; `[]` stores an empty list, only `null` removes the field.
-- `contributors`: `{ identity, details?, weight? }[]` | null. Replaces the list, like `locations`. `identity`, `details`: new data | `{ uri }` | `{ inline }`.
+- `contributors`: `{ identity, details?, weight? }[]` | null. Replaces the list, like `locations`. `identity`, `details`: new data | `{ uri }` | `{ inline }`. Each entry is stored **as given**, `weight` included: an entry without `weight` has none, even if the Activity stored one for that contributor, and `weight` cannot be `null`. Pass every weight you want to keep. This differs from `updateCollection` `items` and `updateProject` `activities`, where an omitted `weight` keeps the stored one.
 - `{ uri }` values (`description`, `rights`, `locations`, `usedTags`, `contributors`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `image` are stored as given.
 - Doesn't touch `createdAt`, unknown fields, or Projects and Collections that point at the old version.
 - With `activity.cid`: fails (`InvalidSwap`) unless the Activity is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
@@ -279,7 +280,7 @@ const updated = await updateActivity(context, {
 | `startDate`, `endDate`   | `string \| null`                       | Optional. ISO 8601 date-times; the resulting `endDate` must not be before the resulting `startDate`, stored dates included. `null` clears. |
 | `rights`                 | `RightsInput \| { uri } \| null`       | Optional. New or existing rights record, or `null` to clear.                                                  |
 | `locations`              | `(LocationInput \| { uri })[] \| null` | Optional. At most 1000; replaces the list. `[]` stores an empty list; only `null` removes the field.         |
-| `contributors`           | `ContributorInput[] \| null`           | Optional. Replaces the list. `[]` stores an empty list; only `null` removes the field.                        |
+| `contributors`           | `ContributorInput[] \| null`           | Optional. Replaces the list, each entry as given: an omitted `weight` is no weight (nothing carries over from the stored list). `[]` stores an empty list; only `null` removes the field. |
 
 Omitted fields keep their stored values. `createdAt` and unknown stored fields cannot be changed.
 

@@ -24,7 +24,7 @@ const project = await createProject(context, {
 project.activities[0]; // { uri, cid, created: true, locations: [], contributors: [] }
 ```
 
-With `activities`, you choose them, and no default Activity is created. Each entry is `{ activity, weight? }`, where `activity` is the data of a new Activity or `{ uri }` of an existing one:
+With `activities`, you choose them, and no default Activity is created. `activities: []` is a `TypeError`: omit `activities` for the default Activity. Each entry is `{ activity, weight? }`, where `activity` is the data of a new Activity or `{ uri }` of an existing one:
 
 ```ts
 const project = await createProject(context, {
@@ -46,13 +46,13 @@ project.activities[1]; // { uri, cid, created: false }
 - `weight` is a positive decimal string (`"2"`, `"0.50"`), stored exactly as you pass it, at most 100 characters. Weights need not add up to anything.
 - Order is kept. Nothing is deduplicated or searched for: the same `{ uri }` twice gives two items, the same data twice gives two records.
 - `location`, `tags`, `description`, `avatar`, `banner`, `langs`, `shortDescriptionFacets` and `createdAt` work as in `createCollection` ([collection.md](collection.md)). A new tag's key is `<category>.<key>`: a taken key throws `RecordAlreadyExistsError` before anything is uploaded or written.
-- The result mirrors the input: `result.activities[i]`, `result.tags[i]` and `result.location` say what was created (`created: true`) or reused (`created: false`). `activities[i].created` is `true` when this call created the Activity, the default one included, and `false` for an existing one passed by `uri`. Narrow an Activity on `created` to reach its nested results (`locations`, `contributors`, ...).
+- The result mirrors the input: `result.activities[i]`, `result.tags[i]`, `result.location` and, for a `description: { uri }`, `result.description` say what was created (`created: true`) or reused (`created: false`). `activities[i].created` is `true` when this call created the Activity, the default one included, and `false` for an existing one passed by `uri`. Narrow an Activity on `created` to reach its nested results (`locations`, `contributors`, ...).
 - One write holds at most 200 records, the Project and every nested Activity, location and tag included. A bigger call throws a `TypeError` before anything is read or uploaded; it is never split. Create some records first and pass their `uri`.
 - The session needs `create` on every collection the call writes to.
 
 ### The default Activity
 
-When `activities` is omitted or empty, the Activity copies these fields of the Project, and **only** these:
+When `activities` is omitted, the Activity copies these fields of the Project, and **only** these:
 
 - `title`, `shortDescription` and `shortDescriptionFacets`, as they are.
 - `description`, as it is: text, a Leaflet document, or `{ uri }` (the record is read once, and the Project and the Activity store the same strong reference).
@@ -79,8 +79,8 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | Field                    | Type                                   | Notes                                                                                                                           |
 | ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `title`                  | `string`                               | Required. At most 800 bytes and 80 graphemes. Copied into the default Activity, which holds at most 256 bytes.                  |
-| `shortDescription`       | `string`                               | At most 3000 bytes and 300 graphemes. **Required** when `activities` is omitted or empty: copied into the default Activity.     |
-| `activities`             | `ProjectActivityInput[]`               | At most 1000. `{ activity: ActivityInput \| { uri }, weight? }`. Omitted or empty: one default Activity. A non-empty array: no default Activity.   |
+| `shortDescription`       | `string`                               | At most 3000 bytes and 300 graphemes. **Required** when `activities` is omitted: copied into the default Activity.     |
+| `activities`             | `ProjectActivityInput[]`               | At most 1000, at least one. `{ activity: ActivityInput \| { uri }, weight? }`. Omitted: one default Activity. A non-empty array: no default Activity. `[]` throws `TypeError`.   |
 | `description`            | `string \| LeafletDocument \| { uri }` | Inline text or document, or a strong reference to a record of any type. Copied into the default Activity as it is.              |
 | `langs`                  | `string[]`                             | Up to three BCP-47 tags. Copied into the default Activity.                                                                      |
 | `avatar`                 | `string \| Blob`                       | URL stored as is, or an image uploaded (up to 5 MB). Not copied into the default Activity.                                      |
@@ -113,19 +113,19 @@ const updated = await updateProject(context, {
 
 - At least one field besides `project`. `title` can't be `null`. `type` and `items` throw `TypeError`, as does a stored Collection whose `type` is not `"project"` (use `updateCollection`). To replace every item of the Project, Activities included, pass `items` to `updateCollection` instead of `activities` (it replaces the whole list, in your order).
 - `project`: `{ uri, cid? }`, not the whole result of `createProject` (`TypeError`).
-- `activities`: `{ activity: new data | { uri }, weight?: string | null }[]`. Replaces the Activity items, not `null`; `[]` stores `items: []` when no other items remain; at most 1000 items in all. Other items (Features, nested Collections) stay in order: the new Activities take the first stored Activity's place, earlier items stay before them, the rest follow. Change those with `addCollectionItems` / `removeCollectionItems`, or replace the whole list with `updateCollection` `items`.
-  - `weight` on `{ uri }`: omitted keeps the stored weight of that URI, `null` removes it, a string sets it. A new Activity has none unless you set one.
-  - An Activity listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the 1st stored weight for it (none if that item has none), the 2nd the 2nd, extra entries none. An entry with its own `weight` still counts.
-  - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) is replaced but its weight is not carried to the DID form. Pass `weight` then.
+- `activities`: `{ activity: new data | { uri }, weight?: string | null }[]`. Replaces the Activity items, not `null`; `[]` stores `items: []` when no other items remain; at most 1000 items in all. Features and nested Collections stay: see [Where Activities go](#where-activities-go).
+  - An Activity the Project already lists keeps what the Project stores for it: its weight when `weight` is omitted (`null` removes it, a string sets it), the CID its item pins, and any other fields of the item. It is not read again, so a listed Activity that was deleted since can be kept. That CID can be older than the Activity's current one, and one call cannot refresh it: to pin the current CID, remove the Activity in one call and add it again in another. Any other `{ uri }` is read and pinned at its current CID; a new Activity has no weight unless you set one.
+  - An Activity listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the weight, CID and fields of the 1st stored item for it (no weight if that item has none), the 2nd the 2nd's, extra entries are new. An entry with its own `weight` still counts.
+  - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) does not match its DID form, so nothing carries over from it. Leaving it out removes it; to keep it, pass the DID form, with `weight` if it had one.
 - `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
 - `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `location`: new data | `{ uri }` | null
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 - `avatar`, `banner`: `Blob`/`File` | URL string | null
-- `{ uri }` values (`activities`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `avatar` and `banner` are stored as given.
-- Doesn't touch `type`, `createdAt`, unknown fields, or non-Activity items (beyond the order above).
+- `{ uri }` values (`activities`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. The exception is an Activity the Project already lists (above). URL strings in `avatar` and `banner` are stored as given.
+- Doesn't touch `type`, `createdAt`, unknown fields, or non-Activity items (beyond the order below).
 - With `project.cid`: fails (`InvalidSwap`) unless the Project is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
-- Without `cid`: builds on the latest read, weights included; the Project itself conflicts only if it changes right before the write.
+- Without `cid`: builds on the latest read, weights included; the Project itself conflicts only if it changes right before the write. An `activities` entry that kept the CID the Project stored for it also fails (`InvalidSwap`) if another writer re-pinned or removed that Activity, or listed one the call read as not listed, while the call ran, and so does a Project that stopped being a Project: read it afresh and call again.
 - New records (a new Activity, location or tag) are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Project is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Project, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
 
@@ -142,13 +142,28 @@ const updated = await updateProject(context, {
 | `avatar` / `banner`      | `string \| Blob \| null`               | Optional. URL stored as is, uploaded image (5 MB / 10 MB), or `null` to clear.                                |
 | `location`               | `LocationInput \| { uri } \| null`     | Optional. New or existing `app.certified.location`, or `null` to clear.                                       |
 | `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20; `[]` stores an empty list; only `null` removes the field.                         |
-| `activities`             | `UpdateProjectActivityInput[]`         | Optional. Replaces the Project's Activity items; non-Activity items stay. At most 1000 in all. `{ activity, weight?: string \| null }`: an omitted `weight` on `{ uri }` keeps the stored one, `null` removes it, a new Activity has none. `[]` removes the Activities and stores `items: []` if no other items remain. Not `null`. |
+| `activities`             | `UpdateProjectActivityInput[]`         | Optional. Replaces the Project's Activity items; non-Activity items stay. At most 1000 in all. `{ activity, weight?: string \| null }`: a listed Activity keeps its stored weight (omitted `weight`), CID and fields; `null` removes the weight, a new Activity has none. `[]` removes the Activities and stores `items: []` if no other items remain. Not `null`. |
 
 Not accepted: `type` and `items` (`TypeError`). Omitted fields keep their stored values.
 
+### Where Activities go
+
+`updateProject` cannot move an Activity relative to a Feature or a nested Collection. The operations place items differently:
+
+| Operation | Activities | Other items |
+| - | - | - |
+| `createProject` | In `activities` order. | None: a Project has only Activities when created. |
+| `addActivityToProject` | Appended last. | Untouched. |
+| `updateProject` `activities` | Take the first stored Activity's place, in your order; after all other items when there is none. | Those before the first Activity stay before; the rest, also those between Activities, follow. |
+| `updateCollection` `items` | As given: the whole list is yours. | Replaced with it, so list a Feature or Collection to keep it. |
+| `addCollectionItems` | Appended in order. | Untouched. |
+| `removeCollectionItems` | Every matching item is removed. | Untouched. |
+
+To put a Feature between Activities, or to move an Activity after one, replace the whole list with `updateCollection` `items`.
+
 ## addActivityToProject
 
-`addActivityToProject(context, { project: { uri }, activity, weight?, deduplicate? })` appends an Activity to an **existing** Project in your repo (one `applyWrites` commit for a new Activity, one `putRecord` for `{ uri }`). It is [`addActivityToCollection`](collection.md#addactivitytocollection) for a Collection of type `project`: the input names it `project`, and the result has the same shape.
+`addActivityToProject(context, { project: { uri, cid? }, activity, weight?, deduplicate? })` appends an Activity to an **existing** Project in your repo (one `applyWrites` commit for a new Activity, one `putRecord` for `{ uri }`). It is [`addActivityToCollection`](collection.md#addactivitytocollection) for a Collection of type `project`: the input names it `project`, and the result has the same shape.
 
 ```ts
 import { addActivityToProject } from "@hypercerts-org/sdk/project";
@@ -163,25 +178,26 @@ const added = await addActivityToProject(context, {
 added.activity; // { uri, cid, created: true, locations: [], contributors: [] }
 added.uri; // the Project's URI, unchanged
 added.cid; // the CID of the Project's new version
-added.skipped; // false: the Activity was appended
+added.added; // 1: the Activity was appended
+added.skipped; // 0
 
 const again = await addActivityToProject(context, {
   project,
   activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" }, // reused
 });
-again.skipped; // true when that Activity was already an item of the Project: nothing was written
+again.skipped; // 1 when that Activity was already an item of the Project (then `added` is 0): nothing was written
 ```
 
-- `activity` is the data of a new Activity or `{ uri }` of an existing one, never both; `weight` goes beside it, not inside. Validation, the item's position and weight, the 1000-item limit, `deduplicate` (default `true`: an `activity: { uri }` that the first read of the Project already lists is skipped without reading it, nothing is written, and the result has `skipped: true`; if another writer lists it only after that read, it is read, but nothing is written and the result is the same), `InvalidSwap` and uploads are all as in [addActivityToCollection](collection.md#addactivitytocollection).
-- The Collection must have `type: "project"`. Any other type, or none, is a `TypeError` that names `addActivityToCollection`; the check runs before anything else, so also before a listed Activity is skipped, and again on the second read, so a Collection that stopped being a Project in between is refused. A Collection of another type: use `addActivityToCollection`.
-- `project` is `{ uri }`, never a bare string, and must be your own Project, with a DID. Another account's Project is a `TypeError`.
-- After `WriteOutcomeUnknownError`, `attempted` lists the new records and, last, the Project (only the Project for a `{ uri }`). Compare the Project's stored CID with the Project entry of `attempted`: a match means the append applied, so do not retry; any other CID is inconclusive. With the default `deduplicate`, calling again with a `{ uri }` is safe: if the append applied, it returns `skipped: true` and writes nothing. A new Activity, or `deduplicate: false`, can add a second item, so reconcile `items` by hand first.
+- `activity` is the data of a new Activity or `{ uri }` of an existing one, never both; `weight` goes beside it, not inside. Validation, the item's position and weight, the 1000-item limit, `deduplicate` (default `true`: an `activity: { uri }` that the first read of the Project already lists is skipped without reading it, nothing is written, and the result has `skipped: 1`; if another writer lists it only after that read, it is read, but nothing is written and the result is the same), `InvalidSwap` and uploads are all as in [addActivityToCollection](collection.md#addactivitytocollection).
+- The Collection must have `type: "project"`. Any other type, or none, is a `TypeError` that names `addActivityToCollection`; the check runs before anything else, so also before a listed Activity is skipped, and again on the second read, where a Collection that stopped being a Project in between fails with `InvalidSwap` (it is a conflict, not a mistake in your input). A Collection of another type: use `addActivityToCollection`.
+- `project` is `{ uri, cid? }`, never a bare string, and must be your own Project, with a DID. Another account's Project is a `TypeError`. With `project.cid` the call fails (`InvalidSwap`) unless the Project still has that version.
+- After `WriteOutcomeUnknownError`, `attempted` lists the new records and, last, the Project (only the Project for a `{ uri }`). Compare the Project's stored CID with the Project entry of `attempted`: a match means the append applied, so do not retry; any other CID is inconclusive. With the default `deduplicate`, calling again with a `{ uri }` is safe: if the append applied, it returns `skipped: 1` and writes nothing (with `project.cid`, `InvalidSwap`: leave `cid` out). A new Activity, or `deduplicate: false`, can add a second item, so reconcile `items` by hand first.
 
 ### `AddActivityToProjectInput`
 
 | Field        | Type                      | Notes                                                                                                  |
 | ------------ | ------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `project`    | `{ uri }`                 | Required. `at://<your did>/org.hypercerts.collection/<rkey>` of a Collection with `type: "project"`.  |
+| `project`    | `{ uri, cid? }`           | Required. `at://<your did>/org.hypercerts.collection/<rkey>` of a Collection with `type: "project"`. `cid`: the version it must still have. |
 | `activity`   | `ActivityInput \| { uri }` | Required. The data of a new Activity or `{ uri }` of an existing one. See [activity.md](activity.md).   |
 | `weight`     | `string`                  | Optional. Positive decimal string, at most 100 characters.                                             |
 | `deduplicate` | `boolean`                | Optional, default `true`. Skips an `activity: { uri }` that is already an item; a new Activity is never skipped. |
