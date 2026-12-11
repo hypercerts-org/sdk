@@ -25,6 +25,7 @@ import {
 } from "./patch.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { recordTarget } from "./record-target.js";
+import { locateRead } from "./resolution.js";
 import { readRecord, type StoredRecord, type StrongRef } from "./resolve-record-ref.js";
 import { isInputObject, type ReferenceOf, type Slot } from "./slots.js";
 import { type SubmitOptions, submitWrites } from "./submit-writes.js";
@@ -171,7 +172,11 @@ export async function readOwnRecord<S extends l.RecordSchema>(
   target: ParsedRecordTarget,
   { field, check, stage = FIRST_READ }: OwnRecordRead<S>,
 ): Promise<{ readonly stored: StoredRecord; readonly current: l.InferOutput<S> }> {
-  const stored = await readRecord(build.context, target.uri, build.operation);
+  const stored = await readRecord(build.context, target.uri, build.operation).catch(
+    (error: unknown) => {
+      throw locateRead(error, `${field}.uri`, "required");
+    },
+  );
   // The pinned CID comes first: a record another writer changed into something this operation
   // refuses (for example a Project that became a favorites Collection) is a conflict the caller
   // handles as `InvalidSwap`, not a type error about the new version.

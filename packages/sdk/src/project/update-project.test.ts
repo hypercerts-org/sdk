@@ -450,6 +450,22 @@ describe("updateProject", () => {
     expectTypeOf<UpdateProjectInput>().toHaveProperty("activities");
   });
 
+  it("names the input and what to do when the Project itself cannot be read", async () => {
+    const { context, puts } = fakeRepo();
+
+    const error = await updateProject(context, {
+      project: { uri: projectUri },
+      title: "Missing",
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: projectUri, reason: "not_found" });
+    expect((error as Error).message).toBe(
+      `updateProject: cannot resolve ${projectUri}: the record was not found. It was passed in input.project.uri. Check the URI.`,
+    );
+    expect(puts).toHaveLength(0);
+  });
+
   it("refuses title: null and activities: null with what to do instead, before any request", async () => {
     const { context, requests } = fakeRepo({ records: { [projectUri]: baseProject } });
 
@@ -488,7 +504,9 @@ describe("updateProject", () => {
     });
     await expect(
       updateProject(wrongType.context, { project: { uri: projectUri }, avatar }),
-    ).rejects.toThrow(/updateCollection/);
+    ).rejects.toThrow(
+      `updateProject: input.project.uri points at a Collection that has type "favorites", but a Project has type "project": ${projectUri}. To update any Collection, use updateCollection from @hypercerts-org/sdk/collection.`,
+    );
     expect(methods(wrongType.requests)).not.toContain("com.atproto.repo.uploadBlob");
 
     // A pinned CID the record no longer has is reported as the conflict it is, not as a type error
@@ -504,7 +522,7 @@ describe("updateProject", () => {
     const missingType = fakeRepo({ records: { [projectUri]: noType } });
     await expect(
       updateProject(missingType.context, { project: { uri: projectUri }, title: "Nope" }),
-    ).rejects.toThrow(/has no type/);
+    ).rejects.toThrow(/input\.project\.uri points at a Collection that has no type/);
   });
 
   it("checks project.cid and taken tag keys before uploading avatar/banner", async () => {

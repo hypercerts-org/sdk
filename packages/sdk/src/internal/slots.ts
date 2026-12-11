@@ -1,11 +1,11 @@
 import { isDidString, l, type NsidString, type RecordKeyString } from "@atproto/lex";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
-import { RecordAlreadyExistsError, RecordResolutionError } from "../errors.js";
+import { RecordAlreadyExistsError } from "../errors.js";
 import { type BuildContext, parseInput } from "./build-context.js";
 import { describeError, describeValue } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { buildRecord, type RecordKind, type ReferenceField, recordKeyOf } from "./record-kind.js";
-import { resolutionFailure } from "./resolution.js";
+import { locateRead, resolutionFailure } from "./resolution.js";
 import {
   assertRecordUriOfType,
   collectionOf,
@@ -392,28 +392,13 @@ async function readBeforeWriting(
     settle(slots, ({ choice, field }) =>
       choice.kind === "existing"
         ? read(choice.uri).catch((error: unknown) => {
-            throw locateRead(error, field);
+            throw locateRead(error, field, "optional");
           })
         : undefined,
     ),
     checkKeys ? assertKeysFree(build, newSlots(slots)) : undefined,
   ]);
   return resolved;
-}
-
-// A failed read of a record the input points at, with the input that holds it and what to do: the
-// read is shared by every slot with the same URI, so each slot adds its own field.
-function locateRead(error: unknown, field: string): unknown {
-  if (!(error instanceof RecordResolutionError)) return error;
-  const todo =
-    error.reason === "unavailable"
-      ? "Call again."
-      : "Fix the URI there, or remove it from the input.";
-  return new RecordResolutionError(
-    `${error.message} It was passed in ${field}. ${todo}`,
-    { target: error.target, reason: error.reason },
-    { cause: error.cause },
-  );
 }
 
 async function assertKeysFree(build: BuildContext, slots: readonly NewSlot[]): Promise<void> {
