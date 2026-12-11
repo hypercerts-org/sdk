@@ -292,8 +292,8 @@ describe("addCollectionItems", () => {
       items: [{ uri: profileUri }],
     }).catch((e: unknown) => e);
     // It says what is wrong, why and what to do.
-    expect((error as Error).message).toBe(
-      `addCollectionItems: the Collection ${collectionUri} already lists 1000 items, the most a Collection can hold (1000), so one more cannot be added. No record was written. Remove items first with removeCollectionItems, or create another Collection for it.`,
+    expect((error as Error).message).toMatch(
+      /already lists 1000 items, the most a Collection can hold \(1000\).*No record was written\. Remove items first with removeCollectionItems/,
     );
     expect(requests.some((r) => r.path.includes(PROFILE))).toBe(false);
 

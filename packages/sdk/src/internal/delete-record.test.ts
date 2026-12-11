@@ -141,7 +141,9 @@ describe("deleteProject", () => {
     const error = await deleteProject(context, { project: { uri } }).catch((e) => e);
 
     expect(error).toBeInstanceOf(TypeError);
-    expect(error.message).toMatch(/^deleteProject: /);
+    expect(error.message).toMatch(
+      /^deleteProject: input\.project\.uri points at a Collection that /,
+    );
     expect(error.message).toMatch(detail);
     expect(error.message).toContain("deleteCollection");
     expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);

@@ -124,7 +124,7 @@ describe("addActivityToProject", () => {
           project: { uri: projectUri },
           activity: { uri: listedUri },
         }),
-      ).rejects.toThrow(/that has type "portfolio"/);
+      ).rejects.toThrow(/input\.project\.uri points at a Collection that has type "portfolio"/);
 
       expect(puts).toEqual([]);
     });
@@ -146,9 +146,13 @@ describe("addActivityToProject", () => {
     [
       "a Collection of another type",
       { ...project, type: "portfolio" },
-      /that has type "portfolio"/,
+      /input\.project\.uri points at a Collection that has type "portfolio"/,
     ],
-    ["a Collection with no type", untyped, /that has no type/],
+    [
+      "a Collection with no type",
+      untyped,
+      /input\.project\.uri points at a Collection that has no type/,
+    ],
   ])(
     "refuses %s, naming addActivityToCollection, before any upload",
     async (_, record, message) => {

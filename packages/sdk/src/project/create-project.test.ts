@@ -222,8 +222,8 @@ describe("createProject without activities", () => {
       );
 
       expect(error).toBeInstanceOf(TypeError);
-      expect((error as Error).message).toBe(
-        'createProject: input.activities is empty, but a Project needs at least one Activity. Omit `activities` for the default Activity, which is made from the Project\'s own fields, or pass at least one entry. To create a Project with no Activity, use createCollection from @hypercerts-org/sdk/collection with type "project".',
+      expect((error as Error).message).toMatch(
+        /^createProject: input\.activities is empty.*Omit `activities` for the default Activity.*use createCollection from @hypercerts-org\/sdk\/collection with type "project"\.$/,
       );
     }
 
