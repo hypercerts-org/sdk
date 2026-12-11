@@ -94,4 +94,21 @@ A key is a long-lived secret: store it like a password. `createSDKContext` refus
 
 For diagrams of where a write goes and how it fails, see [docs/org-writes.md](https://github.com/hypercerts-org/sdk/blob/main/docs/org-writes.md).
 
+## Sign records
+
+Pass a `signer` and every record the SDK writes carries a `createdVia` signature that says your application wrote it. Use one long-lived key, on the server only. To load the key as below, add `@atproto/crypto` to your dependencies. A KMS signer needs it only for `sha256`, in digest mode.
+
+```ts
+import { Secp256k1Keypair } from "@atproto/crypto";
+import { signerFromKeypair } from "@hypercerts-org/sdk/signature";
+
+const keypair = await Secp256k1Keypair.import(privateKeyBytes); // from your secret store
+export const context = createSDKContext({
+  client: new Client(session),
+  signer: signerFromKeypair(keypair, "did:web:app.example#signing-key"),
+});
+```
+
+Naming your application with a `did:web`, signing with a KMS and verifying are in [docs/signing.md](https://github.com/hypercerts-org/sdk/blob/main/docs/signing.md).
+
 See the TSDoc on `createSDKContext` (shown in your editor) for the full contract.

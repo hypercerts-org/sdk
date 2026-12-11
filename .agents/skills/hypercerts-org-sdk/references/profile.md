@@ -129,7 +129,7 @@ updated.created; // false: the profile existed and was updated; true when the ca
 - `displayName`, `description`, `pronouns`, `langs`, `website`: value | null (limits in the table)
 - `avatar`, `banner`: `Blob`/`File` | URL string | null
 - Creates the profile when none exists (`created: true`; the result is `{ uri, cid, created }`). To fail when one exists, use `createProfile`.
-- Doesn't touch `createdAt`, `signatures` or unknown stored fields.
+- Doesn't touch `createdAt` or unknown stored fields.
 - With `profile.cid`: fails (`InvalidSwap`) unless the stored profile has that CID, also when none exists, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or omit `profile`.
 - Without `cid`: builds on the latest read; the profile itself conflicts only if it changes right before the write. Two first-time creates racing: one fails with a retryable `InvalidSwap`.
 - A profile that can't be read or isn't a valid `app.certified.actor.profile` → `RecordResolutionError`, never taken as absent; nothing is written. Retry only on `reason: "unavailable"`.

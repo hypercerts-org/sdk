@@ -174,7 +174,6 @@ Each `usedTags` entry is a new work-scope tag or `{ uri }` of an existing one; s
 - A location's `location: { uri }` is a link to external data (e.g. a GeoJSON file). That is different from a whole location given as `{ uri }`, which reuses an existing location record.
 - Dates are ISO 8601 date-times (`"2024-03-01T00:00:00Z"`), not bare dates. `endDate` must not be before `startDate`.
 - A `description` is a string, a Leaflet document (it needs its `$type`, `"pub.leaflet.pages.linearDocument"`) or `{ uri }` of an existing record of any type. A `{ uri }` is read once and stored as a strong reference; the SDK never creates the document record, and a handle instead of a DID throws a `TypeError`.
-- Not supported yet: `signatures`. `updateActivity` keeps a record's existing `signatures` as they are and does not re-sign it, so after an update an earlier signature no longer matches the content.
 
 ## Field reference
 
@@ -259,7 +258,7 @@ const updated = await updateActivity(context, {
 - `locations`: (new data | `{ uri }`)[] | null. Replaces the list; `[]` stores an empty list, only `null` removes the field.
 - `contributors`: `{ identity, details?, weight? }[]` | null. Replaces the list, like `locations`. `identity`, `details`: new data | `{ uri }` | `{ inline }`.
 - `{ uri }` values (`description`, `rights`, `locations`, `usedTags`, `contributors`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `image` are stored as given.
-- Doesn't touch `createdAt`, `signatures`, unknown fields, or Projects and Collections that point at the old version.
+- Doesn't touch `createdAt`, unknown fields, or Projects and Collections that point at the old version.
 - With `activity.cid`: fails (`InvalidSwap`) unless the Activity is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
 - Without `cid`: builds on the latest read; the Activity itself conflicts only if it changes right before the write.
 - New supporting records (a new location, rights, contributor or work-scope tag) are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Activity is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
