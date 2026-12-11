@@ -248,9 +248,15 @@ describe("createCollection description and images", () => {
   ])("stores %s", async (_, description, stored) => {
     const { context, creates } = fakeRepo({ existing: { [documentUri]: CID } });
 
-    await createCollection(context, { title: "Portfolio", description });
+    const result = await createCollection(context, { title: "Portfolio", description });
 
     expect(writeOf(creates[0] ?? [], COLLECTION).value.description).toEqual(stored);
+    // Only a `{ uri }` description is a record, so only it has a result, as `location` has.
+    expect(result.description).toEqual(
+      typeof description === "object" && "uri" in description
+        ? { uri: documentUri, cid: CID, created: false }
+        : undefined,
+    );
   });
 
   it("keeps a URL avatar as it is and uploads a banner file before the one write", async () => {

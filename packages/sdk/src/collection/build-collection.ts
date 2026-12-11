@@ -176,6 +176,8 @@ export type CreateCollectionItemResult =
  * reused. Filter on `created` for only the records this call wrote.
  */
 export interface CreateCollectionResult extends StrongRef {
+  /** The record a `{ uri }` description points at (`created: false`). Absent for text or a document. */
+  description?: SupportingRecordRef;
   /** The location, when the input had `location`. */
   location?: SupportingRecordRef;
   /** The vocabulary tags, in input order. */
@@ -297,7 +299,10 @@ export function planCollection(
     slot,
     result: (created, refOf) => ({
       ...refOf(slot),
-      ...compact({ location: plan.location && recordRef(plan.location, created, refOf) }),
+      ...compact({
+        description: plan.description && recordRef(plan.description, created, refOf),
+        location: plan.location && recordRef(plan.location, created, refOf),
+      }),
       tags: (plan.tags ?? []).map((tag) => resultOf<VocabularyTagEntryResult>(tag, created, refOf)),
       items: (plan.items ?? []).map((item) => item.result(created, refOf)),
     }),

@@ -119,12 +119,19 @@ describe("createProject without activities", () => {
   ])("copies a description that is %s verbatim", async (_, description, expected, reads) => {
     const { context, requests, creates } = fakeRepo({ existing: { [documentUri]: CID } });
 
-    await createProject(context, {
+    const result = await createProject(context, {
       title: "Valley",
       shortDescription: "Restoring the valley",
       description,
     });
 
+    // A `{ uri }` description is one record, reported for the Project and for its default Activity.
+    const record =
+      typeof description === "object" && "uri" in description
+        ? { uri: documentUri, cid: CID, created: false }
+        : undefined;
+    expect(result.description).toEqual(record);
+    expect((result.activities[0] as { description?: unknown }).description).toEqual(record);
     const writes = creates[0] ?? [];
     expect(writeOf(writes, ACTIVITY).value.description).toEqual(expected);
     expect(writeOf(writes, COLLECTION).value.description).toEqual(expected);

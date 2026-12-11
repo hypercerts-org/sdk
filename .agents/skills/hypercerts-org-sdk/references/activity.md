@@ -68,6 +68,7 @@ const result = await createActivity(context, {
 });
 
 result.uri; // the Activity
+result.description; // { uri, cid, created: false }, only for a `description: { uri }`
 result.rights; // { uri, cid, created: true }
 result.locations[0]; // { uri, cid, created: true }
 result.contributors[0].identity; // { uri, cid, created: true }

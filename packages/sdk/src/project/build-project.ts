@@ -69,10 +69,12 @@ export interface ProjectInput
 export type ProjectActivityResult = ActivityEntryResult;
 
 /**
- * The result of {@link createProject}: the Project's `uri` and `cid`, its `location` and `tags`, and
- * `activities` in place of the Collection's `items`. Each result has the index of its input entry.
+ * The result of {@link createProject}: the Project's `uri` and `cid`, its `description`, `location`
+ * and `tags`, and `activities` in place of the Collection's `items`. Each result has the index of its input entry.
  */
 export interface CreateProjectResult extends StrongRef {
+  /** The record a `{ uri }` description points at (`created: false`). Absent for text or a document. */
+  description?: SupportingRecordRef;
   /** The location, when the input had `location`. */
   location?: SupportingRecordRef;
   /** The vocabulary tags, in input order. */
