@@ -349,7 +349,7 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * `description` is a string, a Leaflet document or `{ uri }` of an existing record of any type,
  * stored as a strong reference (read once for its CID, never rewritten).
  *
- * Not supported: the lexicon's `signatures`.
+ * Not supported: `signatures` in the input.
  *
  * Files (`Blob` or `File` values) are uploaded: the Activity's `image`, a new rights record's
  * `attachment`, a new contributor's `image` and a new location's `{ blob }`. Blobs are uploaded
@@ -374,6 +374,8 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:

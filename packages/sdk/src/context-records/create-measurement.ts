@@ -147,7 +147,7 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * A `{ blob }` in a new location is uploaded. Blobs are uploaded before the write and are not
  * rolled back if it fails; see {@link uploadBlob}.
  *
- * Not supported: the lexicon's `signatures` and `commentFacets`.
+ * Not supported: `signatures` in the input and `commentFacets`.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated; the records are created in that account's repo.
@@ -167,6 +167,8 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:

@@ -38,6 +38,8 @@ const OPERATION = "createProject";
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link WriteRejectedError} If the PDS rejected the write. Nothing was created.
  * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:

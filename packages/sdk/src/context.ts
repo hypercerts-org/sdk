@@ -2,6 +2,7 @@ import { type Client, type DidString, isDidString } from "@atproto/lex";
 import type { AtprotoDid, AtprotoDidDocument } from "@atproto-labs/did-resolver";
 import { describeValue } from "./internal/describe.js";
 import { createDefaultDidResolver } from "./internal/resolve-pds.js";
+import { assertSigner, type Signer } from "./signature/signer.js";
 
 /**
  * Shared context passed as the first argument to every SDK operation.
@@ -41,6 +42,11 @@ export interface SDKContext {
    * Group Service). Absent when the caller relies on `globalThis.fetch`.
    */
   readonly fetch?: typeof globalThis.fetch | undefined;
+  /**
+   * Signs every record the SDK writes as the application. Absent when the context was created
+   * without a `signer`. See {@link CreateSDKContextOptions.signer}.
+   */
+  readonly signer?: Signer | undefined;
 }
 
 /**
@@ -165,6 +171,40 @@ export interface CreateSDKContextOptions {
    * host through, or omit `fetch` in that environment.
    */
   fetch?: typeof globalThis.fetch;
+  /**
+   * The application's signing key. With it, every record the SDK writes or replaces carries one
+   * `app.certified.signature.defs#createdVia` signature: "this application wrote this version of
+   * the record". Without it, records are written unsigned.
+   *
+   * @remarks
+   * Server-side only. The signature is worth something only if the key stays with the application:
+   * a key in the browser, or a browser calling an endpoint of yours that signs any CID it is given,
+   * lets anyone sign records as your application. Use one long-lived key, ideally with a `did:web`
+   * on the application's domain as its `key`, so the DID names the application; see {@link Signer}
+   * and `signerFromKeypair` in `@hypercerts-org/sdk/signature`.
+   *
+   * The signature covers the record without its `signatures`, the signer's `key` and the
+   * repository the record is written to (the organization's, for `{ repo }` writes). It is made
+   * after the record is validated and before its CID is computed, so records that reference it
+   * hold the signed CID. When an operation replaces a record (the `update*` functions,
+   * `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection`,
+   * `addActivityToProject`), the old `createdVia` is removed, whether or not there is a signer,
+   * because it no longer verifies. Other entries in `signatures` are kept.
+   *
+   * The signer's `key` is checked here, when the context is created: `createSDKContext` throws a
+   * `TypeError` for a `key` that is not a DID verification method reference, including a `did:key`
+   * of a type atproto does not support (only secp256k1, `did:key:zQ3s…`, and P-256, `did:key:zDn…`,
+   * are; an Ed25519 `did:key:z6Mk…` is not). Before anything is written, the SDK checks what the
+   * signer returns, and throws {@link SignatureError} if the signer throws or does not return 64
+   * bytes. If `key` is a `did:key`, the signature must also verify against it and be low-S. For
+   * any other key (the recommended `did:web`) the SDK makes no network call and checks only the
+   * length, so a wrong key or a high-S signature from a KMS is found by the first verifier, not by
+   * the SDK. When you set up a `did:web` signer, sign one record with `signRecord` and verify it
+   * against the public key in your DID document.
+   *
+   * Records already in a repository are not signed: only records an operation writes are.
+   */
+  signer?: Signer;
 }
 
 /**
@@ -187,6 +227,8 @@ export interface ApiKeyContextOptions {
    * {@link CreateSDKContextOptions.fetch}.
    */
   fetch?: typeof globalThis.fetch;
+  /** Signs every record written to the group. See {@link CreateSDKContextOptions.signer}. */
+  signer?: Signer;
 }
 
 /**
@@ -205,13 +247,15 @@ export interface ApiKeyContextOptions {
  * `ERR_PNPM_IGNORED_BUILDS` for `core-js` until `core-js: false` is added to `allowBuilds` in
  * `pnpm-workspace.yaml`.
  *
- * @param options - The application's client and, optionally, a DID resolver and the Certified
- * Group Service for organization writes.
- * @returns A frozen {@link SDKContext} holding `options.client` and the DID resolver.
+ * @param options - The application's client and, optionally, a DID resolver, the Certified
+ * Group Service for organization writes and a `signer`.
+ * @returns A frozen {@link SDKContext} holding `options.client`, the DID resolver and the signer.
  * @throws {@link TypeError} If `client` is missing or has no `xrpc()` method, for example a raw
  * OAuth session or an `@atproto/api` agent, or if `didResolver` is given without a `resolve()`
  * method, for example the OAuth client itself instead of `oauthClient.identityResolver`, or if
- * `fetch` is given and is not a function, or if
+ * `fetch` is given and is not a function, or if `signer` is given without a `sign()` method or with a
+ * `key` that is not a DID verification method reference (a `did:key` must also be a secp256k1 or
+ * P-256 key, not for example an Ed25519 one), or if
  * `cgs` is given without an http(s) `url`, or with a `did` that is not a DID, or with an API key
  * that is malformed, used in a browser (`window` is defined), or sent to a `cgs.url` that is not
  * `https:` (plain `http:` is accepted only for `localhost`, `127.0.0.1` and `[::1]`), or if `client` is missing and `cgs.auth` is not an API key.
@@ -254,6 +298,18 @@ export interface ApiKeyContextOptions {
  * await createRights(context, rights); // TypeError: pass `{ repo: groupDid }`; nothing was sent
  * ```
  *
+ * @example Signing every record as the application, server-side
+ * ```ts
+ * import { Secp256k1Keypair } from "@atproto/crypto";
+ * import { createSDKContext } from "@hypercerts-org/sdk";
+ * import { signerFromKeypair } from "@hypercerts-org/sdk/signature";
+ *
+ * // `privateKeyBytes` come from the server's secret store, `client` from the application's auth code.
+ * const keypair = await Secp256k1Keypair.import(privateKeyBytes);
+ * const signer = signerFromKeypair(keypair, "did:web:app.example#signing-key");
+ * export const context = createSDKContext({ client, signer });
+ * ```
+ *
  * @example Passing the session directly throws
  * ```ts
  * createSDKContext({ client: session }); // TypeError: wrap it with `new Client(session)`
@@ -267,6 +323,8 @@ export function createSDKContext(
   // A client may be left out only by a context whose group writes use a key.
   if (client !== undefined || cgs?.auth?.kind !== "apiKey") assertClient(client);
   const customFetch = checkedFetch(options.fetch);
+  const signer = options.signer;
+  if (signer !== undefined) assertSigner("createSDKContext", signer);
   const didResolver = options.didResolver ?? createDefaultDidResolver(customFetch);
   if (!hasMethod(didResolver, "resolve")) throw notADidResolver(didResolver);
   return Object.freeze({
@@ -274,6 +332,7 @@ export function createSDKContext(
     didResolver,
     ...(cgs === undefined ? {} : { cgs }),
     ...(customFetch === undefined ? {} : { fetch: customFetch }),
+    ...(signer === undefined ? {} : { signer }),
   });
 }
 

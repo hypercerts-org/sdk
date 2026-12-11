@@ -35,7 +35,8 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  *
  * @remarks
  * Works like {@link addActivityToCollection}, which also covers the `activity` forms, the
- * concurrency check, `deduplicate` and the handling of the Project's `signatures`. With
+ * concurrency check, `deduplicate` and the handling of the Project's `signatures` (its old
+ * `createdVia` is removed, and a new one is added if the context has a `signer`). With
  * `activity: { uri }` and `deduplicate` (the default), an Activity whose URI is already an item of
  * the Project is not added again: nothing is written and the call returns the Project as read with
  * `skipped: true`. It also checks that the Collection's type is `project`, before anything else; a
@@ -71,6 +72,9 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
+ * Nothing was written; blobs uploaded earlier in the call stay uploaded.
  * @throws {@link WriteRejectedError} If the PDS rejected the write, including `"InvalidSwap"`: the
  * Project changed since it was read (`activity: { uri }`), or the repository did (a new Activity).
  * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.

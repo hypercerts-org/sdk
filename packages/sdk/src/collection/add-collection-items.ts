@@ -109,17 +109,26 @@ const addCollectionItemsSpec = {
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
  * @throws {@link PartialWriteError} For organization writes through CGS creating inline items, a
  *   later request failed after at least one record landed. Nothing is rolled back.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
+ *   the call stay uploaded.
  * @throws {@link Error} The client is not authenticated, the Collection would exceed 1,000 items,
  *   or a blob upload failed.
  *
  * @remarks
+ * Signatures: the Collection's `createdVia` signature signed the version that was read, so it no
+ * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
+ * {@link createSDKContext}) a new one, for the updated Collection, is signed before the write and
+ * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
+ * kept as they were and are not checked: if they signed the earlier version, they no longer verify
+ * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ *
  * Every `{ uri }` item that is appended (not skipped as a duplicate) is a strong reference: the SDK
  * reads the record to pin its current CID. All items in `input.items` are validated before any
  * network request (so malformed URIs or weights fail with `TypeError` even if they would have been
  * deduplicated). With `deduplicate: true` (the default), skipped duplicate `{ uri }` items are not
  * fetched; if every item is skipped, no write is sent and the Collection's existing `{ uri, cid }`
- * is returned with `added: 0`. The Collection's `signatures` are kept as they are, neither checked
- * nor re-signed.
+ * is returned with `added: 0`, and its `signatures` are left as they are.
  *
  * When all appended items are existing `{ uri }` references, the SDK sends a single `putRecord`
  * guarded by `swapRecord`. When any item creates new records, it sends one atomic `applyWrites`

@@ -32,8 +32,8 @@ import type { ProjectActivityInput, ProjectActivityResult } from "./build-projec
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including `type`, `createdAt`,
- * non-plain `description`, `signatures` and untouched `items`); `null` removes an optional field.
- * `signatures` are neither checked nor re-signed.
+ * non-plain `description`, other `signatures` and untouched `items`); `null` removes an optional
+ * field. The stored `createdVia` is replaced; see {@link updateProject}.
  *
  * When `activities` is given, it replaces only the Project's Activity items while preserving any
  * non-Activity items (such as Features or child Collections) untouched. The new Activities take the
@@ -140,7 +140,7 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * Updates an existing Project (`org.hypercerts.collection` with `type: "project"`) in the
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`), preserving
  * `type`, `createdAt`, untouched fields, non-Activity items and the weights of Activities that are
- * kept, and `signatures`.
+ * kept, and other `signatures`.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -178,10 +178,20 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
  * @throws {@link PartialWriteError} For organization writes through CGS creating new records, a
  *   later request failed after at least one record landed. Nothing is rolled back.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
+ *   the call stay uploaded.
  * @throws {@link Error} The client is not authenticated, the Project would exceed 1,000 items when
  *   combined with preserved non-Activity items, or a blob upload failed.
  *
  * @remarks
+ * Signatures: the Project's `createdVia` signature signed the version that was read, so it no
+ * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
+ * {@link createSDKContext}) a new one, for the updated Project, is signed before the write and
+ * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
+ * kept as they were and are not checked: if they signed the earlier version, they no longer verify
+ * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ *
  * `{ uri }` values in `description`, `location`, `tags` and `activities` are strong references:
  * each record is read to pin its current CID. URL strings in `avatar` and `banner` are stored as
  * given and never fetched.

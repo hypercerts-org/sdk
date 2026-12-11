@@ -6,6 +6,7 @@ export {
   RecordResolutionError,
   type RecordResolutionReason,
   ServiceAuthError,
+  SignatureError,
   WriteError,
   WriteOutcomeUnknownError,
   WriteRejectedError,

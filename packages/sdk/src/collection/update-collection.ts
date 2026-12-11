@@ -25,9 +25,10 @@ import {
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values; `null` removes an optional field.
- * `type`, `items`, `createdAt`, `signatures` and any extra fields on the stored record are always
- * preserved untouched. To change `items`, use {@link addCollectionItems},
- * {@link removeCollectionItems} or {@link addActivityToCollection}.
+ * `type`, `items`, `createdAt`, other `signatures` and any extra fields on the stored record are
+ * always preserved untouched; the stored `createdVia` is replaced, see {@link updateCollection}. To
+ * change `items`, use {@link addCollectionItems}, {@link removeCollectionItems} or
+ * {@link addActivityToCollection}.
  *
  * When `shortDescription` changes or is cleared and `shortDescriptionFacets` is omitted, any
  * existing `shortDescriptionFacets` are removed so stale byte offsets are not left behind.
@@ -100,7 +101,7 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
 /**
  * Updates metadata on an existing `org.hypercerts.collection` record in the signed-in account's
  * repository (or an organization's with `{ repo: orgDid }`), preserving `type`, `items`,
- * `createdAt`, `signatures` and any untouched fields.
+ * `createdAt`, other `signatures` and any untouched fields.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -136,9 +137,19 @@ const COLLECTION_PATCH_SPEC = createRecordPatchSpec({
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
  * @throws {@link PartialWriteError} For organization writes through CGS creating a new location or
  *   tags, a later request failed after at least one record landed. Nothing is rolled back.
+ * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
+ *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
+ *   the call stay uploaded.
  * @throws {@link Error} The client is not authenticated, or a blob upload failed.
  *
  * @remarks
+ * Signatures: the Collection's `createdVia` signature signed the version that was read, so it no
+ * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
+ * {@link createSDKContext}) a new one, for the updated Collection, is signed before the write and
+ * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
+ * kept as they were and are not checked: if they signed the earlier version, they no longer verify
+ * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ *
  * `{ uri }` values in `description`, `location` and `tags` are strong references: each record is
  * read to pin its current CID. URL strings in `avatar` and `banner` are stored as given and never
  * fetched.

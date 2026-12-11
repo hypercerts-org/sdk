@@ -6,6 +6,7 @@ import {
   type TypedBlobRef,
 } from "@atproto/lex";
 import type { ResolvedCgsConfig, SDKContext } from "../context.js";
+import { SignatureError } from "../errors.js";
 import type { WriteOptions } from "../write-options.js";
 import { cgsTarget } from "./cgs-target.js";
 import { describeError, describeValue } from "./describe.js";
@@ -200,10 +201,13 @@ export function invalidUpdatedRecord(
 
 /**
  * Validates the updated version of an existing record against its lexicon and prepares it for
- * writing under the `rkey` it already has (see `prepareUpdate`). The record is written as given, so
- * the `signatures` it carries stay on it.
+ * writing under the `rkey` it already has (see `prepareUpdate`). Every operation that rewrites a
+ * record in place goes through here, so they all treat its `signatures` the same way: the
+ * `createdVia` it carries signed the version that was read and is dropped, a new one is signed
+ * before the CID is computed when the context has a `signer`, and the other entries stay.
  *
- * Throws TypeError (see `invalidUpdatedRecord`) when the record is not valid for its lexicon.
+ * Throws TypeError (see `invalidUpdatedRecord`) when the record is not valid for its lexicon, and
+ * SignatureError when the signer fails.
  */
 export async function prepareUpdated<S extends l.RecordSchema>(
   build: BuildContext,
@@ -213,8 +217,9 @@ export async function prepareUpdated<S extends l.RecordSchema>(
   rkey: RecordKeyString,
 ): Promise<PreparedRecord> {
   try {
-    return await prepareUpdate(build.did, schema, record, rkey);
+    return await prepareUpdate(build.did, schema, record, rkey, build.context.signer);
   } catch (error) {
+    if (error instanceof SignatureError) throw error;
     throw invalidUpdatedRecord(build, noun, schema, error);
   }
 }
@@ -223,7 +228,10 @@ export async function prepareUpdated<S extends l.RecordSchema>(
  * Validates a record against its lexicon and prepares it for writing (see `prepareRecord`), at
  * `rkey` when the input chose the key.
  *
- * Throws TypeError, naming `field`, when the record is not valid for its lexicon.
+ * With a signer on the context, the record is signed too (see `prepareUpdate`).
+ *
+ * Throws TypeError, naming `field`, when the record is not valid for its lexicon, and
+ * SignatureError when the signer fails.
  */
 export async function prepareChecked<S extends l.RecordSchema>(
   build: BuildContext,
@@ -233,8 +241,9 @@ export async function prepareChecked<S extends l.RecordSchema>(
   rkey?: RecordKeyString,
 ): Promise<PreparedRecord> {
   try {
-    return await prepareRecord(build.did, schema, record, rkey);
+    return await prepareRecord(build.did, schema, record, rkey, build.context.signer);
   } catch (error) {
+    if (error instanceof SignatureError) throw error;
     throw new TypeError(
       `${build.operation}: ${field} is not a valid ${schema.$type} record: ${describeError(error)}.`,
       { cause: error },
