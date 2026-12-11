@@ -30,3 +30,10 @@ export const createdViaSignatures = [
     key: "did:web:app.example#key",
   },
 ];
+
+/** A stored `#inline` signature by another party: no operation changes or re-signs it. */
+export const inlineSignature = {
+  $type: "app.certified.signature.defs#inline",
+  signature: { $bytes: "AQID" },
+  key: "did:web:other.example#key",
+};

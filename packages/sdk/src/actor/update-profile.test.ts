@@ -5,7 +5,6 @@ import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods } from "../test-utils/fake-repo.js";
-import { createdViaSignatures } from "../test-utils/records.js";
 import {
   RecordAlreadyExistsError,
   RecordResolutionError,
@@ -59,15 +58,6 @@ describe("updateProfile", () => {
       langs: ["en", "sv"],
     });
     expect(ref).toEqual({ uri: profileUri, cid: put?.cid, created: false });
-  });
-
-  it("keeps the stored signatures as they are", async () => {
-    const signed: LexMap = { ...baseProfile, signatures: createdViaSignatures };
-    const { context, puts } = fakeRepo({ records: { [profileUri]: signed } });
-
-    await updateProfile(context, { displayName: "Alice B." });
-
-    expect(puts[0]?.value.signatures).toEqual(lexParse(JSON.stringify(createdViaSignatures)));
   });
 
   it("clears optional fields with null while preserving createdAt and open fields", async () => {

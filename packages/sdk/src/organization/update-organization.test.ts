@@ -5,7 +5,6 @@ import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
-import { createdViaSignatures } from "../test-utils/records.js";
 import {
   PartialWriteError,
   RecordAlreadyExistsError,
@@ -74,15 +73,6 @@ describe("updateOrganization", () => {
       urls: [{ url: "https://example.org/about" }],
     });
     expect(res).toEqual({ uri: orgUri, cid: put?.cid, created: false });
-  });
-
-  it("keeps the stored signatures as they are", async () => {
-    const signed: LexMap = { ...baseOrg, signatures: createdViaSignatures };
-    const { context, puts } = fakeRepo({ records: { [orgUri]: signed } });
-
-    await updateOrganization(context, { legalName: "Phobjikha Conservation Society" });
-
-    expect(puts[0]?.value.signatures).toEqual(lexParse(JSON.stringify(createdViaSignatures)));
   });
 
   it("clears optional fields with null while preserving createdAt and open fields", async () => {

@@ -93,10 +93,11 @@ describe("addActivityToCollection with a new Activity", () => {
         { ...itemAt("3jzfcijpj2z2a"), itemWeight: "2", note: "kept" },
         itemAt("3jzfcijpj2z2b"),
       ],
-      // Signatures are neither checked nor changed.
+      // Signatures other than the app's own createdVia are neither checked nor changed; see
+      // signature/created-via.test.ts for the createdVia.
       signatures: [
         {
-          $type: "app.certified.signature.defs#createdVia",
+          $type: "app.certified.signature.defs#inline",
           signature: { $bytes: "AQID" },
           key: "did:web:app.example#key",
         },

@@ -5,6 +5,7 @@ import { createSDKContext } from "../context.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods } from "../test-utils/fake-repo.js";
+import { inlineSignature } from "../test-utils/records.js";
 import {
   PartialWriteError,
   RecordResolutionError,
@@ -69,13 +70,7 @@ const baseStored: LexMap = {
       contributionWeight: "1",
     },
   ],
-  signatures: [
-    {
-      $type: "app.certified.signature.defs#createdVia",
-      signature: { $bytes: "AQID" },
-      key: "did:web:app.example#key",
-    },
-  ],
+  signatures: [inlineSignature],
   extraField: "preserved",
   createdAt: "2026-01-02T00:00:00.000Z",
 };
@@ -83,14 +78,6 @@ const baseStored: LexMap = {
 describe("updateActivity", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it("keeps the stored signatures as they are", async () => {
-    const { context, puts } = fakeRepo({ records: { [activityUri]: baseStored } });
-
-    await updateActivity(context, { activity: { uri: activityUri }, title: "Retitled" });
-
-    expect(puts[0]?.value.signatures).toEqual(lexParse(JSON.stringify(baseStored.signatures)));
   });
 
   it("updates scalar fields with putRecord + swapRecord and preserves untouched fields", async () => {

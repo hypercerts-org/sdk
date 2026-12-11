@@ -39,6 +39,7 @@ import {
   snapshotCounts,
 } from "./records.js";
 import { type Account, loginAs } from "./session.js";
+import { expectOneVerifiedCreatedVia, newSigner } from "./signing.js";
 
 // Every test here writes to a group through a real Certified Group Service (CGS) in the sandbox,
 // with the SDK's own `cgsTarget` and the service-auth tokens it asks the PDS for. `owner` (user1)
@@ -123,6 +124,25 @@ describe("{ repo: groupDid } with a signed-in member", () => {
     const written = new Set(requests.map(uriOf));
     expect(written.has(result.uri)).toBe(true);
     expect(written.has(activity.uri)).toBe(true);
+  });
+});
+
+describe("{ repo: groupDid } with a signer", () => {
+  it("stores one createdVia that verifies for the group's repository", async () => {
+    const groupDid = await newGroup();
+    const { signer, didKey } = await newSigner();
+    const context = createSDKContext({ client: member.client, cgs: readE2eEnv().cgs, signer });
+
+    const ref = await createRights(
+      context,
+      { ...rights, rightsName: unique("Rights") },
+      { repo: groupDid },
+    );
+
+    // CGS kept the signature bytes as sent: the stored CID is the one the SDK computed, and the
+    // signature verifies against the group's DID, the repository that holds the record.
+    const stored = await expectStored(member.client, ref);
+    await expectOneVerifiedCreatedVia(stored, groupDid, didKey);
   });
 });
 
