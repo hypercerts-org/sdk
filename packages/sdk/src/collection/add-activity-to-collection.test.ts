@@ -451,7 +451,7 @@ describe("addActivityToCollection when the outcome of the write is unknown", () 
 
     expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
     expect(error.message).toMatch(
-      /again is safe: .*\(leave out input\.collection\.cid: once the first attempt applied, the Collection no longer has that CID, so a repeat with it fails with InvalidSwap\)/,
+      /again is safe: without input\.collection\.cid \(with it, a repeat fails with InvalidSwap once the first attempt applied, because the Collection no longer has that CID\), the call reads the Collection first.*writes nothing, most likely from the first attempt\./,
     );
   });
 

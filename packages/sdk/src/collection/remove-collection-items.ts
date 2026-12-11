@@ -7,16 +7,16 @@ import type { WriteOptions } from "../write-options.js";
 import {
   collectionMutationSchema,
   nonEmptyItems,
-  pinnedRepeatNote,
   type RecordTarget,
   readOwnCollection,
+  repeatSafeReason,
   startCollection,
   submitCollectionUpdate,
 } from "./collection-record.js";
 
 // Completes "calling removeCollectionItems again is safe: ..." in the unknown-outcome message.
 const retrySafeReason = (cidField: string | undefined) =>
-  `the call reads the Collection first, so a repeat call finds the items already removed and writes nothing${pinnedRepeatNote("Collection", cidField)}`;
+  repeatSafeReason("Collection", "finds the items already removed and writes nothing", cidField);
 
 /**
  * Input for {@link removeCollectionItems}: the Collection to edit and the item URIs to remove.

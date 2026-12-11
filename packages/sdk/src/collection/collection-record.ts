@@ -244,22 +244,31 @@ export function replacementItems(
 }
 
 /**
- * What to add to the reason an operation's repeat is safe (see `retrySafeReason`) when the caller
- * pinned the record's `cid` (`cidField` names it, for example `input.collection.cid`): once the
- * first attempt applied, the record no longer has that CID, so a repeat with it fails with
- * `InvalidSwap` instead of finding the change made.
+ * The `retrySafeReason` of an operation that reads the record first and whose repeat then finds
+ * its change already made: `outcome` says what the repeat finds and does, for example "finds the
+ * items already removed and writes nothing". It completes "calling <operation> again is safe: ...".
+ *
+ * `cidField` names the `cid` the caller pinned, if any (for example `input.collection.cid`): once
+ * the first attempt applied, the record no longer has that CID, so a repeat that passes it fails
+ * with `InvalidSwap` instead of finding the change made, and the reason says to leave it out.
  */
-export const pinnedRepeatNote = (noun: string, cidField: string | undefined): string =>
-  cidField === undefined
-    ? ""
-    : ` (leave out ${cidField}: once the first attempt applied, the ${noun} no longer has that CID, so a repeat with it fails with InvalidSwap)`;
+export function repeatSafeReason(
+  noun: string,
+  outcome: string,
+  cidField: string | undefined,
+): string {
+  const reads = `the call reads the ${noun} first, so a repeat call ${outcome}`;
+  return cidField === undefined
+    ? reads
+    : `without ${cidField} (with it, a repeat fails with InvalidSwap once the first attempt applied, because the ${noun} no longer has that CID), ${reads}`;
+}
 
 /**
  * The unknown-outcome advice of an operation that appends `entries` to a Collection, to spread into
  * the options of `submitCollectionUpdate`. With `deduplicate` and only existing records, a repeat
  * call reads the Collection, finds them listed and writes nothing, so it is safe. An entry that
  * creates a record would be created again under a new key. `cidField` names the `cid` the caller
- * pinned, if any (see {@link pinnedRepeatNote}).
+ * pinned, if any (see {@link repeatSafeReason}).
  */
 export function appendRetryAdvice(
   noun: string,
@@ -270,7 +279,11 @@ export function appendRetryAdvice(
   if (!deduplicate || entries.some(({ slot }) => slot.choice.kind !== "existing")) return {};
   return {
     retrySafe: true,
-    retrySafeReason: `the call reads the ${noun} first, so a repeat call finds what it adds already listed and writes nothing${pinnedRepeatNote(noun, cidField)}`,
+    retrySafeReason: repeatSafeReason(
+      noun,
+      "finds what it adds already listed and writes nothing",
+      cidField,
+    ),
   };
 }
 
