@@ -174,7 +174,9 @@ export async function readOwnRecord<S extends l.RecordSchema>(
 ): Promise<{ readonly stored: StoredRecord; readonly current: l.InferOutput<S> }> {
   const stored = await readRecord(build.context, target.uri, build.operation).catch(
     (error: unknown) => {
-      throw locateRead(error, `${field}.uri`, "required");
+      // Only the first read can blame the input: the re-read found the record on the first one, so
+      // the URI was right, and a failure there is a change made while the call ran.
+      throw stage.reread ? error : locateRead(error, `${field}.uri`, "required");
     },
   );
   // The pinned CID comes first: a record another writer changed into something this operation

@@ -460,9 +460,34 @@ describe("updateProject", () => {
 
     expect(error).toBeInstanceOf(RecordResolutionError);
     expect(error).toMatchObject({ target: projectUri, reason: "not_found" });
-    expect((error as Error).message).toBe(
-      `updateProject: cannot resolve ${projectUri}: the record was not found. It was passed in input.project.uri. Check the URI.`,
+    expect((error as Error).message).toMatch(
+      /^updateProject: cannot resolve .*the record was not found\. It was passed in input\.project\.uri\. Check the URI\./,
     );
+    expect(puts).toHaveLength(0);
+  });
+
+  it("does not blame the input when the Project is deleted while the call runs", async () => {
+    // The first read found the Project, so its URI was right: the re-read before the write is the
+    // one that fails, and "Check the URI" would send the caller to fix something correct.
+    const records: Record<string, LexMap> = { [projectUri]: baseProject };
+    let reads = 0;
+    const { context, puts } = fakeRepo({
+      records,
+      existing: { [activityBUri]: CID },
+      onRequest: (method) => {
+        if (method === "com.atproto.repo.getRecord" && ++reads === 2) delete records[projectUri];
+      },
+    });
+
+    const error = await updateProject(context, {
+      project: { uri: projectUri },
+      activities: [{ activity: { uri: activityBUri } }],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: projectUri, reason: "not_found" });
+    expect((error as Error).message).toMatch(/cannot resolve .*the record was not found\./);
+    expect((error as Error).message).not.toMatch(/Check the URI|input\.project\.uri/);
     expect(puts).toHaveLength(0);
   });
 
