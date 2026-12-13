@@ -17,21 +17,34 @@ const OPERATION = "createProject";
  * is `{ activity, weight? }`, where `activity` is the data of a new Activity or `{ uri }` of an
  * existing one, and `weight` is kept as written.
  *
- * With no `activities`, one Activity is created from the Project. It copies the title,
+ * With `activities` omitted, one Activity is created from the Project. It copies the title,
  * `shortDescription` (and its facets), description and langs, and uses the banner as its image (a
  * file is uploaded once and reused, and skipped if over 5 MB). A missing `shortDescription`, or a
- * title too long for an Activity, throws: the SDK never shortens a value.
+ * title too long for an Activity, throws: the SDK never shortens a value. `activities: []` also
+ * throws; omit `activities` for the default Activity.
  *
- * Each `{ uri }` is read once for its CID and never changed. The write holds at most 200 records
- * and is never split. See the SDK skill reference for ordering, tag key checks, errors and
- * rollback.
+ * Each `{ uri }` is read once for its CID and never changed. Everything is created in one
+ * `applyWrites` request, which the PDS commits as a whole: all the records exist afterwards, or
+ * none do. It holds at most 200 records, the Project and every nested Activity, location and tag
+ * included, and is never split: a larger call throws before anything is read or uploaded. Create
+ * some records first and pass them as `{ uri }`.
+ *
+ * A new tag's record key is `<category>.<key>`, so the SDK checks first that no such tag exists and
+ * throws {@link RecordAlreadyExistsError} if one does; use the existing tag's `uri` instead.
+ *
+ * Order: validate input, count records, read existing records and tag keys, upload blobs, build,
+ * write. Input and read errors stop before any upload; a rejected file or lexicon rule is found
+ * at build time, after other files may have uploaded. Uploaded blobs are not rolled back; see
+ * {@link uploadBlob}.
  *
  * @param context - The shared context from {@link createSDKContext}, with an authenticated client.
  * @param input - The Project and its Activities. See {@link ProjectInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  * @returns The new Project's URI and CID, and what was created or reused. See
  * {@link CreateProjectResult}.
- * @throws {@link TypeError} If the input is not valid. Nothing was written.
+ * @throws {@link TypeError} If the input is not valid (the message names the field), including an
+ * empty `activities`. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
  * can help (`"unavailable"`) or not. Nothing was written.

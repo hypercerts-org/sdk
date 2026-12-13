@@ -279,6 +279,8 @@ describe("updateCollection", () => {
     expect((error as WriteRejectedError).code).toBe("InvalidSwap");
     expect((error as WriteRejectedError).status).toBe(400);
     expect((error as WriteRejectedError).attempted).toEqual([]);
+    // The advice names the input to change, as the singleton updates do.
+    expect((error as WriteRejectedError).message).toMatch(/or without input\.collection\.cid\.$/);
     expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
   });
 
@@ -652,6 +654,58 @@ describe("updateCollection with items", () => {
     expect(once.puts[0]?.value.items).toEqual([listed(a, "2"), listed(a, "9")]);
   });
 
+  it("keeps the other fields of a stored item that an entry is matched with, and gives a new item only an identifier and a weight", async () => {
+    const withNote: LexMap = {
+      ...baseStored,
+      items: [
+        { ...listed(a, "2"), note: "kept" },
+        { ...listed(b), note: "dropped with its item" },
+        { ...listed(c, "1"), note: "kept after a reorder" },
+      ],
+    };
+    const { context, puts } = fakeRepo({
+      existing: { [d]: D_CID },
+      records: { [collectionUri]: withNote },
+    });
+
+    await updateCollection(context, {
+      collection: { uri: collectionUri },
+      items: [
+        { uri: c, weight: "5" }, // listed: the weight changes, `note` stays
+        { uri: d, weight: "9" }, // not listed: a new item, no `note`
+        { uri: a, weight: null }, // listed: the weight is removed, `note` stays
+      ],
+    });
+
+    expect(puts[0]?.value.items).toEqual([
+      { ...listed(c, "5"), note: "kept after a reorder" },
+      { itemIdentifier: { uri: d, cid: D_CID }, itemWeight: "9" },
+      { ...listed(a), note: "kept" },
+    ]);
+  });
+
+  it("gives an entry for a record that is listed twice the other fields of the occurrence it is matched with", async () => {
+    const twice: LexMap = {
+      ...baseStored,
+      items: [
+        { ...listed(a, "2"), note: "first" },
+        listed(b),
+        { ...listed(a, "7"), note: "second" },
+      ],
+    };
+    const { context, puts } = fakeRepo({ records: { [collectionUri]: twice } });
+
+    await updateCollection(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: a }, { uri: a }],
+    });
+
+    expect(puts[0]?.value.items).toEqual([
+      { ...listed(a, "2"), note: "first" },
+      { ...listed(a, "7"), note: "second" },
+    ]);
+  });
+
   it("reads a { uri } the Collection does not list yet and pins the CID it reads", async () => {
     const { context, requests, puts } = fakeRepo({
       existing: { [d]: D_CID },
@@ -680,6 +734,23 @@ describe("updateCollection with items", () => {
       typed(a),
       { uri: d, cid: D_CID, type: "activity", created: false },
     ]);
+  });
+
+  it("names the entry and what to do when a { uri } it has to read does not exist", async () => {
+    const { context, puts } = fakeRepo({ records: { [collectionUri]: stored } });
+
+    const error = await updateCollection(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: a }, { uri: d }],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(RecordResolutionError);
+    expect(error).toMatchObject({ target: d, reason: "not_found" });
+    expect((error as Error).message).toMatch(
+      /cannot resolve .*: the record was not found\. It was passed in input\.items\[1\]\.uri\. Check the URI\./,
+    );
+    expect((error as Error).message).toContain(d);
+    expect(puts).toHaveLength(0);
   });
 
   it("creates inline items in one applyWrites guarded by the head commit, next to a reused item", async () => {
@@ -917,6 +988,37 @@ describe("updateCollection with items", () => {
         { itemIdentifier: { uri: d, cid: D_CID } },
       ]);
     });
+  });
+
+  it("fails with InvalidSwap when another writer lists a record between the reads that an entry read as not listed", async () => {
+    const records: Record<string, LexMap> = { [collectionUri]: stored };
+    let reads = 0;
+    const { context, puts } = fakeRepo({
+      existing: { [d]: D_CID },
+      records,
+      onRequest: (method) => {
+        // The second read is D, which the Collection does not list; another writer lists it just
+        // then, so the next read of the Collection matches it.
+        if (method === "com.atproto.repo.getRecord" && ++reads === 2) {
+          records[collectionUri] = {
+            ...stored,
+            items: [...(stored.items as LexMap[]), listed(d, "7")],
+          };
+        }
+      },
+    });
+
+    const error = await updateCollection(context, {
+      collection: { uri: collectionUri },
+      items: [{ uri: a }, { uri: d }],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap", attempted: [] });
+    expect((error as Error).message).toMatch(
+      new RegExp(`now lists ${d} where the call read it at the start as not listed`),
+    );
+    expect(puts).toHaveLength(0);
   });
 
   describe("when a record is listed more than once with different CIDs", () => {

@@ -15,8 +15,7 @@ import type { WriteOptions } from "../write-options.js";
  * Omitted (`undefined`) fields keep their existing values; `null` removes an optional field. If
  * the repository does not have a profile record yet, {@link updateProfile} creates it at `self`
  * with the provided fields and a fresh `createdAt`. When updating an existing profile, `createdAt`
- * and any extra fields on the stored record are preserved untouched, and the stored `createdVia`
- * signature is replaced; see {@link updateProfile}.
+ * and any extra fields on the stored record are preserved untouched.
  */
 export interface UpdateProfileInput {
   /**
@@ -113,12 +112,7 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  * @throws {@link Error} The client is not authenticated, or a blob upload failed.
  *
  * @remarks
- * Signatures: the profile's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
- * {@link createSDKContext}) a new one, for the updated profile, is signed before the write and
- * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
- * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ * The record's `createdVia` signature is replaced: see {@link CreateSDKContextOptions.signer}.
  *
  * URL strings in `avatar`, `banner` and `website` are stored as given and never fetched. `Blob` or
  * `File` values in `avatar` (up to 5 MB) and `banner` (up to 10 MB) are uploaded only after the

@@ -1,6 +1,7 @@
 import type { ActivityEntryResult } from "../activity/activity-entry.js";
 import type { ActivityInput } from "../activity/create-activity.js";
 import type { SDKContext } from "../context.js";
+import type { RecordTarget } from "../internal/record-target.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { ExistingRecord } from "../internal/slots.js";
 import type { WriteOptions } from "../write-options.js";
@@ -11,11 +12,13 @@ const OPERATION = "addActivityToCollection";
 /** The input of {@link addActivityToCollection}. */
 export interface AddActivityToCollectionInput {
   /**
-   * The Collection to add to: `{ uri }` as `at://<did>/org.hypercerts.collection/<rkey>`. It must
-   * be in the repository written to (your own, or `{ repo }`), and be identified by a DID, not a handle. The
-   * SDK reads it and writes the new version.
+   * The Collection to add to: `{ uri, cid? }`, with the URI as
+   * `at://<did>/org.hypercerts.collection/<rkey>`. It must be in the repository written to (your
+   * own, or `{ repo }`), and be identified by a DID, not a handle. The SDK reads it and writes the
+   * new version. Pass `{ uri: created.uri, cid: created.cid }` rather than the full result of
+   * {@link createCollection}.
    */
-  collection: ExistingRecord;
+  collection: RecordTarget;
   /**
    * The Activity to add: the data of a new Activity (see {@link ActivityInput}), or `{ uri }` of an
    * existing one, which is read once for its CID and never changed.
@@ -27,7 +30,7 @@ export interface AddActivityToCollectionInput {
    * Whether to skip an existing Activity (`activity: { uri }`) whose URI is already an item of the
    * Collection. Default: `true`. The URIs are compared as strings with the Collection the call reads
    * first, so an Activity that Collection already lists is not read. If another writer lists it only
-   * after that read, it is read, but the call still writes nothing and returns `skipped: true`.
+   * after that read, it is read, but the call still writes nothing and returns `skipped: 1`.
    *
    * A new Activity (its data) always gets a fresh key and is never skipped. With `false`, the
    * Activity is appended even if it is already listed, which lists it twice. This is the same option
@@ -44,52 +47,49 @@ export interface AddActivityToCollectionInput {
  * version. The Collection is the main record because the call changes it; the Activity may only be
  * reused, and sits beside it as `activity`.
  *
- * When `skipped` is `true`, nothing was written: `uri` and `cid` are the Collection as it was read,
- * and `activity` is the Activity as the Collection already lists it (`created` is `false`, and `cid`
- * is the CID that item pins, which may be older than the Activity's current version).
+ * `added` and `skipped` are counts, as in {@link AddCollectionItemsResult}: one of them is `1`.
+ * When `skipped` is `1`, nothing was written: `uri` and `cid` are the Collection as it was read,
+ * and `activity` is the Activity as the Collection already lists it (`created` is `false`, and
+ * `cid` is the CID that item pins, which may be older than the Activity's current version).
  */
 export interface AddActivityToCollectionResult extends StrongRef {
   /** The Activity, created or reused. See {@link ActivityEntryResult}. */
   activity: ActivityEntryResult;
+  /** `1` when the Activity was appended to the Collection, `0` when it was skipped. */
+  added: 0 | 1;
   /**
-   * `true` when the Activity was already an item of the Collection and `deduplicate` (the default)
-   * skipped it, so nothing was written. `false` when the Activity was appended.
+   * `1` when the Activity was already an item of the Collection and `deduplicate` (the default)
+   * skipped it, so nothing was written; `0` when it was appended.
    */
-  skipped: boolean;
+  skipped: 0 | 1;
 }
 
 /**
  * Adds an Activity to an existing Collection (`org.hypercerts.collection`) in one atomic write.
  *
  * @remarks
- * `collection` is `{ uri }`: a record that is read, and written again with the Activity added.
+ * `collection` is `{ uri, cid? }`: a record that is read, and written again with the Activity added.
  * `activity` is the data of a new Activity (created as {@link createActivity} does) or `{ uri }` (an
- * existing one, read once for its CID and never changed). It is appended as the
- * last item, with `weight`, and the rest of the Collection is kept.
+ * existing one, read once for its CID and never changed). It is appended as the last item, with
+ * `weight`, and the rest of the Collection is kept. The record's `createdVia` signature is
+ * replaced: see {@link CreateSDKContextOptions.signer}.
  *
  * Deduplication: with `activity: { uri }` and `deduplicate` (the default), an Activity whose URI is
  * already an item is not added again. The URI is compared as a string with the items of the
  * Collection that was read first, so the Activity is not read and nothing is written; the call
- * returns the Collection as read, `skipped: true` and the Activity as the Collection lists it. The
+ * returns the Collection as read, `skipped: 1` and the Activity as the Collection lists it. The
  * check runs again on the read before the write, in case another writer added it meanwhile: the
- * Activity has been read by then, but nothing is written. A new
- * Activity (its data) is never skipped. Pass `deduplicate: false` to append the Activity even when
- * it is listed.
+ * Activity has been read by then, but nothing is written. A new Activity (its data) is never
+ * skipped. Pass `deduplicate: false` to append the Activity even when it is listed.
  *
  * Concurrent changes: with `activity: { uri }` the Collection alone is replaced (`putRecord` with
  * `swapRecord`, the CID of the version read), so only a change to the Collection itself since it
  * was read fails the write; other writes to the account do not. With a new Activity, its records
  * and the Collection go in one `applyWrites`, which can only be guarded by the repository's head
  * commit (`swapCommit`), so any write to the account since then fails it. Both fail with
- * {@link WriteRejectedError} (`code` `"InvalidSwap"`) and nothing is written: call again. Only your
- * own Collections.
- *
- * Signatures: the Collection's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer`
- * (see {@link createSDKContext}) a new one, for the updated Collection, is appended. Other entries
- * in `signatures` (`#inline` signatures, references to proof records) are kept as they were, and
- * are not checked: if they signed the earlier version, they no longer verify either. The Activity,
- * if new, and its records are signed like any record this SDK creates.
+ * {@link WriteRejectedError} (`code` `"InvalidSwap"`) and nothing is written: call again. With
+ * `collection.cid` the Collection must still have that version, on both reads; a stale one fails
+ * every time, so call again without it, or with the current CID. Only your own Collections.
  *
  * With `{ repo: orgDid }` the Collection must be in the organization's repository. A new Activity is
  * created first, then the Collection is replaced with one `putRecord` guarded by the Collection's own
@@ -106,10 +106,11 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * @param context - The shared context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
  *   client.
- * @param input - The Collection, the Activity and an optional weight.
+ * @param input - The Collection `{ uri, cid? }` (fails if the record changed since it was read),
+ *   the Activity and an optional weight.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
- * @returns The Collection's new version as `uri` and `cid`, and the Activity as `activity` (`created`
- * is `false` for `{ uri }`).
+ * @returns The Collection's new version as `uri` and `cid`, the Activity as `activity` (`created`
+ * is `false` for `{ uri }`), and `added` and `skipped` (`1` or `0`).
  * @throws {@link TypeError} If the input is invalid or the Collection is not your own. Nothing
  * was written.
  * @throws {@link RecordResolutionError} If the Collection, the repository's latest commit or an
@@ -126,15 +127,17 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * @throws {@link Error} If an upload fails, or the Collection is full (1000 items). Nothing was
  * written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write, including `"InvalidSwap"` (the
- * Collection, or for a new Activity the repository, changed since it was read). Nothing was changed.
+ * Collection, or for a new Activity the repository, changed since it was read, or the Collection
+ * no longer has `collection.cid`). Nothing was changed.
  * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate new records under new keys. For `activity: { uri }` only the Collection was written
- * (one `putRecord`): its stored CID is no proof either way. Compare it with the Collection entry of `attempted`:
- * a match means the append applied, so do not call again. Any other CID is inconclusive (another writer
- * may have changed the Collection before or after the append). With `deduplicate` (the default) a retry
- * re-reads the Collection and, if the append applied, returns `skipped: true` without writing; with
- * `deduplicate: false` it can add the item twice.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. For `activity: { uri }`
+ * with `deduplicate` (the default), calling again is safe: it re-reads the Collection and, if the
+ * append applied, returns `skipped: 1` without writing (with `collection.cid`, a repeat after an
+ * applied append fails with `"InvalidSwap"`: leave `cid` out). Otherwise a retry can duplicate
+ * records: a new Activity is created again under new keys, and `deduplicate: false` can add the
+ * item twice. Compare the Collection's stored CID with the Collection entry of `attempted`: a match
+ * means the append applied. Any other CID is inconclusive (another writer may have changed the
+ * Collection before or after the append).
  *
  * @example
  * ```ts
@@ -157,7 +160,7 @@ export interface AddActivityToCollectionResult extends StrongRef {
  *   collection: { uri: "at://did:plc:abc123/org.hypercerts.collection/3k2a4b5c6d7e8" },
  *   activity: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" },
  * });
- * // `skipped` is true when it was already an item: nothing was written, and `result.cid` is the
+ * // `skipped` is 1 when it was already an item: nothing was written, and `result.cid` is the
  * // Collection as it was read.
  * console.log(result.skipped);
  * ```

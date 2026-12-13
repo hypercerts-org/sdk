@@ -5,11 +5,11 @@ import { clearableEntryWeight, planActivityEntry } from "../activity/activity-en
 import {
   assertCollectionCapacity,
   buildPatchedCollectionMetadata,
-  collectionItem,
   collectionMetadataSchemaFields,
   MAX_COLLECTION_ITEMS,
   planCollectionMetadataSlots,
-  resolveReplacementWeights,
+  replacementItems,
+  storedItemRefs,
   summariseCollectionMetadata,
 } from "../collection/collection-record.js";
 import type {
@@ -33,17 +33,13 @@ import type { ProjectActivityInput, ProjectActivityResult } from "./build-projec
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including `type`, `createdAt`,
- * non-plain `description`, other `signatures` and untouched `items`); `null` removes an optional
- * field. The stored `createdVia` is replaced; see {@link updateProject}.
+ * non-plain `description` and untouched `items`); `null` removes an optional field.
  *
- * When `activities` is given, it replaces only the Project's Activity items while preserving any
- * non-Activity items (such as Features or child Collections) untouched. The new Activities take the
- * place of the first existing Activity, so non-Activity items keep their order: those that were
- * before the first Activity stay before the new ones, and all the others, also those that were
- * between Activities, follow them. When the Project had no Activities, the new Activities go after
- * all the other items. An entry that names an existing Activity as `{ uri }` and omits `weight`
- * keeps the weight that Activity has in the Project; `weight: null` removes it. See
- * {@link UpdateProjectInput.activities} for how an Activity listed more than once is matched.
+ * `activities` replaces only the Project's Activity items; Features and child Collections stay. It
+ * cannot move an Activity relative to them: the new Activities take the place of the first stored
+ * Activity, so non-Activity items that were before it stay before, and all the others, also those
+ * that were between Activities, follow. When the Project had no Activities, the new ones go after
+ * all the other items. To choose the whole order, replace the list with `updateCollection` `items`.
  *
  * Passing `type` or `items` throws `TypeError`. To change a Project's non-Activity items, use
  * `addCollectionItems` or `removeCollectionItems` from `@hypercerts-org/sdk/collection`. To replace
@@ -60,20 +56,25 @@ export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collect
   /**
    * Replacement Activities, in order (at most 1000 combined with the non-Activity items the Project
    * keeps). Each entry is `{ activity, weight? }` where `activity` is a new Activity or `{ uri }` of
-   * an existing Activity.
+   * an existing Activity. `[]` removes all Activity items; `items` is then stored as an empty list
+   * when no other items remain, never removed. `null` is not accepted.
    *
-   * An entry with `{ uri }` and no `weight` keeps the weight the Project stores for that URI.
-   * `weight: null` stores none, and a string sets it. When the Project lists an Activity more than
-   * once, entries and stored items are matched by occurrence: the first entry for a URI takes the
-   * weight of the first stored item with that URI (none, when that item has none), the second
-   * entry the second's, and entries beyond the stored count get none. An entry with its own
-   * `weight` still counts as an occurrence. A new Activity (the data of one) never keeps a weight:
-   * without `weight` it has none. URIs are compared as exact strings: a stored item that names the
-   * Activity with a handle (`at://alice.example.com/...`) does not match the entry that names it
-   * with its DID, so pass `weight` when you replace such an item.
+   * An Activity the Project already lists keeps what the Project stores for it, as in
+   * {@link UpdateCollectionInput.items}: its `weight` when the entry omits it (`null` stores none,
+   * a string sets it), the CID its item pins, and any other fields of the item. It is not read
+   * again, so a listed Activity that was deleted since can be kept. That CID can be older than the
+   * Activity's current one, and one call cannot refresh it: to pin the current CID, remove the
+   * Activity in one call and add it again in another. An Activity the Project does not list is read
+   * to pin its current CID, and a new Activity (the data of one) has no weight unless it sets one.
    *
-   * `[]` removes all Activity items; `items` is then stored as an empty list when no other items
-   * remain, never removed. `null` is not accepted.
+   * When the Project lists an Activity more than once, entries and stored items are matched by
+   * occurrence: the first entry for a URI takes the first stored item with that URI (its weight,
+   * CID and fields; none, when it has no weight), the second entry the second's, and entries beyond
+   * the stored count are new. An entry with its own `weight` still counts as an occurrence. URIs
+   * are compared as exact strings and no handle is resolved: a stored item that names the Activity
+   * with a handle (`at://alice.example.com/...`) does not match the entry that names it with its
+   * DID. Such an item can be removed (leave it out) but not kept or reordered: pass the DID form,
+   * with `weight` if it had one.
    */
   activities?: readonly UpdateProjectActivityInput[] | undefined;
 }
@@ -85,8 +86,8 @@ export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collect
 export interface UpdateProjectActivityInput extends Omit<ProjectActivityInput, "weight"> {
   /**
    * A positive decimal as a string, such as `"2"` or `"0.5"`, kept as written. Up to 100 chars.
-   * Omitted: an Activity `{ uri }` already in the Project keeps its weight (see
-   * {@link UpdateProjectInput.activities}); a new Activity has none. `null`: no weight.
+   * Omitted: an Activity `{ uri }` already in the Project keeps its weight, a new one has none (see
+   * {@link UpdateProjectInput.activities}). `null`: no weight.
    */
   weight?: string | null | undefined;
 }
@@ -96,7 +97,12 @@ export interface UpdateProjectActivityInput extends Omit<ProjectActivityInput, "
  * `description`, `location`, `tags` or `activities` set by the call.
  */
 export interface UpdateProjectResult extends Omit<UpdateCollectionResult, "items"> {
-  /** Present when the call set `activities` to an array, in input order. */
+  /**
+   * Present when the call set `activities` to an array, one result per input entry in order, as in
+   * {@link createProject}: `created` says whether the call created the Activity. The CID of an
+   * Activity that was already listed is the one the Project stores for it, which can be older than
+   * the Activity's current CID (see {@link UpdateProjectInput.activities}).
+   */
   activities?: readonly ProjectActivityResult[];
 }
 
@@ -132,7 +138,7 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
     }
   },
   checkStored: (current, uri) =>
-    assertIsProject("updateProject", uri, current.type, {
+    assertIsProject("updateProject", "input.project", uri, current.type, {
       verb: "update",
       operation: "updateCollection",
     }),
@@ -141,8 +147,8 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
 /**
  * Updates an existing Project (`org.hypercerts.collection` with `type: "project"`) in the
  * signed-in account's repository (or an organization's with `{ repo: orgDid }`), preserving
- * `type`, `createdAt`, untouched fields, non-Activity items and the weights of Activities that are
- * kept, and other `signatures`.
+ * `type`, `createdAt`, untouched fields, non-Activity items, and the weights and fields of
+ * Activities that are kept.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -171,10 +177,12 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
- *   `code: "InvalidSwap"` when `project.cid` does not match or the Project (or repo, when also
- *   creating new records) changed concurrently. Nothing was written. Without a pinned
- *   `project.cid`, call again to read afresh; a stale `project.cid` fails again, so call again
- *   without it, or with the Project's current CID.
+ *   `code: "InvalidSwap"` when `project.cid` does not match, the Project (or repo, when also
+ *   creating new records) changed concurrently, it stopped being a Project while the call ran, an
+ *   Activity of `activities` that kept its stored reference was re-pinned or removed, or another
+ *   writer listed an Activity the call read as not listed, meanwhile. Nothing was written. Without
+ *   a pinned `project.cid`, call again to read afresh; a stale `project.cid` fails again, so call
+ *   again without it, or with the Project's current CID.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
@@ -187,16 +195,13 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *   combined with preserved non-Activity items, or a blob upload failed.
  *
  * @remarks
- * Signatures: the Project's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
- * {@link createSDKContext}) a new one, for the updated Project, is signed before the write and
- * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
- * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ * The record's `createdVia` signature is replaced: see {@link CreateSDKContextOptions.signer}.
  *
- * `{ uri }` values in `description`, `location`, `tags` and `activities` are strong references:
- * each record is read to pin its current CID. URL strings in `avatar` and `banner` are stored as
- * given and never fetched.
+ * `{ uri }` values in `description`, `location` and `tags` are strong references: each record is
+ * read to pin its current CID. So is each `activities` entry, except an Activity the Project
+ * already lists, which keeps the CID of its stored item and is not read again (see
+ * {@link UpdateProjectInput.activities}). URL strings in `avatar` and `banner` are stored as given
+ * and never fetched.
  *
  * Sends a single `putRecord` + `swapRecord` when no new records are created, or one atomic
  * `applyWrites` + `swapCommit` when creating new Activities, locations or tags (on CGS, writes go
@@ -206,28 +211,19 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * `Blob`/`File` values (`avatar`, `banner`, and the files of new Activities, locations and tags)
  * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}. The
  * Project is read first, and read again when the call uploads blobs or has other records to read or
- * create (a `{ uri }` reference, a new Activity, location or tag); a call with none of those, for
- * example one that only changes the title, reads once. Its `type` is checked on every read, and so
- * is `project.cid`, so a change that lands during the uploads fails after the blobs are uploaded.
- * Without `project.cid`, the fields you did not pass (and the weights of kept Activities) are taken
- * from the last read, and the check on the Project itself fails only if it changes after that read.
+ * create (a `{ uri }` reference that is not an Activity the Project already lists, a new Activity,
+ * location or tag); a call with none of those, for example one that only changes the title or
+ * reorders the listed Activities, reads once. Its `type` is checked on every read (a refusal on
+ * the first is a `TypeError`, on a later one `InvalidSwap`), and so is `project.cid`, so a change
+ * that lands during the uploads fails after the blobs are uploaded. Without `project.cid`, the
+ * fields you did not pass (and the weights and fields of kept Activities) are taken from the last
+ * read, and the check on the Project itself fails only if it changes after that read. If another
+ * writer re-pins or removes an Activity that kept its stored reference, or lists one the call read
+ * as not listed, while the call runs, the call fails with `InvalidSwap` and writes nothing.
+ *
  * When the call creates records in the account's own repository, the one atomic write is also
  * guarded by the repository's latest commit, so any write to the repository since then fails it
  * with `InvalidSwap`, even when the Project is unchanged.
- *
- * An entry `{ activity: { uri } }` without `weight` takes the weight of the stored Activity item
- * with that URI, `weight: null` stores none and a string sets it. When the Project lists an
- * Activity more than once, entries and stored items are matched by occurrence: the first entry for
- * a URI takes the first stored weight for it, the second entry the second, and entries beyond the
- * stored count get none (an entry with its own `weight` still counts as an occurrence). A new
- * Activity never takes a weight. The stored weights are those of the read the write is built from,
- * so with `project.cid` they are the weights of that version. Entries are not deduplicated: listing
- * an Activity twice stores two items.
- *
- * URIs are matched as exact strings and no handle is resolved: a stored item that names the
- * Activity with a handle (`at://alice.example.com/...`) is replaced like any other Activity item,
- * but its weight is not carried over to the entry that names the Activity with its DID. When you
- * replace such an item, pass `weight` explicitly.
  *
  * @example
  * ```ts
@@ -292,6 +288,14 @@ export async function updateProject(
         avatar: [parsed.avatar, "image"] as const,
         banner: [parsed.banner, "largeImage"] as const,
       },
+      // An Activity the Project already lists keeps its stored reference and is not read.
+      knownRefs:
+        plannedActivities &&
+        ((current: collection.Main) =>
+          storedItemRefs(
+            plannedActivities.map(({ planned }) => planned),
+            current,
+          )),
       buildRecord: (current, media, _extra, refOf, skipSlots) => {
         const base = buildPatchedCollectionMetadata(
           "updateProject",
@@ -310,16 +314,14 @@ export async function updateProject(
           parsed.project.uri,
           nonActivityItems.length,
           plannedActivities.length,
-          "non-Activity items",
+          { kind: "replace", kept: "non-Activity items", list: "input.activities" },
         );
         if (skipSlots || refOf === undefined) return base;
 
-        const weights = resolveReplacementWeights(
+        const activityItems = replacementItems(
           current.items ?? [],
           plannedActivities.map(({ planned, weight }) => ({ slot: planned.slot, weight })),
-        );
-        const activityItems = plannedActivities.map(({ planned }, i) =>
-          collectionItem(refOf(planned.slot), weights[i]),
+          refOf,
         );
         // An empty result is stored as `items: []`: only `null` removes a field, as everywhere.
         return { ...base, items: [...before, ...activityItems, ...after] };

@@ -17,12 +17,15 @@ import type { MediaEntry } from "./media.js";
 import {
   assertHasPatchField,
   assertValidPatchPreview,
+  FIRST_READ,
   type ParsedShortDescription,
   type PatchToResult,
   preparePatchWrites,
+  type ReadStage,
 } from "./patch.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { recordTarget } from "./record-target.js";
+import { locateRead } from "./resolution.js";
 import { readRecord, type StoredRecord, type StrongRef } from "./resolve-record-ref.js";
 import { isInputObject, type ReferenceOf, type Slot } from "./slots.js";
 import { type SubmitOptions, submitWrites } from "./submit-writes.js";
@@ -34,8 +37,20 @@ export interface ParsedRecordTarget {
 }
 
 /**
+ * Words the refusals of {@link parseOwnTargetUri} for an operation that does not change the record
+ * but removes it.
+ */
+export interface OwnTargetWording {
+  /** What the operation does to the record in "writes to X and <verb> only that repository's own...". Default: "changes". */
+  readonly verb?: string;
+  /** Said after a record of another lexicon was given, in place of the default advice. */
+  readonly collectionHint?: string;
+}
+
+/**
  * Checks before any request that `uri` names a record of `collection` in the repository `build`
- * writes to, and returns its record key. `field` names the input field in the messages.
+ * writes to, and returns its record key. `field` names the input field in the messages, for example
+ * `input.collection`.
  */
 export function parseOwnTargetUri(
   build: BuildContext,
@@ -43,15 +58,20 @@ export function parseOwnTargetUri(
   collection: NsidString,
   noun: string,
   uri: string,
+  { verb = "changes", collectionHint }: OwnTargetWording = {},
 ): RecordKeyString {
   return parseOwnRecordUri(
     build,
     uri,
     collection,
     {
-      collection: `it must be of type ${collection}`,
+      collection:
+        collectionHint === undefined
+          ? `it must be of type ${collection}`
+          : (actual) =>
+              `${build.operation}: ${field}.uri points at a record of type ${actual}, but it must be of type ${collection}: ${uri}. ${collectionHint} Nothing was sent.`,
       repository: (did) =>
-        `${build.operation}: ${field}.uri is in the repository of ${did}, but this operation writes to ${describeWrittenRepo(build)} and changes only that repository's own ${noun} records: ${uri}. Pass the URI of one of them, or pass { repo: orgDid } in the options to write to an organization's repository. Nothing was sent.`,
+        `${build.operation}: ${field}.uri is in the repository of ${did}, but this operation writes to ${describeWrittenRepo(build)} and ${verb} only that repository's own ${noun} records: ${uri}. Pass the URI of one of them, or pass { repo: orgDid } in the options to write to an organization's repository. Nothing was sent.`,
     },
     `${field}.uri`,
   ).rkey;
@@ -84,11 +104,32 @@ export function validateStoredRecord<S extends l.RecordSchema>(
 }
 
 /**
+ * A stored record that the operation refuses to change, because of what it is: a Collection that is
+ * not a Project, for example. `found` says what the record is, completing "<field>.uri points at
+ * ...", and `advice` what to do instead.
+ *
+ * It is a `TypeError` where the input chose the record (the first read). {@link readOwnRecord}
+ * reports it as `InvalidSwap` on the read after the uploads, where the record is one that passed
+ * the first read: another writer changed it, so the input is not at fault.
+ */
+export class StoredRecordRefusal extends TypeError {
+  constructor(
+    operation: string,
+    field: string,
+    readonly uri: string,
+    readonly found: string,
+    readonly advice: string,
+  ) {
+    super(`${operation}: ${field}.uri points at ${found}: ${uri}. ${advice}`);
+  }
+}
+
+/**
  * Fails before writing when the caller passed an expected CID that does not match the stored
  * record's. Throws {@link WriteRejectedError} (`status: 400`, `code: "InvalidSwap"`,
  * `attempted: []`). `afterUploads` is true when the check runs on the read after the uploads, so
  * blobs may already be uploaded. `cidLabel` names the input the caller can leave out in the advice
- * to call again, for example `input.profile`.
+ * to call again, for example `input.collection.cid`.
  */
 export function assertExpectedRecordCid(
   build: BuildContext,
@@ -107,22 +148,79 @@ export function assertExpectedRecordCid(
   );
 }
 
-/** Reads an existing own record, enforces `target.cid`, then validates it against `schema` + `check`. */
+/**
+ * How {@link readOwnRecord} words and orders its checks: `field` is the input field that holds the
+ * target, for example `input.project`. `check` refuses a record by what it is (see
+ * {@link StoredRecordRefusal}). `stage` defaults to the first read.
+ */
+export interface OwnRecordRead<S extends l.RecordSchema> {
+  readonly field: string;
+  readonly check?: ((current: l.InferOutput<S>, uri: string) => void) | undefined;
+  readonly stage?: ReadStage | undefined;
+}
+
+/**
+ * Reads an existing own record, enforces `target.cid`, then validates it against `schema` and
+ * `check`. A record the `check` refuses is a `TypeError` on the first read. On the re-read it is
+ * `InvalidSwap`, like a changed `cid`: the first read accepted the record, so another writer
+ * changed it meanwhile.
+ */
 export async function readOwnRecord<S extends l.RecordSchema>(
   build: BuildContext,
   schema: S,
   noun: string,
   target: ParsedRecordTarget,
-  check?: (current: l.InferOutput<S>, uri: string) => void,
-  afterUploads = false,
+  { field, check, stage = FIRST_READ }: OwnRecordRead<S>,
 ): Promise<{ readonly stored: StoredRecord; readonly current: l.InferOutput<S> }> {
-  const stored = await readRecord(build.context, target.uri, build.operation);
+  const stored = await readRecord(build.context, target.uri, build.operation).catch(
+    (error: unknown) => {
+      // Only the first read can blame the input: the re-read found the record on the first one, so
+      // the URI was right, and a failure there is a change made while the call ran.
+      throw stage.reread ? error : locateRead(error, `${field}.uri`);
+    },
+  );
   // The pinned CID comes first: a record another writer changed into something this operation
   // refuses (for example a Project that became a favorites Collection) is a conflict the caller
   // handles as `InvalidSwap`, not a type error about the new version.
-  assertExpectedRecordCid(build, noun, stored.ref.uri, stored, target.cid, afterUploads);
-  const current = validateStoredRecord(build, schema, noun, stored, check);
+  assertExpectedRecordCid(
+    build,
+    noun,
+    stored.ref.uri,
+    stored,
+    target.cid,
+    stage.afterUploads,
+    `${field}.cid`,
+  );
+  const current = validateStoredRecord(
+    build,
+    schema,
+    noun,
+    stored,
+    stage.reread && check !== undefined ? changedDuringCall(build, noun, check, stage) : check,
+  );
   return { stored, current };
+}
+
+// The `check` for the re-read: a refusal means the record changed since the first read accepted it.
+function changedDuringCall<S extends l.RecordSchema>(
+  build: BuildContext,
+  noun: string,
+  check: (current: l.InferOutput<S>, uri: string) => void,
+  stage: ReadStage,
+): (current: l.InferOutput<S>, uri: string) => void {
+  return (current, uri) => {
+    try {
+      check(current, uri);
+    } catch (error) {
+      if (!(error instanceof StoredRecordRefusal)) throw error;
+      throw new WriteRejectedError(
+        `${build.operation}: the ${noun} ${uri} changed while this call was running and is now ${error.found}, so ${nothingWritten(stage.afterUploads)}. The SDK neither retries nor merges. Read the ${noun} afresh and call again.`,
+        [],
+        { status: 400, code: "InvalidSwap" },
+        { cause: error },
+      );
+    }
+  };
 }
 
 /**
@@ -337,8 +435,12 @@ export async function runRecordPatch<
     media: planned.media,
     extraBlobs: planned.extraBlobs,
     uploadExtra: planned.uploadExtra,
-    read: ({ afterUploads }) =>
-      readOwnRecord(build, spec.schema, spec.noun, target, spec.checkStored, afterUploads),
+    read: (stage) =>
+      readOwnRecord(build, spec.schema, spec.noun, target, {
+        field: `input.${spec.targetField}`,
+        check: spec.checkStored,
+        stage,
+      }),
     validatePreview,
     knownRefs: knownRefs && {
       noun: spec.noun,

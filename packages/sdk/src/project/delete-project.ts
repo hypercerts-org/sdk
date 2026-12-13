@@ -35,7 +35,7 @@ async function ensureProject(
     }
     throw error;
   }
-  assertIsProject(OPERATION, uri, stored.value.type, {
+  assertIsProject(OPERATION, "input.project", uri, stored.value.type, {
     verb: "delete",
     operation: "deleteCollection",
   });

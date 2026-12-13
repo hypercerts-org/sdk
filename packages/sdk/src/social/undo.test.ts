@@ -47,7 +47,7 @@ describe.each(actions)("$name", ({ name, collection, undo, field }) => {
 
     expect(error).toBeInstanceOf(TypeError);
     expect(error.message).toBe(
-      `${name}: ${ACTIVITY_URI} is a org.hypercerts.claim.activity record, not a ${collection} record. Pass the URI of the ${collection} record the account created (for example the \`uri\` its create function returned), not the URI of its subject. Nothing was sent.`,
+      `${name}: input.${field}.uri points at a record of type org.hypercerts.claim.activity, but it must be of type ${collection}: ${ACTIVITY_URI}. Pass the URI of the ${collection} record the account created (for example the \`uri\` its create function returned), not the URI of its subject. Nothing was sent.`,
     );
     expect(requests).toHaveLength(0);
   });
@@ -92,12 +92,14 @@ describe("rejected input", () => {
     [
       "the URI of the liked record, whose collection is another",
       { like: { uri: ACTIVITY_URI } },
-      /is a org.hypercerts.claim.activity record, not a app.certified.feed.like record/,
+      /input\.like\.uri points at a record of type org\.hypercerts\.claim\.activity, but it must be of type app\.certified\.feed\.like/,
     ],
     [
       "a record in another account's repository",
       { like: { uri: `at://${OTHER_ACCOUNT}/${collection}/${RKEY}` } },
-      new RegExp(`is in the repository of ${OTHER_ACCOUNT}, not of the signed-in account`),
+      new RegExp(
+        `input\\.like\\.uri is in the repository of ${OTHER_ACCOUNT}, but this operation writes to the signed-in account.*deletes only that repository's own app\\.certified\\.feed\\.like records`,
+      ),
     ],
   ])("throws TypeError for %s, and sends nothing", async (_, input, message) => {
     const { context, requests } = fakeRepo();

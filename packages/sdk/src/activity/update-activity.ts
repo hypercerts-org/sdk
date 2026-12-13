@@ -52,9 +52,8 @@ import { type RightsInput, rightsKind } from "./create-rights.js";
  *
  * @remarks
  * Omitted (`undefined`) fields keep their existing values (including non-plain `description`,
- * structured CEL `workScope`, `rights`, `locations`, `contributors`, `createdAt`, other `signatures`
- * and any extra fields on the stored record); `null` removes an optional field. The stored
- * `createdVia` is replaced; see {@link updateActivity}.
+ * structured CEL `workScope`, `rights`, `locations`, `contributors`, `createdAt` and any extra
+ * fields on the stored record); `null` removes an optional field.
  *
  * When `shortDescription` changes and `shortDescriptionFacets` is omitted, any existing
  * `shortDescriptionFacets` are removed so stale byte offsets are not left behind.
@@ -113,6 +112,12 @@ export interface UpdateActivityInput {
   /**
    * Replacement contributors (see {@link ContributorInput}), or `null` to clear `contributors`.
    * `[]` stores an empty list; only `null` removes the field.
+   *
+   * Every entry is stored as given, including its `weight`: an entry without `weight` has none, even
+   * when the Activity stored one for that contributor, and `weight` cannot be `null`. Nothing is
+   * matched with the stored contributors. This differs from `items` in {@link updateCollection} and
+   * `activities` in {@link updateProject}, where an omitted `weight` keeps the stored one: pass
+   * every weight you want to keep.
    */
   contributors?: readonly ContributorInput[] | null | undefined;
 }
@@ -136,8 +141,7 @@ export interface UpdateActivityResult extends StrongRef {
 
 /**
  * Updates an existing `org.hypercerts.claim.activity` record in the signed-in account's repository
- * (or an organization's with `{ repo: orgDid }`), preserving `createdAt`, other `signatures` and any
- * untouched fields.
+ * (or an organization's with `{ repo: orgDid }`), preserving `createdAt` and any untouched fields.
  *
  * @param context - SDK context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -179,12 +183,7 @@ export interface UpdateActivityResult extends StrongRef {
  * @throws {@link Error} The client is not authenticated, or a blob upload failed.
  *
  * @remarks
- * Signatures: the Activity's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
- * {@link createSDKContext}) a new one, for the updated Activity, is signed before the write and
- * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
- * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ * The record's `createdVia` signature is replaced: see {@link CreateSDKContextOptions.signer}.
  *
  * `{ uri }` values in `description`, `rights`, `locations`, `workScope.usedTags` and `contributors`
  * are strong references: each record is read to pin its current CID. URL strings in `image` are

@@ -9,13 +9,14 @@ import {
   nonEmptyItems,
   type RecordTarget,
   readOwnCollection,
+  repeatSafeReason,
   startCollection,
   submitCollectionUpdate,
 } from "./collection-record.js";
 
 // Completes "calling removeCollectionItems again is safe: ..." in the unknown-outcome message.
-const RETRY_SAFE_REASON =
-  "the call reads the Collection first, so a repeat call finds the items already removed and writes nothing";
+const retrySafeReason = (cidField: string | undefined) =>
+  repeatSafeReason("Collection", "finds the items already removed and writes nothing", cidField);
 
 /**
  * Input for {@link removeCollectionItems}: the Collection to edit and the item URIs to remove.
@@ -29,7 +30,9 @@ export interface RemoveCollectionItemsInput {
   collection: RecordTarget;
   /**
    * The items to remove, each strictly as `{ uri }`, any AT-URI (a handle authority is accepted, so
-   * an item another app stored that way can be removed). At least one item is required.
+   * an item another app stored that way can be removed; {@link updateCollection} and
+   * {@link addCollectionItems} take only DIDs, so they cannot keep or add such an item). At least
+   * one item is required.
    *
    * Pass `{ uri: item.itemIdentifier.uri }` — objects with extra fields such as `{ uri, cid }` are
    * rejected with `TypeError`. URIs are matched directly against the Collection's stored
@@ -57,7 +60,7 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
  *   client.
  * @param input - The Collection target `{ uri, cid? }` and a non-empty list of `{ uri }` items to
- *   remove.
+ *   remove. Fails if the record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
  *   organization's repository through the Certified Group Service.
  * @returns The Collection's URI and CID, and how many item entries were removed (`0` when none
@@ -86,12 +89,7 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  * @throws {@link Error} The client is not authenticated.
  *
  * @remarks
- * Signatures: the Collection's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
- * {@link createSDKContext}) a new one, for the updated Collection, is signed before the write and
- * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
- * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either.
+ * The record's `createdVia` signature is replaced: see {@link CreateSDKContextOptions.signer}.
  *
  * Removing items never fetches or deletes the referenced records themselves; it matches URIs
  * against stored `itemIdentifier.uri` entries and updates only the Collection's `items` array
@@ -135,7 +133,10 @@ export async function removeCollectionItems(
     { ...current, items: nextItems },
     rkey,
     stored.ref.cid,
-    { retrySafe: true, retrySafeReason: RETRY_SAFE_REASON },
+    {
+      retrySafe: true,
+      retrySafeReason: retrySafeReason(parsed.collection.cid && "input.collection.cid"),
+    },
   );
 
   return { ...updated.ref, removed };

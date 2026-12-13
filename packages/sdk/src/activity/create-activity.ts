@@ -165,6 +165,8 @@ export interface ContributorResult {
  * for only the records this call wrote.
  */
 export interface CreateActivityResult extends StrongRef {
+  /** The record a `{ uri }` description points at (`created: false`). Absent for text or a document. */
+  description?: SupportingRecordRef;
   /** The rights record, when the input had `rights`. */
   rights?: SupportingRecordRef;
   /** The work-scope tags of a CEL `workScope`, in input order. Absent for a free-form scope. */
@@ -653,6 +655,7 @@ function summarise(
 ): Omit<CreateActivityResult, "uri" | "cid"> {
   const reference = (slot: Slot): SupportingRecordRef => recordRef(slot, created, refOf);
   return compact({
+    description: plan.description && reference(plan.description),
     rights: plan.rights && reference(plan.rights),
     workScope: summariseWorkScope(plan.workScope, created, refOf),
     locations: plan.locations.map(reference),

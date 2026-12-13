@@ -25,8 +25,7 @@ import { type OrganizationUrl, urlItem } from "./build-organization.js";
  * optional field. If the repository does not have an organization record yet,
  * {@link updateOrganization} creates it at `self` with the provided fields and a fresh `createdAt`.
  * When updating an existing organization, `createdAt` and any extra fields on the stored record are
- * preserved untouched, and the stored `createdVia` signature is replaced; see
- * {@link updateOrganization}.
+ * preserved untouched.
  *
  * This only updates `app.certified.actor.organization/self` and never modifies the account's
  * profile (`app.certified.actor.profile/self`): use `updateProfile` from `@hypercerts-org/sdk/actor`
@@ -161,8 +160,8 @@ const PATCH_FIELDS = [
  *   `{ uri }` `longDescription` when set.
  *
  * @throws {@link TypeError} Invalid input, unknown field, no fields to update, invalid blob
- *   size/type, more than 1,000 `additionalLocations`, more than 200 records in one write, invalid
- *   an `organization.cid` that is not a CID string, or a resulting record that fails lexicon
+ *   size/type, more than 1,000 `additionalLocations`, more than 200 records in one write, an
+ *   `organization.cid` that is not a CID string, or a resulting record that fails lexicon
  *   validation. Input, scalar-field and supporting-record checks run before `logo` upload; nothing
  *   is written.
  * @throws {@link RecordResolutionError} The existing organization, a referenced `{ uri }` record,
@@ -190,12 +189,7 @@ const PATCH_FIELDS = [
  * @throws {@link Error} The client is not authenticated, or a blob upload failed.
  *
  * @remarks
- * Signatures: the organization's `createdVia` signature signed the version that was read, so it no
- * longer verifies and is removed, whether or not the context has a `signer`. With a `signer` (see
- * {@link createSDKContext}) a new one, for the updated organization, is signed before the write and
- * appended. Other entries in `signatures` (`#inline` signatures, references to proof records) are
- * kept as they were and are not checked: if they signed the earlier version, they no longer verify
- * either. Records the call creates, such as a new location, are signed like any record this SDK creates.
+ * The record's `createdVia` signature is replaced: see {@link CreateSDKContextOptions.signer}.
  *
  * `{ uri }` values in `location`, `additionalLocations` and `longDescription` are strong
  * references: each record is read to pin its current CID. URL strings in `logo` and `urls` are

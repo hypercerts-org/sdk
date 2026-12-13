@@ -5,7 +5,7 @@ import { type BuildContext, parseInput } from "./build-context.js";
 import { describeError, describeValue } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { buildRecord, type RecordKind, type ReferenceField, recordKeyOf } from "./record-kind.js";
-import { resolutionFailure } from "./resolution.js";
+import { locateRead, resolutionFailure } from "./resolution.js";
 import {
   assertRecordUriOfType,
   collectionOf,
@@ -389,7 +389,13 @@ async function readBeforeWriting(
     return pending;
   };
   const [resolved] = await Promise.all([
-    settle(slots, ({ choice }) => (choice.kind === "existing" ? read(choice.uri) : undefined)),
+    settle(slots, ({ choice, field }) =>
+      choice.kind === "existing"
+        ? read(choice.uri).catch((error: unknown) => {
+            throw locateRead(error, field);
+          })
+        : undefined,
+    ),
     checkKeys ? assertKeysFree(build, newSlots(slots)) : undefined,
   ]);
   return resolved;

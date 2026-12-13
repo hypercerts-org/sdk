@@ -75,7 +75,8 @@ describe("addActivityToCollection with a new Activity", () => {
       uri: collectionUri,
       cid: update.cid,
       activity: { ...refTo(created), created: true, locations: [], contributors: [] },
-      skipped: false,
+      added: 1,
+      skipped: 0,
     });
   });
 
@@ -199,7 +200,8 @@ describe("addActivityToCollection with an existing Activity", () => {
       uri: collectionUri,
       cid: put?.cid,
       activity: { uri: existing, cid: ACTIVITY_CID, created: false },
-      skipped: false,
+      added: 1,
+      skipped: 0,
     });
   });
 
@@ -276,7 +278,8 @@ describe("addActivityToCollection when the Activity is already an item", () => {
       uri: collectionUri,
       cid: await cidOf(withListed),
       activity: { uri: existing, cid: ACTIVITY_CID, created: false },
-      skipped: true,
+      added: 0,
+      skipped: 1,
     });
   });
 
@@ -289,7 +292,7 @@ describe("addActivityToCollection when the Activity is already an item", () => {
 
     await expect(
       addActivityToCollection(context, call({ activity: { uri: existing } })),
-    ).resolves.toMatchObject({ skipped: true });
+    ).resolves.toMatchObject({ added: 0, skipped: 1 });
 
     expect(puts).toEqual([]);
   });
@@ -305,7 +308,7 @@ describe("addActivityToCollection when the Activity is already an item", () => {
       call({ activity: { uri: existing }, deduplicate: false }),
     );
 
-    expect(result.skipped).toBe(false);
+    expect(result).toMatchObject({ added: 1, skipped: 0 });
     expect(puts[0]?.value.items).toEqual([
       listed,
       { itemIdentifier: { uri: existing, cid: ACTIVITY_CID } },
@@ -317,7 +320,7 @@ describe("addActivityToCollection when the Activity is already an item", () => {
 
     const result = await addActivityToCollection(context, call());
 
-    expect(result.skipped).toBe(false);
+    expect(result).toMatchObject({ added: 1, skipped: 0 });
     expect(creates[0]).toHaveLength(1);
     expect(writeOf(updates[0] ?? [], COLLECTION).value.items).toHaveLength(2);
   });
@@ -343,8 +346,128 @@ describe("addActivityToCollection when the Activity is already an item", () => {
       uri: collectionUri,
       cid: await cidOf(withListed),
       activity: { uri: existing, cid: ACTIVITY_CID, created: false },
-      skipped: true,
+      added: 0,
+      skipped: 1,
     });
+  });
+});
+
+describe("addActivityToCollection with collection.cid", () => {
+  const existing = `at://${DID}/${ACTIVITY}/3jzfcijpj2z2a`;
+  const withExisting = (extra: Partial<AddActivityToCollectionInput> = {}) =>
+    call({ activity: { uri: existing }, ...extra });
+
+  it("writes when the Collection still has that version, and the write is guarded by it", async () => {
+    const { context, puts } = fakeRepo({
+      existing: { [existing]: ACTIVITY_CID },
+      records: { [collectionUri]: stored },
+    });
+    const storedCid = await cidOf(stored);
+
+    const result = await addActivityToCollection(
+      context,
+      withExisting({ collection: { uri: collectionUri, cid: storedCid } }),
+    );
+
+    expect(puts[0]?.swapRecord).toBe(storedCid);
+    expect(result).toMatchObject({ uri: collectionUri, added: 1, skipped: 0 });
+  });
+
+  it("fails with InvalidSwap before uploading or reading the Activity when the version is stale", async () => {
+    const { context, requests, puts } = fakeRepo({
+      existing: { [existing]: ACTIVITY_CID },
+      records: { [collectionUri]: stored },
+    });
+    const image = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+
+    const error = await addActivityToCollection(
+      context,
+      call({
+        collection: { uri: collectionUri, cid: OTHER_HEAD },
+        activity: { ...activity, image },
+      }),
+    ).catch((e) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap", attempted: [] });
+    expect(error.message).toMatch(
+      /no longer has the version \(CID .*\) that was given.*or without input\.collection\.cid/,
+    );
+    expect(methods(requests)).toEqual(["com.atproto.repo.getRecord"]);
+    expect(puts).toEqual([]);
+  });
+
+  it("fails with InvalidSwap, writing nothing, when the Collection changes after the first read", async () => {
+    const records: Record<string, LexMap> = { [collectionUri]: stored };
+    let reads = 0;
+    const { context, puts } = fakeRepo({
+      existing: { [existing]: ACTIVITY_CID },
+      records,
+      onRequest: (method) => {
+        // The third read is the Collection again, after the Activity was read.
+        if (method === "com.atproto.repo.getRecord" && ++reads === 3) {
+          records[collectionUri] = { ...stored, title: "Changed meanwhile" };
+        }
+      },
+    });
+
+    const error = await addActivityToCollection(
+      context,
+      withExisting({ collection: { uri: collectionUri, cid: await cidOf(stored) } }),
+    ).catch((e) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ code: "InvalidSwap", attempted: [] });
+    expect(puts).toEqual([]);
+  });
+});
+
+describe("addActivityToCollection when the outcome of the write is unknown", () => {
+  const existing = `at://${DID}/${ACTIVITY}/3jzfcijpj2z2a`;
+  const failed = (input: Partial<AddActivityToCollectionInput>) => {
+    const { context } = fakeRepo({
+      existing: { [existing]: ACTIVITY_CID },
+      records: { [collectionUri]: stored },
+      putRecord: () => json(500, {}),
+      applyWrites: () => json(500, {}),
+    });
+    return addActivityToCollection(context, call(input)).catch((e) => e);
+  };
+
+  it("says that calling again is safe for an existing Activity that deduplicate skips once listed", async () => {
+    const error = await failed({ activity: { uri: existing } });
+
+    expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(error.message).toMatch(
+      /calling addActivityToCollection again is safe: the call reads the Collection first, so a repeat call finds what it adds already listed and writes nothing/,
+    );
+  });
+
+  it("tells a caller who pinned collection.cid to leave it out when calling again", async () => {
+    const error = await failed({
+      activity: { uri: existing },
+      collection: { uri: collectionUri, cid: await cidOf(stored) },
+    });
+
+    expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(error.message).toMatch(
+      /again is safe: without input\.collection\.cid \(with it, a repeat fails with InvalidSwap once the first attempt applied, because the Collection no longer has that CID\), the call reads the Collection first.*writes nothing, most likely from the first attempt\./,
+    );
+  });
+
+  it.each<[string, Partial<AddActivityToCollectionInput>, RegExp]>([
+    ["a new Activity", {}, /would create duplicates with new record keys/],
+    [
+      "an existing Activity with `deduplicate: false`",
+      { activity: { uri: existing }, deduplicate: false },
+      /would apply the change a second time/,
+    ],
+  ])("does not say so for %s", async (_, input, advice) => {
+    const error = await failed(input);
+
+    expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(error.message).not.toMatch(/again is safe/);
+    expect(error.message).toMatch(advice);
   });
 });
 
@@ -408,17 +531,27 @@ describe("addActivityToCollection when the input is wrong", () => {
     [
       "a record of another type",
       { collection: { uri: `at://${DID}/${ACTIVITY}/3k2a4b5c6d7e8` } },
-      /collection\.uri points at a record of type org\.hypercerts\.claim\.activity, but it must be of type org\.hypercerts\.collection/,
+      /input\.collection\.uri points at a record of type org\.hypercerts\.claim\.activity, but it must be of type org\.hypercerts\.collection/,
     ],
     [
       "a Collection of another account",
       { collection: { uri: "at://did:plc:someoneelse/org.hypercerts.collection/3k2a4b5c6d7e8" } },
-      /in the repository of did:plc:someoneelse, but this operation writes to the signed-in account \(did:plc:testowner123\).*own Collection records.*Pass the URI of one of them.*Nothing was sent\./,
+      /input\.collection\.uri is in the repository of did:plc:someoneelse, but this operation writes to the signed-in account \(did:plc:testowner123\).*own Collection records.*Pass the URI of one of them.*Nothing was sent\./,
     ],
     [
       "a handle authority",
       { collection: { uri: "at://alice.test/org.hypercerts.collection/3k2a4b5c6d7e8" } },
-      /not a record URI/,
+      /invalid input: must be a full record URI.*with a DID \(not a handle\) as the authority.* at \$\.collection\.uri/,
+    ],
+    [
+      "a `cid` that is not a CID",
+      { collection: { uri: collectionUri, cid: "not-a-cid" } },
+      /invalid input: .* at \$\.collection\.cid/,
+    ],
+    [
+      "a field the target does not know",
+      { collection: { uri: collectionUri, rkey: "x" } },
+      /invalid input: has a field the SDK does not know\. Allowed fields: uri, cid at \$\.collection/,
     ],
   ])("sends nothing, not even a read, for %s", async (_, input, message) => {
     const { context, requests } = fakeRepo({ records: { [collectionUri]: stored } });
