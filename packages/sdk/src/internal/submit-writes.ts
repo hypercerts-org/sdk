@@ -1,7 +1,7 @@
 import type { CidString } from "@atproto/lex";
 import type { BuildContext } from "./build-context.js";
 import type { PreparedRecord } from "./prepare-record.js";
-import type { DeleteTarget, PlannedUpdate } from "./write-target.js";
+import type { CommitGuard, DeleteTarget, PlannedUpdate } from "./write-target.js";
 
 /** What a request writes besides the records it creates. */
 export interface SubmitOptions {
@@ -11,11 +11,14 @@ export interface SubmitOptions {
    */
   readonly updates?: readonly PlannedUpdate[];
   /**
-   * The CID of the repo's head commit as the caller read it (see `WriteTarget.readHead`). The PDS rejects
-   * the whole request with `InvalidSwap` if the repo has a newer commit by then. Set it when an
-   * update is based on a record the caller read and the request also creates records, because
+   * The CID of the repo's head commit as the call read it (see `WriteTarget.readHead`). The PDS (or
+   * CGS) rejects the whole request with `InvalidSwap` if the repo has a newer commit by then. Set it
+   * when an update is based on a record the call read and the request also creates records, because
    * `applyWrites` has no per-record check. For a request that is one update, give that update's
-   * `swapRecord` instead.
+   * `swapRecord` instead (both targets send it as `putRecord`). Get it with
+   * `readCommitGuard`, which leaves it out for a group's repo, where it would fail on any member's
+   * write. Absent: the commit the caller passed in `WriteOptions.swapCommit`
+   * (`BuildContext.swapCommit`), if any.
    */
   readonly swapCommit?: CidString | undefined;
   /**
@@ -31,17 +34,13 @@ export interface SubmitOptions {
    * without a final period. Absent: the message says every record has a fixed key.
    */
   readonly retrySafeReason?: string;
-  /**
-   * With `retrySafe`: the repeat is safe only because the write is one atomic commit (the plan has
-   * records with generated keys). A target that is not atomic then gives no safe-repeat advice.
-   */
-  readonly retrySafeOnlyAtomically?: boolean;
 }
 
 /**
  * The most writes one `applyWrites` request may hold. The reference PDS (`@atproto/pds`, checked in
  * 0.5.34 and 0.5.44) rejects a request with more with HTTP 400 "Too many writes. Max: 200"; the
- * lexicon states no limit.
+ * lexicon states no limit. CGS's own `applyWrites` lexicon sets `maxLength: 200` and rejects more
+ * the same way.
  */
 const MAX_WRITES_PER_REQUEST = 200;
 
@@ -62,14 +61,27 @@ export function assertWithinWriteLimit(operation: string, count: number): void {
 }
 
 /**
+ * The head commit the call's write must still be at, or undefined when no commit guard applies:
+ * `build.swapCommit` when the caller passed one (so the SDK reads none), else the target's current
+ * head when it guards with it (`WriteTarget.guardsWithHead`: the account's own repo, not the
+ * Certified Group Service's, whose repo any member writes, so a head guard would fail on someone
+ * else's write; reading it would also add a request that can fail).
+ *
+ * Throws RecordResolutionError when the head must be read and cannot be.
+ */
+export async function readHeadGuard(build: BuildContext): Promise<CidString | undefined> {
+  if (build.swapCommit !== undefined) return build.swapCommit;
+  return build.target.guardsWithHead ? build.target.readHead() : undefined;
+}
+
+/**
  * The head commit to pass as `SubmitOptions.swapCommit` for a call that updates a record it read and
  * also creates `created` records, or undefined when no commit guard applies. Call it before the
  * record is read again, as `WriteTarget.readHead` explains.
  *
- * Nothing is created: the update's own `swapRecord` is the guard, and other writes to the account
- * must not fail it. The target is not atomic (the Certified Group Service): it sends one request
- * per record and never sends `swapCommit`, so reading the head would only add a request that can
- * fail.
+ * Nothing is created: the SDK adds no commit guard (the update's own `swapRecord` is the guard, and
+ * other writes to the account must not fail it); only the caller's `swapCommit`, if any, is used.
+ * Otherwise see {@link readHeadGuard}.
  *
  * Throws RecordResolutionError when the head cannot be read.
  */
@@ -77,14 +89,23 @@ export async function readCommitGuard(
   build: BuildContext,
   created: ReadonlyMap<unknown, unknown>,
 ): Promise<CidString | undefined> {
-  if (created.size === 0 || !build.target.atomic) return undefined;
-  return build.target.readHead();
+  return created.size === 0 ? build.swapCommit : readHeadGuard(build);
+}
+
+// The commit a write request is conditional on: the one the operation chose, else the caller's.
+// `fromCaller` lets an `InvalidSwap` message tell the caller that the commit it passed is stale.
+function commitGuardOf(build: BuildContext, chosen?: CidString): CommitGuard {
+  const swapCommit = chosen ?? build.swapCommit;
+  return {
+    swapCommit,
+    swapCommitFromCaller: swapCommit !== undefined && swapCommit === build.swapCommit,
+  };
 }
 
 /**
  * Creates all `records` in the target's repo, and replaces the records in `options.updates`, as one
- * `WritePlan` (the PDS target applies it as a single commit: every write happens or none does).
- * For the boundaries, see `pdsTarget`.
+ * `WritePlan` (applied as a single commit: every write happens or none does).
+ * For the boundaries, see `pdsTarget` and `cgsTarget`.
  *
  * Throws WriteRejectedError, WriteOutcomeUnknownError or WriteResultMismatchError. `build.operation`
  * names the public function for the message.
@@ -98,10 +119,9 @@ export function submitWrites(
     creates: records,
     updates: options.updates ?? [],
     createOnly: false,
-    swapCommit: options.swapCommit,
+    ...commitGuardOf(build, options.swapCommit),
     retrySafe: options.retrySafe,
     retrySafeReason: options.retrySafeReason,
-    retrySafeOnlyAtomically: options.retrySafeOnlyAtomically,
   });
 }
 
@@ -127,18 +147,23 @@ export function submitCreateOnly(
     creates: [record],
     updates: [],
     createOnly: true,
+    ...commitGuardOf(build),
     retrySafe: options?.retrySafe,
   });
 }
 
 /**
  * Deletes one record from the target's repo, only if it still has `target.cid` when the caller gave
- * the CID. For the boundaries, see `pdsTarget`.
+ * the CID, and only if the repo is still at `build.swapCommit` when the caller gave one. For the
+ * boundaries, see `pdsTarget`.
  *
- * Throws WriteRejectedError (with `code` `InvalidSwap` when the record no longer has `target.cid`,
- * so it was not deleted) or WriteOutcomeUnknownError. Throws TypeError when `target.uri` is not a
- * record URI.
+ * Throws WriteRejectedError (with `code` `InvalidSwap` when the record no longer has `target.cid`
+ * or the repo has moved past `build.swapCommit`, so it was not deleted) or
+ * WriteOutcomeUnknownError. Throws TypeError when `target.uri` is not a record URI.
  */
-export function submitDelete(build: BuildContext, target: DeleteTarget): Promise<void> {
-  return build.target.delete(target);
+export function submitDelete(
+  build: BuildContext,
+  target: Pick<DeleteTarget, "uri" | "cid">,
+): Promise<void> {
+  return build.target.delete({ ...target, ...commitGuardOf(build) });
 }

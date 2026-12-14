@@ -2,7 +2,6 @@
 export type { ActivityEntryResult } from "../activity/activity-entry.js";
 export type { ActivityInput, CreateActivityResult } from "../activity/create-activity.js";
 export {
-  PartialWriteError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,

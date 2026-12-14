@@ -187,6 +187,7 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  *   changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
  *   organization's repository through the Certified Group Service.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Collection's URI and new CID, plus `description`, `location`, `tags` and `items`
  *   when set by the call.
  *
@@ -211,11 +212,11 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  *   listed, meanwhile. Nothing was written. Without a pinned `collection.cid`, call again to read
  *   afresh; a stale `collection.cid` fails again, so call again without it, or with the
  *   Collection's current CID.
+ *   With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ *   calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
- * @throws {@link PartialWriteError} For organization writes through CGS creating a new location,
- *   tags or items, a later request failed after at least one record landed. Nothing is rolled back.
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
  *   the call stay uploaded.
@@ -242,10 +243,9 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  * items created), it sends a single `putRecord` guarded by `swapRecord` so unrelated writes to the
  * repository do not conflict. When it also creates a new `location`, `tags` or inline items
  * (`{ activity }`, `{ feature }`, `{ collection }`), it sends one atomic `applyWrites` guarded by
- * `swapCommit` on the account's own PDS. For organization writes through CGS
- * (`{ repo: orgDid }`), writes are sent one record per request without `swapCommit` (though
- * `swapRecord` still guards the Collection update itself, and a mid-batch failure throws
- * {@link PartialWriteError}).
+ * `swapCommit` on the account's own PDS. Through CGS, a call that creates new records is one
+ * `applyWrites` with no per-record check and no default `swapCommit`: pass `swapCommit`
+ * ({@link WriteOptions}) to guard it.
  *
  * `Blob`/`File` values (`avatar`, `banner`, a new location's `{ blob }`) are uploaded before the
  * write and are not rolled back if it fails; see {@link uploadBlob}. The Collection is read first,

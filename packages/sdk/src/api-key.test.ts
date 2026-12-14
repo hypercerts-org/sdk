@@ -4,7 +4,7 @@ import { createActivity, createRights, updateActivity } from "./activity/index.j
 import { uploadBlob } from "./blob/index.js";
 import { createSDKContext } from "./context.js";
 import { updateAttachment } from "./context-records/index.js";
-import { PartialWriteError, WriteRejectedError } from "./errors.js";
+import { WriteRejectedError } from "./errors.js";
 import { like, unlike } from "./social/index.js";
 import { CGS_DID, CGS_URL, fakeCgs, ORG } from "./test-utils/fake-cgs.js";
 import { json } from "./test-utils/fake-pds.js";
@@ -29,7 +29,6 @@ afterEach(() => {
 function allMessages(error: unknown): string[] {
   const out: string[] = [];
   for (let e = error; e instanceof Error; e = e.cause) out.push(e.message);
-  if (error instanceof PartialWriteError) out.push(...allMessages(error.failure));
   return out;
 }
 
@@ -56,11 +55,11 @@ describe("writes with a CGS API key", () => {
     const liked = await like(cgs.context, { subject: { uri: subject } }, { repo });
     await unlike(cgs.context, { like: liked }, { repo });
 
+    // The Activity and its rights are one request; the blob and the delete are their own.
     expect(cgs.requests.map((request) => request.method.split(".").pop())).toEqual([
       "uploadBlob",
-      "createRecord",
-      "createRecord",
-      "createRecord",
+      "applyWrites",
+      "applyWrites",
       "deleteRecord",
     ]);
     for (const request of cgs.requests) {
@@ -137,7 +136,7 @@ describe("writes with a CGS API key", () => {
 
     await createRights(context, rights, { repo });
 
-    expect(cgs.of("createRecord")[0]?.headers.get("x-api-key")).toBe(KEY);
+    expect(cgs.of("applyWrites")[0]?.headers.get("x-api-key")).toBe(KEY);
     expect(session.requests).toEqual([]);
   });
 });
@@ -207,17 +206,8 @@ describe("a CGS refusal of an API key", () => {
     expect(error.message).toContain("blob:image/png");
   });
 
-  it("403 on a later record is the failure of a PartialWriteError that lists what landed", async () => {
-    const cgs = fakeCgs({
-      apiKey: KEY,
-      answer: (request) =>
-        request.body?.collection === ACTIVITY
-          ? json(403, {
-              error: "Forbidden",
-              message: "API key scopes do not permit 'createRecord'",
-            })
-          : undefined,
-    });
+  it("403 on a batch names every scope it needs, because CGS refuses the whole request and does not say which write", async () => {
+    const cgs = refuse(403, "Forbidden", "API key scopes do not permit 'createRecord'");
 
     const error = await createActivity(
       cgs.context,
@@ -225,10 +215,12 @@ describe("a CGS refusal of an API key", () => {
       { repo },
     ).catch((e) => e);
 
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.written).toHaveLength(1);
-    expect(error.failure).toBeInstanceOf(WriteRejectedError);
-    expect(error.failure.message).toContain(`repo:${ACTIVITY}?action=create`);
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error.status).toBe(403);
+    expect(error.message).toContain("at least one of these writes");
+    expect(error.message).toContain(`repo:${ACTIVITY}?action=create`);
+    expect(error.message).toContain("repo:org.hypercerts.claim.rights?action=create");
+    expect(error.attempted).toHaveLength(2);
   });
 
   it("never puts the secret in a message or a cause, whatever CGS answers", async () => {

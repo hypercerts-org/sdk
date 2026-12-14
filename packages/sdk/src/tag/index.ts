@@ -1,7 +1,6 @@
 // Entry point for @hypercerts-org/sdk/tag.
 
 export {
-  PartialWriteError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,

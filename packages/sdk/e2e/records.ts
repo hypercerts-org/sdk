@@ -29,6 +29,7 @@ import * as feature from "@hypercerts-org/lexicon/org/hypercerts/entity/feature"
 import * as vocabularyTag from "@hypercerts-org/lexicon/org/hypercerts/vocab/tag";
 import * as workScopeTag from "@hypercerts-org/lexicon/org/hypercerts/workscope/tag";
 import { expect } from "vitest";
+import { readE2eEnv } from "./env.js";
 
 /** A strong reference: a record's URI and the CID of one version of it. */
 export interface Ref {
@@ -124,6 +125,19 @@ export const collections = {
   badgeAward: badgeAward.main.$type,
   badgeResponse: badgeResponse.main.$type,
 } as const;
+
+/**
+ * The CID of `did`'s latest commit, as the sandbox PDS reports it (`com.atproto.sync.getLatestCommit`,
+ * public and unauthenticated). This is what a caller passes as `swapCommit`.
+ */
+export async function latestCommit(did: DidString): Promise<CidString> {
+  const url = new URL("/xrpc/com.atproto.sync.getLatestCommit", readE2eEnv().pdsUrl);
+  url.searchParams.set("did", did);
+  const response = await fetch(url);
+  expect(response.status).toBe(200);
+  const { cid } = (await response.json()) as { cid: CidString };
+  return cid;
+}
 
 /** The number of records of `collection` in the client's repo. */
 export async function countRecords(client: Client, collection: NsidString): Promise<number> {

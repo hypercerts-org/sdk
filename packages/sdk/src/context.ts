@@ -144,9 +144,15 @@ export interface CreateSDKContextOptions {
    * `<cgs.did>#certified_group_service` and `lxm` set to the method). With OAuth, the session needs
    * one `rpc:` scope per method, because `lxm` must be a full NSID (no `prefix.*`) and `aud` must
    * carry the `#` fragment, written `%23`:
-   * `rpc:app.certified.group.repo.createRecord?aud=did:web:cgs.example.com%23certified_group_service`,
-   * and the same for `putRecord`, `deleteRecord` and `uploadBlob`. Repeating `lxm` in one scope
-   * (`rpc?lxm=...&lxm=...&aud=...`) is equivalent. CGS accepts the token with or without the
+   * `rpc:app.certified.group.repo.applyWrites?aud=did:web:cgs.example.com%23certified_group_service`
+   * for creates and for updates that go with other writes (one `applyWrites` request per call, so
+   * no `createRecord` scope is needed), and the same for `putRecord` when the session updates a
+   * single record, `deleteRecord` when it deletes records (`delete*`, `unlike`, `unrepost`,
+   * `unfollow*`) and `uploadBlob` when it uploads files. A session without the scope fails with a
+   * {@link ServiceAuthError} that names the missing scope. The service must be `group-service`
+   * 0.8.0 or later: it provides `applyWrites` and labels its results
+   * `app.certified.group.repo.applyWrites#createResult` and `#updateResult`. Repeating `lxm` in one
+   * scope (`rpc?lxm=...&lxm=...&aud=...`) is equivalent. CGS accepts the token with or without the
    * fragment in `aud`. `cgs.did` defaults to `did:web:<hostname of cgs.url>`, so the scope names
    * that host unless you set `cgs.did`. To write with an API key instead, see {@link CgsAuth} and
    * {@link ApiKeyContextOptions}.

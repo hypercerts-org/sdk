@@ -7,6 +7,7 @@ import {
   fakeRepo,
   HEAD,
   methods,
+  OTHER_HEAD,
   refTo,
   writeOf,
 } from "../test-utils/fake-repo.js";
@@ -22,8 +23,6 @@ const COLLECTION = "org.hypercerts.collection";
 const FEATURE = "org.hypercerts.entity.feature";
 const LOCATION = "app.certified.location";
 const RIGHTS = "org.hypercerts.claim.rights";
-// CIDv1 (raw, sha-256) of the bytes "other": a head the repo moved to after it was read.
-const OTHER_HEAD = "bafkreigzfgfbbunqonmdpxcl3bo2yza3b46o6j5epzovhjkpf47vwl6p7i";
 // CIDv1 (raw, sha-256) of the word "activity": the CID the PDS reports for an existing Activity, so
 // a reference that carries another one is noticed.
 const ACTIVITY_CID = "bafkreiagkgddx5ozaitcwf6emipmgqcuj7ybm5jfipmzvewx2iuhfwfeku";

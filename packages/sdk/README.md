@@ -71,9 +71,30 @@ export const context = createSDKContext({
 await createProject(context, input, { repo: orgDid });
 ```
 
-CGS takes one record per request, so a call that writes several records is not atomic: if it fails part-way it throws `PartialWriteError`, which lists what landed. Writes to an organization also lose the repository-wide `swapCommit` guard. The signed-in account must be a member of the group; CGS checks the role. Writes to the profile and organization records (`createProfile`, `updateProfile`, `createOrganization`, `updateOrganization`) need the `admin` role; a member gets `WriteRejectedError` (HTTP 403), or `PartialWriteError` when new locations were already written.
+A call's records go to CGS in one atomic request: every record is written or none is. The signed-in account must be a member of the group; CGS checks the role of every write first, and one refused write refuses the whole call with `WriteRejectedError` (HTTP 403) and writes nothing. Writes to the profile and organization records (`app.certified.actor.profile`, `app.certified.actor.organization`, and `app.bsky.actor.profile`, so `createProfile`, `updateProfile`, `createOrganization`, `updateOrganization`) need the `admin` role; a member gets 403. One request holds at most 200 records; a bigger call throws `TypeError` before anything is sent.
 
-The SDK asks your PDS for a service-auth token before each CGS request. With OAuth, add one scope per method to the session (a scope's `lxm` must be a full method name, and its `aud` needs the `#certified_group_service` fragment, written `%23`): `rpc:app.certified.group.repo.createRecord?aud=did:web:cgs.example.com%23certified_group_service`, and the same for `putRecord`, `deleteRecord` and `uploadBlob`. `cgs.did` defaults to `did:web:<CGS host>` (the host of `cgs.url`, without a port); pass it, without the fragment, only if the CGS operator set a custom `SERVICE_DID`. The SDK adds the fragment.
+A call that updates one record and creates nothing is a `putRecord` with `swapRecord`, so it fails with `WriteRejectedError` (`code` `"InvalidSwap"`) if someone changed the record after the SDK read it, as on your own repository. A call that writes several records is one `applyWrites`, which has no per-record check, and the SDK sends no `swapCommit` on its own (it is repository-wide, so any member's write would fail it): an update in it does not fail when someone changed the record after the SDK read it. Your write replaces their change, even if you passed `cid`. To guard such a call, pass the repository's latest commit as `swapCommit`, read before the records you base the change on:
+
+```ts
+// `pdsUrl` is the PDS that hosts the organization's repository.
+const url = `${pdsUrl}/xrpc/com.atproto.sync.getLatestCommit?did=${orgDid}`;
+const response = await fetch(url);
+const { cid: swapCommit } = await response.json();
+// An error body has no `cid`, and `swapCommit: undefined` would send the write unguarded.
+if (!response.ok || typeof swapCommit !== "string") {
+  throw new Error(`getLatestCommit failed (HTTP ${response.status})`);
+}
+
+await updateCollection(context, input, { repo: orgDid, swapCommit });
+```
+
+If anyone wrote to the repository after that commit (any member, for an organization), the call fails with `WriteRejectedError` (`code` `"InvalidSwap"`) and writes nothing. Get the new commit, read again and call again; the SDK does not retry. `swapCommit` also works on your own repository, where it replaces the commit the SDK would read itself.
+
+The SDK asks your PDS for a service-auth token before each CGS request. With OAuth, add one scope per method the session uses (a scope's `lxm` must be a full method name, and its `aud` needs the `#certified_group_service` fragment, written `%23`): `rpc:app.certified.group.repo.applyWrites?aud=did:web:cgs.example.com%23certified_group_service` for creates and calls that write several records, and the same for `putRecord` (a call that only updates one record), `deleteRecord` (delete and undo functions) and `uploadBlob` (file uploads). A session without the scope fails with a `ServiceAuthError` that names it. `cgs.did` defaults to `did:web:<CGS host>` (the host of `cgs.url`, without a port); pass it, without the fragment, only if the CGS operator set a custom `SERVICE_DID`. The SDK adds the fragment.
+
+The CGS must be `group-service` 0.8.0 or later: it provides `app.certified.group.repo.applyWrites` and labels its results `app.certified.group.repo.applyWrites#createResult` and `#updateResult`, and older versions are not supported. A CGS without the fix for deleting a record that is already gone answers 403 for it, so a repeated delete throws `WriteRejectedError` there.
+
+> **Breaking change for organization writes:** replace the `createRecord` scope with the `applyWrites` scope (keep `putRecord`, `deleteRecord` and `uploadBlob`), and delete your `PartialWriteError` handling: the class is gone, and a call never fails with only some of its records written (after `WriteOutcomeUnknownError` the whole call may have been written: check `attempted`).
 
 ### With an API key (server only)
 
@@ -90,7 +111,7 @@ export const context = createSDKContext({
 await createProject(context, input, { repo: groupDid });
 ```
 
-A key is a long-lived secret: store it like a password. `createSDKContext` refuses it in a browser, and the SDK never puts it in an error message. A key needs a scope per collection and action (`repo:<collection>?action=create`, `update`, `delete`) and one per blob type (`blob:image/*`); a request outside them throws `WriteRejectedError` with status 403 that names the missing scope or the role that does not allow the write.
+A key is a long-lived secret: store it like a password. `createSDKContext` refuses it in a browser, and the SDK never puts it in an error message. A key needs a scope per collection and action (`repo:<collection>?action=create`, `update`, `delete`) and one per blob type (`blob:image/*`); a request outside them throws `WriteRejectedError` with status 403 that names the missing scope or the role that does not allow the write. A call is one request, so one record outside the key's scopes refuses all of it, and the message lists every scope the call needs.
 
 For diagrams of where a write goes and how it fails, see [docs/org-writes.md](https://github.com/hypercerts-org/sdk/blob/main/docs/org-writes.md).
 

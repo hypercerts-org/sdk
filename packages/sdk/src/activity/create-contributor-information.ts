@@ -48,6 +48,7 @@ export const contributorInformationKind: RecordKind<ContributorInformationInput>
  * authenticated.
  * @param input - The contributor's data. See {@link ContributorInformationInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field or a value the lexicon does not
  * allow. Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects the record.

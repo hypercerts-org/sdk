@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
-import { fakeRepo, HEAD, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
+import { fakeRepo, HEAD, methods, OTHER_HEAD, refTo, writeOf } from "../test-utils/fake-repo.js";
 import { uriOf } from "../test-utils/records.js";
 import {
   type CreateOrganizationInput,
@@ -21,8 +21,6 @@ const LEAFLET = "pub.leaflet.pages.linearDocument";
 const PROFILE_URI = `at://${DID}/${PROFILE}/self`;
 const ORGANIZATION_URI = `at://${DID}/${ORGANIZATION}/self`;
 const MiB = 1024 * 1024;
-// CIDv1 (raw, sha-256) of the bytes "other": a head the repo moved to after it was read.
-const OTHER_HEAD = "bafkreigzfgfbbunqonmdpxcl3bo2yza3b46o6j5epzovhjkpf47vwl6p7i";
 
 const HEAD_METHOD = "com.atproto.sync.getLatestCommit";
 const READ = "com.atproto.repo.getRecord";

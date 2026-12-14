@@ -1,7 +1,6 @@
 // Entry point for @hypercerts-org/sdk/location.
 
 export {
-  PartialWriteError,
   ServiceAuthError,
   SignatureError,
   WriteError,

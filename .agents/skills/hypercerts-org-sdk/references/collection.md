@@ -110,7 +110,7 @@ again.skipped; // 1 when that Activity was already an item of the Collection (th
 
 ### Concurrent writes (`InvalidSwap`)
 
-A concurrent change to the Collection's `items` is never overwritten with a stale list. With `activity: { uri }` the write is conditional on the Collection's own version (`putRecord` with `swapRecord`): only a change to that Collection fails it, other writes to the account do not. With a new Activity the write is one `applyWrites` conditional on the account's latest commit, so any write to the account since the read fails it. When it did change you get `WriteRejectedError` with `code === "InvalidSwap"`: see [Concurrent changes](../SKILL.md#concurrent-changes-invalidswap) for the rule and the retry example.
+A concurrent change to the Collection's `items` is never overwritten with a stale list. With `activity: { uri }` the write is conditional on the Collection's own version (`putRecord` with `swapRecord`): only a change to that Collection fails it, other writes to the account do not. With a new Activity the write is one `applyWrites` conditional on the account's latest commit, so any write to the account since the read fails it. When it did change you get `WriteRejectedError` with `code === "InvalidSwap"`: see [Concurrent changes](../SKILL.md#concurrent-changes-invalidswap) for the rule and the retry example. Through CGS the `{ uri }` case is guarded the same way; a new Activity's write has no guard unless you pass `swapCommit` ([org-writes.md](org-writes.md)).
 
 Any other `WriteRejectedError` (4xx) is not fixed by calling again. After `WriteOutcomeUnknownError`, `attempted` lists the new records and, last, the Collection (only the Collection for a `{ uri }`, written with one `putRecord`): read the Collection's CID and compare it with the Collection entry of `attempted`. A match means the append applied: do not retry. Any other CID is inconclusive (another writer may have changed it before or after). With the default `deduplicate`, calling again with a `{ uri }` is safe: if the append applied, it returns `skipped: 1` and writes nothing (with `collection.cid` it fails with `InvalidSwap` instead: leave `cid` out). A new Activity, or `deduplicate: false`, can add a second item, so reconcile `items` by hand first.
 
@@ -265,5 +265,5 @@ await deleteCollection(context, { collection: { uri, cid } }); // `cid` optional
 
 - Deletes only the Collection record; items and supporting records are untouched.
 - Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createCollection`: `{ collection: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
-- Idempotent if the record is already gone (also through CGS); safe to repeat after `WriteOutcomeUnknownError`.
+- Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
 - Use `deleteProject` from `@hypercerts-org/sdk/project` if you want to guard against deleting non-project collections.

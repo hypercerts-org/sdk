@@ -21,7 +21,7 @@ export const ORG_PDS = "https://org-pds.test";
 
 /** A request the fake CGS received. */
 export interface CgsRequest {
-  /** The method, for example `app.certified.group.repo.createRecord`. */
+  /** The method, for example `app.certified.group.repo.applyWrites`. */
   method: string;
   /** The querystring parameters. */
   params: Record<string, string>;
@@ -31,6 +31,21 @@ export interface CgsRequest {
   bytes: Uint8Array;
   headers: Headers;
 }
+
+/** One write of an `applyWrites` request. `$type` ends in `#create` or `#update`. */
+export interface CgsWrite {
+  $type: string;
+  collection: string;
+  rkey: string;
+  value: LexMap;
+}
+
+/** The writes of an `applyWrites` request, in the order they were sent. */
+export const writesOf = (request: CgsRequest): CgsWrite[] =>
+  (request.body?.writes ?? []) as CgsWrite[];
+
+/** The record of a `putRecord` request. */
+export const recordOf = (request: CgsRequest): LexMap => request.body?.record as LexMap;
 
 /** A service-auth token the fake account PDS issued. */
 export interface IssuedToken {
@@ -62,11 +77,32 @@ export interface FakeCgsOptions {
   /**
    * The caller is a member, not an admin (the default caller is an admin, who may do everything).
    * As CGS does for a member: deleting a record that is already gone answers 200 and touches nothing;
-   * deleting an existing record that the caller did not write through this fake (every seeded
-   * record) answers 403; and any write to a profile or organization collection answers 403.
+   * deleting or replacing an existing record that the caller did not write through this fake answers
+   * 403; and any write to a profile or organization collection answers 403. The exception is
+   * `putRecord` on a seeded record that has no author row (every seeded record, unless listed in
+   * `writtenByOthers`): CGS takes it for a create, so the PDS answers 400 `InvalidSwap`.
    */
   member?: boolean;
+  /**
+   * The seeded records (by URI) that another member wrote through CGS, so they have an author row
+   * that is not the caller's. Only matters with `member`: a `putRecord` on one answers 403, not
+   * `InvalidSwap`.
+   */
+  writtenByOthers?: readonly string[];
 }
+
+/** The most writes CGS accepts in one `applyWrites` request. */
+const MAX_WRITES = 200;
+
+const uriOf = (repo: string, { collection, rkey }: CgsWrite) =>
+  `at://${repo}/${collection}/${rkey}`;
+
+const isCreate = (write: CgsWrite) => write.$type.endsWith("#create");
+
+const singleWriteAction = (isPut: boolean, exists: boolean) => {
+  if (!isPut) return "delete";
+  return exists ? "update" : "create";
+};
 
 /** The collections whose records only an admin may create, update or delete, whatever the key. */
 const ADMIN_ONLY_COLLECTIONS: ReadonlySet<string> = new Set([
@@ -81,9 +117,12 @@ const ADMIN_ONLY_COLLECTIONS: ReadonlySet<string> = new Set([
  * `vi.unstubAllGlobals()` after each test.
  *
  * Like the real service it checks that every request carries a token for its own method and
- * audience that was not used before, requires `repo` on the querystring of every request, stores what
- * is written so later reads see it, enforces `swapRecord` as the PDS does, and answers `createRecord`
- * at a taken key with HTTP 502, the way CGS turns the PDS's 500.
+ * audience that was not used before, requires `repo` on the querystring of every request, and stores
+ * what is written so later reads see it. `applyWrites` is atomic: CGS checks every write's role
+ * first and one refusal (403) applies nothing; a `swapCommit` other than the org PDS's head answers
+ * `InvalidSwap`; more than 200 writes answer 400; and a create at a taken key answers HTTP 502, the
+ * way CGS turns the PDS's 500, with nothing stored. `putRecord` and `deleteRecord` enforce
+ * `swapRecord` (`putRecord` takes `null` for "only if absent") and `swapCommit`.
  */
 export function fakeCgs(options: FakeCgsOptions = {}) {
   const store = new Map<string, { cid: string; value: LexMap }>();
@@ -95,6 +134,8 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
   const used = new Set<string>();
   /** The records a member wrote through this fake, which a member may delete again. */
   const writtenByCaller = new Set<string>();
+  /** The seeded records another member wrote through CGS: they have an author row that is not the caller's. */
+  const writtenByOthers = new Set(options.writtenByOthers);
   /** Every request, in order, as `<host> <method>`, so a test can see order across services. */
   const calls: string[] = [];
   let tokenCount = 0;
@@ -204,52 +245,124 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
         },
       });
     }
-    const { repo, collection, rkey, record, swapRecord } = body as {
+    if (method.endsWith("applyWrites")) return applyWrites(body as never);
+    const { repo, collection, rkey, record, swapRecord, swapCommit } = body as {
       repo: string;
       collection: string;
       rkey: string;
-      record: LexMap;
+      record?: LexMap;
       swapRecord?: string | null;
+      swapCommit?: string;
     };
-    if (body?.swapCommit !== undefined) throw new Error("the SDK must never send swapCommit");
     const uri = `at://${repo}/${collection}/${rkey}`;
+    const isPut = method.endsWith("putRecord");
     const current = store.get(uri);
-    const memberAnswer = answerMember(method, collection, uri);
+    const memberAnswer = answerMember(
+      singleWriteAction(isPut, current !== undefined),
+      collection,
+      uri,
+      isPut,
+    );
     if (memberAnswer !== undefined) return memberAnswer;
-    if (method.endsWith("createRecord")) {
-      if (current !== undefined) {
-        return json(502, { error: "UpstreamFailure", message: "upstream request failed" });
-      }
-      return put(uri, record);
-    }
-    if (method.endsWith("putRecord")) {
-      if (swapRecord !== undefined && swapRecord !== (current?.cid ?? null)) {
-        return json(400, { error: "InvalidSwap", message: `Record was at ${current?.cid}` });
-      }
-      return put(uri, record);
-    }
-    if (swapRecord !== undefined && swapRecord !== current?.cid) {
+    if (swapRecord !== undefined && swapRecord !== (current?.cid ?? null)) {
       return json(400, { error: "InvalidSwap", message: `Record was at ${current?.cid}` });
     }
-    store.delete(uri);
-    return json(200, {});
+    if (swapCommit !== undefined && swapCommit !== HEAD) {
+      return json(400, { error: "InvalidSwap", message: `Commit was at ${HEAD}` });
+    }
+    if (!isPut) {
+      store.delete(uri);
+      return json(200, {});
+    }
+    const cid = await cidOf(record as LexMap);
+    store.set(uri, { cid, value: record as LexMap });
+    writtenByCaller.add(uri);
+    return json(200, { uri, cid });
   }
 
-  /** What CGS answers a member who may not make this write; `undefined` when the write goes on. */
-  function answerMember(method: string, collection: string, uri: string): Response | undefined {
+  // All or nothing: every write is authorized and checked before any is stored.
+  async function applyWrites(body: {
+    repo: string;
+    writes: CgsWrite[];
+    swapCommit?: string;
+  }): Promise<Response> {
+    const { repo, writes, swapCommit } = body;
+    const refused = refuseWrites(repo, writes, swapCommit) ?? conflictOfWrites(repo, writes);
+    if (refused !== undefined) return refused;
+    const staged = await Promise.all(
+      writes.map(async (write) => ({
+        write,
+        uri: uriOf(repo, write),
+        cid: await cidOf(write.value),
+      })),
+    );
+    const results = staged.map(({ write, uri, cid }) => {
+      const type = isCreate(write) ? "createResult" : "updateResult";
+      return { $type: `app.certified.group.repo.applyWrites#${type}`, uri, cid };
+    });
+    for (const { write, uri, cid } of staged) {
+      store.set(uri, { cid, value: write.value });
+      writtenByCaller.add(uri);
+    }
+    return json(200, { results });
+  }
+
+  // The answer for a request CGS refuses before it looks at any record.
+  function refuseWrites(
+    repo: string,
+    writes: CgsWrite[],
+    swapCommit: string | undefined,
+  ): Response | undefined {
+    if (writes.length > MAX_WRITES) {
+      return json(400, { error: "InvalidRequest", message: `Too many writes. Max: ${MAX_WRITES}` });
+    }
+    for (const write of writes) {
+      const action = isCreate(write) ? "create" : "update";
+      const refused = answerMember(action, write.collection, uriOf(repo, write));
+      if (refused !== undefined) return refused;
+    }
+    if (swapCommit !== undefined && swapCommit !== HEAD) {
+      return json(400, { error: "InvalidSwap", message: `Commit was at ${HEAD}` });
+    }
+    return undefined;
+  }
+
+  // The answer for the first write whose record exists when it must not, or is missing when it must exist.
+  function conflictOfWrites(repo: string, writes: CgsWrite[]): Response | undefined {
+    for (const write of writes) {
+      const exists = store.has(uriOf(repo, write));
+      if (isCreate(write) && exists) {
+        return json(502, { error: "UpstreamFailure", message: "upstream request failed" });
+      }
+      if (!isCreate(write) && !exists) {
+        return json(400, { error: "InvalidRequest", message: "Record not found" });
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * What CGS answers a member who may not make this write; `undefined` when the write goes on.
+   * `viaPutRecord`: a record with no author row is then a create to CGS, which sends the PDS
+   * `swapRecord: null`, and the PDS refuses to create what exists. `applyWrites` and `deleteRecord`
+   * treat the same record as another's and answer 403.
+   */
+  function answerMember(
+    action: "create" | "update" | "delete",
+    collection: string,
+    uri: string,
+    viaPutRecord = false,
+  ): Response | undefined {
     if (options.member !== true) return undefined;
     const refused = () => json(403, { error: "Forbidden", message: "requires admin" });
     if (ADMIN_ONLY_COLLECTIONS.has(collection)) return refused();
-    if (!method.endsWith("deleteRecord")) return undefined;
-    if (!store.has(uri)) return json(200, {});
-    return writtenByCaller.has(uri) ? undefined : refused();
-  }
-
-  async function put(uri: string, record: LexMap): Promise<Response> {
-    const cid = await cidOf(record);
-    store.set(uri, { cid, value: record });
-    writtenByCaller.add(uri);
-    return json(200, { uri, cid });
+    if (action === "create") return undefined;
+    if (action === "delete" && !store.has(uri)) return json(200, {});
+    if (writtenByCaller.has(uri)) return undefined;
+    if (viaPutRecord && !writtenByOthers.has(uri)) {
+      return json(400, { error: "InvalidSwap", message: "Record already exists" });
+    }
+    return refused();
   }
 
   function orgPds(url: URL): Response {

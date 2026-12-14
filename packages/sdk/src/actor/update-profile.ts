@@ -83,6 +83,7 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *   record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an organization's
  *   profile through the Certified Group Service.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The profile record's URI (`at://<did>/app.certified.actor.profile/self`) and new CID,
  *   and `created`: `true` when the profile did not exist and the call created it, `false` when it
  *   updated the existing one.
@@ -105,6 +106,8 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *   not exist, or when the profile changed (or was created) concurrently. Nothing was written.
  *   Without `profile`, call again to read afresh; a stale `profile.cid` fails again, so call again
  *   with the profile's current CID, or without `profile`.
+ *   With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ *   calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported a different URI or CID than computed.

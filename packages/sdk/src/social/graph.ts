@@ -52,6 +52,7 @@ const followEntityAction: SocialAction<RecordActionInput> = {
  * @param input - The account to follow and optional `createdAt` and `via`. See
  * {@link FollowAccountInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.did` that is not a DID (a
  * handle, for example), a `via.uri` that is not a record URI, or a `createdAt` the lexicon rejects.
@@ -124,6 +125,7 @@ export const followAccount = createAction(followAccountAction);
  * authenticated; only that account's own records can be deleted.
  * @param input - The follow record, `{ uri, cid? }`, as the create function returned it. See {@link UnfollowAccountInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Nothing. It resolves when the PDS confirmed the deletion or that the record is absent.
  * @throws {@link TypeError} If `input` has an unknown field, a `follow.uri` that is not a full record
  * URI, one whose collection is not `app.certified.graph.follow` or that is in another account's
@@ -132,7 +134,8 @@ export const followAccount = createAction(followAccountAction);
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
  * @throws {@link WriteRejectedError} If the PDS refused the deletion (HTTP 4xx). With `code`
- * `"InvalidSwap"` the record no longer has the given `cid`, so it was not deleted.
+ * `"InvalidSwap"` the record no longer has the given `cid`, or the repository is no longer at the
+ * `swapCommit` you passed, so it was not deleted.
  * @throws {@link WriteOutcomeUnknownError} If there was no usable answer from the PDS. Calling again
  * is safe.
  *
@@ -186,6 +189,7 @@ export const unfollowAccount = deleterOf<UnfollowAccountInput>(
  * @param input - The record to follow and optional `createdAt` and `via`. See
  * {@link RecordActionInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
  * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, or a
@@ -251,6 +255,7 @@ export const followEntity = createAction(followEntityAction);
  * authenticated; only that account's own records can be deleted.
  * @param input - The follow record, `{ uri, cid? }`, as the create function returned it. See {@link UnfollowEntityInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Nothing. It resolves when the PDS confirmed the deletion or that the record is absent.
  * @throws {@link TypeError} If `input` has an unknown field, a `follow.uri` that is not a full record
  * URI, one whose collection is not `app.certified.graph.entityFollow` or that is in another
@@ -259,7 +264,8 @@ export const followEntity = createAction(followEntityAction);
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
  * @throws {@link WriteRejectedError} If the PDS refused the deletion (HTTP 4xx). With `code`
- * `"InvalidSwap"` the record no longer has the given `cid`, so it was not deleted.
+ * `"InvalidSwap"` the record no longer has the given `cid`, or the repository is no longer at the
+ * `swapCommit` you passed, so it was not deleted.
  * @throws {@link WriteOutcomeUnknownError} If there was no usable answer from the PDS. Calling again
  * is safe.
  *

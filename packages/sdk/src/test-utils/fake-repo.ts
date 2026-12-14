@@ -4,6 +4,8 @@ import { DID, fakePds, json, type RecordedRequest } from "./fake-pds.js";
 
 // CIDv1 (raw, sha-256) of the bytes "head": the head commit the fake repo starts at.
 export const HEAD = "bafkreie7fzwthi3rp3ucmnj2ibf2iymndlxlnb4226jwxtuo2x2gqfesju";
+// CIDv1 (raw, sha-256) of the bytes "other": a head the repo moved to after it was read.
+export const OTHER_HEAD = "bafkreigzfgfbbunqonmdpxcl3bo2yza3b46o6j5epzovhjkpf47vwl6p7i";
 
 /** One `create` or `update` the fake received in an `applyWrites` request, as the PDS would decode it. */
 export interface ReceivedCreate {
@@ -18,6 +20,8 @@ export interface ReceivedCreate {
 export interface ReceivedPut extends ReceivedCreate {
   /** The `swapRecord` of the request: `null` means "only if no record is there yet". */
   swapRecord: string | null | undefined;
+  /** The `swapCommit` of the request. */
+  swapCommit: string | undefined;
 }
 
 /** The part of the fake's state a test may change while a call is running, as a concurrent writer would. */
@@ -55,8 +59,8 @@ export interface FakeRepoOptions {
  * computing each record's CID from the decoded value. An `applyWrites` request with a `swapCommit`
  * other than the current head is refused with `InvalidSwap`, as a PDS refuses it. It answers
  * `putRecord` the same way: `swapRecord: null` ("only if absent") fails with `InvalidSwap`, as the
- * reference PDS does, when the record exists, and a non-null `swapRecord` fails unless it is the
- * record's current CID. A `putRecord` that succeeds is stored, so later reads see it. `applyWrites`
+ * reference PDS does, when the record exists, a non-null `swapRecord` fails unless it is the
+ * record's current CID, and a `swapCommit` other than the current head fails too. A `putRecord` that succeeds is stored, so later reads see it. `applyWrites`
  * stores nothing, and the fake cannot show that a real PDS commits a request atomically. The CIDs come
  * from the same CBOR encoder the reference PDS uses, so a matching CID shows that the SDK's
  * request round-trips through the wire format unchanged, not that every PDS agrees.
@@ -90,7 +94,7 @@ export function fakeRepo(options: FakeRepoOptions = {}) {
     }
     if (path.endsWith("com.atproto.repo.putRecord")) {
       if (options.putRecord) return options.putRecord(request);
-      const result = putQueue.then(() => putRecord(request, puts, options));
+      const result = putQueue.then(() => putRecord(request, puts, options, state));
       putQueue = result.catch(() => undefined);
       return result;
     }
@@ -182,6 +186,7 @@ async function putRecord(
   request: RecordedRequest,
   received: ReceivedPut[],
   options: FakeRepoOptions,
+  state: FakeRepoState,
 ): Promise<Response> {
   const body = lexParse(new TextDecoder().decode(request.body)) as unknown as {
     repo: string;
@@ -189,6 +194,7 @@ async function putRecord(
     rkey: string;
     record: LexMap;
     swapRecord?: string | null;
+    swapCommit?: string;
   };
   const uri = `at://${body.repo}/${body.collection}/${body.rkey}`;
   const current = await currentCid(uri, options);
@@ -200,6 +206,9 @@ async function putRecord(
   if (stale) {
     return json(400, { error: "InvalidSwap", message: `Record was at ${current}` });
   }
+  if (body.swapCommit !== undefined && body.swapCommit !== state.head) {
+    return json(400, { error: "InvalidSwap", message: `Commit was at ${state.head}` });
+  }
   const cid = (await cidForLex(body.record)).toString();
   // Persist, so a later read sees the new version, as it would on a PDS.
   options.records = { ...options.records, [uri]: JSON.parse(lexStringify(body.record)) };
@@ -209,6 +218,7 @@ async function putRecord(
     value: body.record,
     cid,
     swapRecord: body.swapRecord,
+    swapCommit: body.swapCommit,
   });
   return json(200, { uri, cid });
 }

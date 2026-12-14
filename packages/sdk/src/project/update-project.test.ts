@@ -7,13 +7,13 @@ import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods } from "../test-utils/fake-repo.js";
 import { inlineSignature } from "../test-utils/records.js";
 import {
-  PartialWriteError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   ServiceAuthError,
   type UpdateProjectInput,
   type UpdateProjectResult,
   updateProject,
+  WriteOutcomeUnknownError,
   WriteRejectedError,
 } from "./index.js";
 
@@ -623,7 +623,7 @@ describe("updateProject", () => {
     expect((malformedErr as RecordResolutionError).reason).toBe("invalid");
   });
 
-  it("updates an organization's Project through CGS with swapRecord and surfaces ServiceAuthError / PartialWriteError", async () => {
+  it("updates an organization's Project through CGS (one putRecord, or one applyWrites with new records), and surfaces ServiceAuthError / WriteOutcomeUnknownError", async () => {
     const orgProjectUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
     const storedCid = await cidOf(baseProject);
 
@@ -640,7 +640,6 @@ describe("updateProject", () => {
     );
     expect(requests).toHaveLength(1);
     expect(requests[0]?.method).toBe("app.certified.group.repo.putRecord");
-    expect((requests[0]?.body as { swapRecord?: string } | undefined)?.swapRecord).toBe(storedCid);
     expect(result.uri).toBe(orgProjectUri);
 
     const authFail = fakeCgs({
@@ -655,15 +654,13 @@ describe("updateProject", () => {
       ),
     ).rejects.toThrow(ServiceAuthError);
 
-    const midFail = fakeCgs({
+    // The new location and the update are one request, so a failed answer is one unknown outcome.
+    const unknown = fakeCgs({
       records: { [orgProjectUri]: baseProject },
-      answer: (req) =>
-        req.method === "app.certified.group.repo.putRecord"
-          ? json(500, { error: "InternalServerError" })
-          : undefined,
+      answer: () => json(500, { error: "InternalServerError" }),
     });
-    const partialErr = await updateProject(
-      midFail.context,
+    const unknownErr = await updateProject(
+      unknown.context,
       {
         project: { uri: orgProjectUri },
         location: {
@@ -675,8 +672,9 @@ describe("updateProject", () => {
       },
       { repo: ORG },
     ).catch((e: unknown) => e);
-    expect(partialErr).toBeInstanceOf(PartialWriteError);
-    expect((partialErr as PartialWriteError).written).toHaveLength(1);
+    expect(unknownErr).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect((unknownErr as WriteOutcomeUnknownError).attempted).toHaveLength(2);
+    expect(unknown.requests).toHaveLength(1);
   });
 
   it("rejects activities: null, lists a duplicated Activity URI twice, returns description { uri }, and re-checks type after uploads", async () => {

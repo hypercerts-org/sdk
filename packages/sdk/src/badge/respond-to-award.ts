@@ -116,6 +116,7 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * authenticated as the recipient.
  * @param input - The award, the answer and an optional weight. See {@link RespondToBadgeAwardInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new response's URI and CID.
  * @throws {@link TypeError} If `award.uri` is not `at://<did>/app.certified.badge.award/<rkey>`, if
  * `response` is not `"accepted"` or `"rejected"`, if `weight` is given with a rejected response or

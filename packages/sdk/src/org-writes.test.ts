@@ -4,17 +4,16 @@ import { createActivity, createRights, updateActivity } from "./activity/index.j
 import { createProfile } from "./actor/index.js";
 import { awardBadge, respondToBadgeAward } from "./badge/index.js";
 import { addActivityToCollection, createCollection } from "./collection/index.js";
-import { PartialWriteError, RecordAlreadyExistsError, WriteRejectedError } from "./errors.js";
+import { WriteRejectedError } from "./errors.js";
 import { createOrganization, OrganizationAlreadyExistsError } from "./organization/index.js";
 import { like, unlike } from "./social/index.js";
-import { fakeCgs, ORG } from "./test-utils/fake-cgs.js";
+import { type CgsRequest, fakeCgs, ORG, writesOf } from "./test-utils/fake-cgs.js";
 import { DID, json } from "./test-utils/fake-pds.js";
-import { fakeRepo } from "./test-utils/fake-repo.js";
+import { fakeRepo, OTHER_HEAD } from "./test-utils/fake-repo.js";
 import { png } from "./test-utils/records.js";
 
 const repo = ORG as DidString;
-const CREATE = "app.certified.group.repo.createRecord";
-const PUT = "app.certified.group.repo.putRecord";
+const APPLY = "app.certified.group.repo.applyWrites";
 const COLLECTION = "org.hypercerts.collection";
 const ACTIVITY = "org.hypercerts.claim.activity";
 const RIGHTS = "org.hypercerts.claim.rights";
@@ -32,19 +31,21 @@ const rightsInput = {
 };
 
 describe("writes with { repo: orgDid }", () => {
-  it("createRights sends one createRecord for the org, with a URI in the org's repo", async () => {
+  it("createRights sends one applyWrites for the org, with a URI in the org's repo", async () => {
     const cgs = fakeCgs();
 
     const result = await createRights(cgs.context, rightsInput, { repo });
 
-    expect(cgs.requests.map((request) => request.method)).toEqual([CREATE]);
-    const [request] = cgs.requests;
-    expect(request?.body).toMatchObject({ repo: ORG, collection: RIGHTS });
-    expect(result.uri).toBe(`at://${ORG}/${RIGHTS}/${request?.body?.rkey}`);
+    expect(cgs.requests.map((request) => request.method)).toEqual([APPLY]);
+    const [request] = cgs.requests as [CgsRequest];
+    expect(request.body).toMatchObject({ repo: ORG });
+    const [write] = writesOf(request);
+    expect(write).toMatchObject({ collection: RIGHTS });
+    expect(result.uri).toBe(`at://${ORG}/${RIGHTS}/${write?.rkey}`);
     expect(cgs.store.get(result.uri)?.cid).toBe(result.cid);
   });
 
-  it("creates supporting records before the Activity, and every reference points into the org", async () => {
+  it("creates supporting records before the Activity in one request, and every reference points into the org", async () => {
     const cgs = fakeCgs();
 
     const result = await createActivity(
@@ -58,38 +59,21 @@ describe("writes with { repo: orgDid }", () => {
       { repo },
     );
 
-    const writes = cgs.of("createRecord");
-    expect(writes.map((request) => request.body?.collection)).toEqual([RIGHTS, ACTIVITY]);
-    expect(cgs.of("uploadBlob")).toHaveLength(1);
+    // The blob is its own request, uploaded before the batch.
+    expect(cgs.requests.map((request) => request.method.split(".").pop())).toEqual([
+      "uploadBlob",
+      "applyWrites",
+    ]);
     expect(cgs.of("uploadBlob")[0]?.params).toEqual({ repo: ORG });
-    const activity = writes[1]?.body?.record as { rights: { uri: string; cid: string } };
-    expect(activity.rights.uri).toBe(`at://${ORG}/${RIGHTS}/${writes[0]?.body?.rkey}`);
+    const writes = writesOf(cgs.of("applyWrites")[0] as CgsRequest);
+    expect(writes.map((write) => write.collection)).toEqual([RIGHTS, ACTIVITY]);
+    const activity = writes[1]?.value as { rights: { uri: string; cid: string } };
+    expect(activity.rights.uri).toBe(`at://${ORG}/${RIGHTS}/${writes[0]?.rkey}`);
     expect(activity.rights.cid).toBe(cgs.store.get(activity.rights.uri)?.cid);
     expect(result.uri.startsWith(`at://${ORG}/${ACTIVITY}/`)).toBe(true);
   });
 
-  it("reports PartialWriteError with the supporting record that landed when the Activity fails", async () => {
-    const cgs = fakeCgs({
-      answer: (request) =>
-        request.body?.collection === ACTIVITY
-          ? json(400, { error: "InvalidRequest", message: "no" })
-          : undefined,
-    });
-
-    const error = await createActivity(
-      cgs.context,
-      { title: "Trees", shortDescription: "Planting trees", rights: rightsInput },
-      { repo },
-    ).catch((e) => e);
-
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.written).toHaveLength(1);
-    expect(error.written[0].uri).toContain(`/${RIGHTS}/`);
-    expect(error.failed.uri).toContain(`/${ACTIVITY}/`);
-    expect(error.notAttempted).toEqual([]);
-  });
-
-  it("adds a new Activity to an org Collection: createRecord, then putRecord guarded by the Collection's CID, never swapCommit", async () => {
+  it("adds a new Activity to an org Collection in one applyWrites: the Activity is created and the Collection replaced, with no swapRecord or swapCommit", async () => {
     const uri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
     const stored: LexMap = {
       $type: COLLECTION,
@@ -104,11 +88,14 @@ describe("writes with { repo: orgDid }", () => {
       { repo },
     );
 
-    expect(cgs.requests.map((request) => request.method)).toEqual([CREATE, PUT]);
-    const put = cgs.requests[1]?.body as { swapRecord: string; record: { items: unknown[] } };
-    expect(put.swapRecord).toBeDefined();
-    expect(put.record.items).toHaveLength(1);
-    expect(cgs.requests.every((request) => request.body?.swapCommit === undefined)).toBe(true);
+    expect(cgs.requests.map((request) => request.method)).toEqual([APPLY]);
+    const [request] = cgs.requests as [CgsRequest];
+    const [created, replaced] = writesOf(request);
+    expect(created).toMatchObject({ $type: `${APPLY}#create`, collection: ACTIVITY });
+    expect(replaced).toMatchObject({ $type: `${APPLY}#update`, collection: COLLECTION });
+    expect(replaced?.value.items).toHaveLength(1);
+    expect(JSON.stringify(request.body)).not.toContain("swapRecord");
+    expect(request.body?.swapCommit).toBeUndefined();
     expect(result.uri).toBe(uri);
   });
 
@@ -147,8 +134,38 @@ describe("writes with { repo: orgDid }", () => {
       { repo },
     );
 
-    expect(cgs.requests.map((request) => request.method)).toEqual([CREATE, PUT, CREATE, PUT]);
+    expect(cgs.requests.map((request) => request.method)).toEqual([APPLY, APPLY]);
     expect(cgs.calls).not.toContain("org com.atproto.sync.getLatestCommit");
+  });
+
+  it("guards an update through CGS with the caller's swapCommit: a stale commit is InvalidSwap, naming swapCommit, and nothing is written", async () => {
+    const collectionUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
+    const stored: LexMap = {
+      $type: COLLECTION,
+      title: "Portfolio",
+      createdAt: "2024-01-01T00:00:00.000Z",
+    };
+    const cgs = fakeCgs({ records: { [collectionUri]: stored } });
+
+    const error = await addActivityToCollection(
+      cgs.context,
+      {
+        collection: { uri: collectionUri },
+        activity: { title: "Trees", shortDescription: "Planting trees" },
+      },
+      { repo, swapCommit: OTHER_HEAD },
+    ).catch((e) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap" });
+    expect(error.message).toContain("`swapCommit`");
+    expect(error.message).toContain("Certified Group Service");
+    expect(error.message).toContain("com.atproto.sync.getLatestCommit");
+    // A rejection, not an unknown outcome: no read-back of the created records follows.
+    expect(cgs.calls.at(-1)).toBe(`cgs ${APPLY}`);
+    expect(cgs.store.get(collectionUri)?.value).toEqual(stored);
+    // The new Activity of the rejected batch was not stored either.
+    expect([...cgs.store.keys()]).toEqual([collectionUri]);
   });
 
   it("refuses a Collection in another repo than the org", async () => {
@@ -170,7 +187,7 @@ describe("writes with { repo: orgDid }", () => {
     expect(cgs.requests).toEqual([]);
   });
 
-  it("createCollection with an existing org Activity writes the Collection with one createRecord", async () => {
+  it("createCollection with an existing org Activity writes the Collection with one applyWrites", async () => {
     const activityUri = `at://${ORG}/${ACTIVITY}/3k2a4b5c6d7e8`;
     const cgs = fakeCgs({
       records: {
@@ -189,10 +206,10 @@ describe("writes with { repo: orgDid }", () => {
       { repo },
     );
 
-    expect(cgs.requests.map((request) => request.method)).toEqual([CREATE]);
+    expect(cgs.requests.map((request) => request.method)).toEqual([APPLY]);
   });
 
-  it("createOrganization writes the profile then the organization at `self`, without swapCommit", async () => {
+  it("createOrganization writes the profile then the organization at `self` in one request, without swapCommit or reading the head", async () => {
     const cgs = fakeCgs();
 
     const result = await createOrganization(
@@ -201,62 +218,15 @@ describe("writes with { repo: orgDid }", () => {
       { repo },
     );
 
-    expect(cgs.of("createRecord").map((request) => request.body?.collection)).toEqual([
-      PROFILE,
-      ORGANIZATION,
-    ]);
-    expect(cgs.requests.every((request) => request.body?.rkey === "self")).toBe(true);
-    expect(cgs.requests.every((request) => request.body?.swapCommit === undefined)).toBe(true);
+    expect(cgs.requests.map((request) => request.method)).toEqual([APPLY]);
+    const [request] = cgs.requests as [CgsRequest];
+    const writes = writesOf(request);
+    expect(writes.map((write) => write.collection)).toEqual([PROFILE, ORGANIZATION]);
+    expect(writes.every((write) => write.rkey === "self")).toBe(true);
+    expect(request.body?.swapCommit).toBeUndefined();
     expect(result.uri).toBe(`at://${ORG}/${ORGANIZATION}/self`);
-    // The head is still read, from the org's PDS, for a later applyWrites.
-    expect(cgs.calls).toContain("org com.atproto.sync.getLatestCommit");
-  });
-
-  it("createOrganization with only fixed keys says calling again is safe when the second write fails", async () => {
-    const cgs = fakeCgs({
-      answer: (_request, index) =>
-        index === 1 ? json(400, { error: "InvalidRequest", message: "bad record" }) : undefined,
-    });
-
-    const error = await createOrganization(
-      cgs.context,
-      { organization: { legalName: "Acme" }, profileIfMissing: { displayName: "Acme" } },
-      { repo },
-    ).catch((e) => e);
-
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.message).toContain("again is safe: every record has a fixed key");
-    expect(error.message).not.toContain("Do not call again");
-  });
-
-  it("createOrganization with a new location says not to call again when a later write fails", async () => {
-    const cgs = fakeCgs({
-      answer: (request) =>
-        request.body?.collection === ORGANIZATION
-          ? json(400, { error: "InvalidRequest", message: "bad record" })
-          : undefined,
-    });
-
-    const error = await createOrganization(
-      cgs.context,
-      {
-        organization: {
-          location: {
-            lpVersion: "1.0",
-            srs: "http://www.opengis.net/def/crs/OGC/1.3/CRS84",
-            name: "HQ",
-            locationType: "coordinate-decimal",
-            location: { string: "27.47,90.17" },
-          },
-        },
-        profileIfMissing: { displayName: "Acme" },
-      },
-      { repo },
-    ).catch((e) => e);
-
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.message).toContain("Do not call again");
-    expect(error.message).not.toContain("again is safe");
+    // A group's repo is written by every member, so no head guard is read for it.
+    expect(cgs.calls).not.toContain("org com.atproto.sync.getLatestCommit");
   });
 
   it("createOrganization stops before writing when the org already has an organization", async () => {
@@ -274,59 +244,36 @@ describe("writes with { repo: orgDid }", () => {
     expect(cgs.requests).toEqual([]);
   });
 
-  describe("createOrganization when another writer creates the organization after it was read", () => {
+  it("createOrganization reports OrganizationAlreadyExistsError when another writer creates the organization after it was read", async () => {
     const organizationUri = `at://${ORG}/${ORGANIZATION}/self`;
     // Plants another writer's organization the moment the SDK sends its own.
-    const racing = (records?: Record<string, LexMap>) => {
-      const cgs: ReturnType<typeof fakeCgs> = fakeCgs({
-        records: records ?? {},
-        answer: (request) => {
-          if (request.body?.collection === ORGANIZATION) {
-            cgs.store.set(organizationUri, {
-              cid: "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq",
-              value: { $type: ORGANIZATION, legalName: "Someone else" },
-            });
-          }
-          return undefined;
-        },
-      });
-      return cgs;
-    };
-
-    it("reports OrganizationAlreadyExistsError when the profile was reused", async () => {
-      const cgs = racing({
-        [`at://${ORG}/${PROFILE}/self`]: { $type: PROFILE, displayName: "Old" },
-      });
-
-      const error = await createOrganization(
-        cgs.context,
-        { organization: { legalName: "Acme" } },
-        { repo },
-      ).catch((e) => e);
-
-      expect(error).toBeInstanceOf(OrganizationAlreadyExistsError);
-      expect(error.uri).toBe(organizationUri);
-      expect(cgs.of("createRecord").map((request) => request.body?.collection)).toEqual([
-        ORGANIZATION,
-      ]);
+    const cgs: ReturnType<typeof fakeCgs> = fakeCgs({
+      records: { [`at://${ORG}/${PROFILE}/self`]: { $type: PROFILE, displayName: "Old" } },
+      answer: (request) => {
+        if (writesOf(request).some((write) => write.collection === ORGANIZATION)) {
+          cgs.store.set(organizationUri, {
+            cid: "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq",
+            value: { $type: ORGANIZATION, legalName: "Someone else" },
+          });
+        }
+        return undefined;
+      },
     });
 
-    it("reports PartialWriteError with the profile that landed and RecordAlreadyExistsError as the failure", async () => {
-      const cgs = racing();
+    const error = await createOrganization(
+      cgs.context,
+      { organization: { legalName: "Acme" } },
+      { repo },
+    ).catch((e) => e);
 
-      const error = await createOrganization(
-        cgs.context,
-        { organization: { legalName: "Acme" }, profileIfMissing: { displayName: "Acme" } },
-        { repo },
-      ).catch((e) => e);
-
-      expect(error).toBeInstanceOf(PartialWriteError);
-      expect(error.written.map((ref: { uri: string }) => ref.uri)).toEqual([
-        `at://${ORG}/${PROFILE}/self`,
-      ]);
-      expect(error.failure).toBeInstanceOf(RecordAlreadyExistsError);
-      expect(error.failure.uri).toBe(organizationUri);
-    });
+    expect(error).toBeInstanceOf(OrganizationAlreadyExistsError);
+    expect(error.uri).toBe(organizationUri);
+    // The answer was lost, so it is not proven that nothing was written: the call's records stay listed.
+    expect(error.message).toContain("not known whether it was refused");
+    expect(error.attempted.map((ref: { uri: string }) => ref.uri)).toEqual([organizationUri]);
+    expect(
+      writesOf(cgs.of("applyWrites")[0] as CgsRequest).map((write) => write.collection),
+    ).toEqual([ORGANIZATION]);
   });
 
   it("createProfile of the org: a taken `self` key is reported through the read-back", async () => {
@@ -351,36 +298,6 @@ describe("writes with { repo: orgDid }", () => {
     expect(error).toBeInstanceOf(WriteRejectedError);
     expect(error).toMatchObject({ status: 403 });
     expect(cgs.store.size).toBe(0);
-  });
-
-  it("createOrganization as a member keeps the new location it wrote and reports the 403 as the PartialWriteError's failure", async () => {
-    const cgs = fakeCgs({
-      member: true,
-      records: { [`at://${ORG}/${PROFILE}/self`]: { $type: PROFILE, displayName: "Acme" } },
-    });
-
-    const error = await createOrganization(
-      cgs.context,
-      {
-        organization: {
-          location: {
-            lpVersion: "1.0",
-            srs: "http://www.opengis.net/def/crs/OGC/1.3/CRS84",
-            name: "HQ",
-            locationType: "coordinate-decimal",
-            location: { string: "27.47,90.17" },
-          },
-        },
-      },
-      { repo },
-    ).catch((e) => e);
-
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.failure).toBeInstanceOf(WriteRejectedError);
-    expect(error.failure).toMatchObject({ status: 403 });
-    expect(error.written.map((ref: { uri: string }) => ref.uri)).toEqual([
-      expect.stringContaining(`at://${ORG}/app.certified.location/`),
-    ]);
   });
 
   it("like and unlike act on the org's repo: unlike deletes with swapRecord", async () => {
@@ -466,7 +383,7 @@ describe("writes with { repo: orgDid }", () => {
     );
 
     expect(result.uri.startsWith(`at://${ORG}/app.certified.badge.award/`)).toBe(true);
-    expect(cgs.requests.map((request) => request.method)).toEqual([CREATE]);
+    expect(cgs.requests.map((request) => request.method)).toEqual([APPLY]);
   });
 
   it("respondToBadgeAward requires the org to be the recipient and names the org", async () => {

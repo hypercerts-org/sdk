@@ -45,17 +45,15 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * type is refused with a `TypeError`. If it stops being a Project while the call runs, the second
  * read fails with `"InvalidSwap"` instead.
  *
- * With `{ repo: orgDid }` the Project must be in the organization's repository. A new Activity is
- * created first, then the Project is replaced with one `putRecord` guarded by the Project's own
- * version (`swapRecord`), so a concurrent change to it is still refused. The repository-wide
- * `swapCommit` that guards the account's own repository when a new Activity is created is not
- * available through the Certified Group Service and is not sent: another write to the organization
- * that does not touch the Project is not detected. If the update fails after the Activity was created,
- * {@link PartialWriteError} says so; pass the new Activity as `{ uri }` to try again, but only when
- * the Project update was rejected. When its `failure` is a {@link WriteOutcomeUnknownError}, the
- * update may have landed: read the Project first, because adding a new Activity again appends a
- * second item, and so does an existing one with `deduplicate: false`. Replacing a
- * Project that another member created needs the admin role.
+ * With `{ repo: orgDid }` the Project must be in the organization's repository. A new Activity
+ * and the Project replacement go in one atomic `applyWrites` through the Certified Group Service:
+ * all of it or none of it, so a failure never leaves the Activity behind. That request has no
+ * per-record check and no default `swapCommit`: pass `swapCommit` ({@link WriteOptions}) to guard
+ * it. An existing Activity (`{ uri }`) is a single `putRecord` guarded by the Project's own CID, as
+ * on your own repository. If the outcome is unknown ({@link WriteOutcomeUnknownError}), the update may have
+ * landed: read the Project first, because adding a new Activity again appends a second item, and so
+ * does an existing one with `deduplicate: false`. Replacing a Project that another member created
+ * needs the admin role, which refuses the whole request.
  *
  * @param context - The shared context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -63,6 +61,7 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * @param input - The Project `{ uri, cid? }` (fails if the record changed since it was read), the
  *   Activity and an optional weight.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Project's new version as `uri` and `cid`, the Activity as `activity` (`created` is
  * `false` for `{ uri }`), and `added` and `skipped` (`1` or `0`). When `skipped` is `1`, the
  * Activity was already an item and nothing was written: `uri` and `cid` are the Project as read,
@@ -84,7 +83,8 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * @throws {@link WriteRejectedError} If the PDS rejected the write, including `"InvalidSwap"`: the
  * Project changed since it was read (`activity: { uri }`) or no longer has `project.cid`, or the
  * repository changed (a new Activity).
- * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.
+ * With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ * calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. For `activity: { uri }`
  * with `deduplicate` (the default), calling again is safe: it re-reads the Project and, if the
  * append applied, returns `skipped: 1` without writing (with `project.cid`, a repeat after an

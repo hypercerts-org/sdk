@@ -87,21 +87,20 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * was read fails the write; other writes to the account do not. With a new Activity, its records
  * and the Collection go in one `applyWrites`, which can only be guarded by the repository's head
  * commit (`swapCommit`), so any write to the account since then fails it. Both fail with
- * {@link WriteRejectedError} (`code` `"InvalidSwap"`) and nothing is written: call again. With
+ * {@link WriteRejectedError} (`code` `"InvalidSwap"`) and nothing is written: call again (not with a
+ * `swapCommit` you passed, which fails again until you pass a current one). With
  * `collection.cid` the Collection must still have that version, on both reads; a stale one fails
  * every time, so call again without it, or with the current CID. Only your own Collections.
  *
- * With `{ repo: orgDid }` the Collection must be in the organization's repository. A new Activity is
- * created first, then the Collection is replaced with one `putRecord` guarded by the Collection's own
- * version (`swapRecord`), so a concurrent change to it is still refused. The repository-wide
- * `swapCommit` that guards the account's own repository when a new Activity is created is not
- * available through the Certified Group Service and is not sent: another write to the organization
- * that does not touch the Collection is not detected. If the update fails after the Activity was created,
- * {@link PartialWriteError} says so; pass the new Activity as `{ uri }` to try again, but only when
- * the Collection update was rejected. When its `failure` is a {@link WriteOutcomeUnknownError}, the
- * update may have landed: read the Collection first, because adding a new Activity again appends a
- * second item, and so does an existing one with `deduplicate: false`. Replacing a
- * Collection that another member created needs the admin role.
+ * With `{ repo: orgDid }` the Collection must be in the organization's repository. A new Activity
+ * and the Collection replacement go in one atomic `applyWrites` through the Certified Group
+ * Service: all of it or none of it, so a failure never leaves the Activity behind. That request has
+ * no per-record check and no default `swapCommit`: pass `swapCommit` ({@link WriteOptions}) to
+ * guard it. An existing Activity (`{ uri }`) is a single `putRecord` guarded by the Collection's
+ * own CID, as on your own repository. If the outcome is unknown ({@link WriteOutcomeUnknownError}), the update may have
+ * landed: read the Collection first, because adding a new Activity again appends a second item, and
+ * so does an existing one with `deduplicate: false`. Replacing a Collection that another member
+ * created needs the admin role, which refuses the whole request.
  *
  * @param context - The shared context from {@link createSDKContext}, with an authenticated client or, for
  *   `{ repo: orgDid }` writes through the Certified Group Service, with a CGS API key and no
@@ -109,6 +108,7 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * @param input - The Collection `{ uri, cid? }` (fails if the record changed since it was read),
  *   the Activity and an optional weight.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Collection's new version as `uri` and `cid`, the Activity as `activity` (`created`
  * is `false` for `{ uri }`), and `added` and `skipped` (`1` or `0`).
  * @throws {@link TypeError} If the input is invalid or the Collection is not your own. Nothing
@@ -129,7 +129,8 @@ export interface AddActivityToCollectionResult extends StrongRef {
  * @throws {@link WriteRejectedError} If the PDS rejected the write, including `"InvalidSwap"` (the
  * Collection, or for a new Activity the repository, changed since it was read, or the Collection
  * no longer has `collection.cid`). Nothing was changed.
- * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.
+ * With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ * calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. For `activity: { uri }`
  * with `deduplicate` (the default), calling again is safe: it re-reads the Collection and, if the
  * append applied, returns `skipped: 1` without writing (with `collection.cid`, a repeat after an

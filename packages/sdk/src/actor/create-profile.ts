@@ -99,6 +99,7 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * authenticated.
  * @param input - The profile's data. See {@link ProfileInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field, or a value the lexicon does not
  * allow, for example more than three `langs` or an avatar that is not a JPEG, PNG or WebP image.

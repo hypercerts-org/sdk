@@ -7,7 +7,7 @@ Two operations on `app.certified.actor.profile` at key `self` (in your own repo,
 
 Both return `{ uri, cid }`.
 
-Through CGS (`{ repo }`) both need the `admin` role: a member gets `WriteRejectedError` with `status` 403 and no profile is written (an avatar or banner already uploaded stays), and the same call works once an admin runs it.
+Through CGS (`{ repo }`) both need the `admin` role ([org-writes.md](org-writes.md)). A member's call writes no profile (an avatar or banner already uploaded stays), and works once an admin runs it.
 
 ## OAuth scope
 

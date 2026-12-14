@@ -122,11 +122,11 @@ function assertSingletonTarget(
 /**
  * Prepares a singleton `self` record and writes it atomically:
  * - When `stored` exists: replaces it via `putRecord` + `swapRecord` (or `applyWrites` + `swapCommit`
- *   when `creates` is non-empty).
+ *   when `creates` is non-empty; on CGS the `applyWrites` has no `swapCommit` unless the caller passed one).
  * - When `stored` is absent and `creates` is non-empty: creates supporting records and the
  *   singleton together via `applyWrites` + `swapCommit`.
  * - When `stored` is absent and `creates` is empty: creates the singleton via `submitCreateOnly`
- *   (`putRecord` with `swapRecord: null` on PDS, or `createRecord` on CGS). If a concurrent writer
+ *   (`putRecord` with `swapRecord: null` on PDS, or a checked `applyWrites` create on CGS). If a concurrent writer
  *   raced to create it first, converts `RecordAlreadyExistsError` into a retryable
  *   {@link WriteRejectedError} (`code: "InvalidSwap"`).
  */

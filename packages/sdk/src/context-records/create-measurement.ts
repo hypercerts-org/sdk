@@ -153,6 +153,7 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * authenticated; the records are created in that account's repo.
  * @param input - The measurement and the locations it needs. See {@link MeasurementInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new Measurement's URI and CID, and the references of its
  * locations in input order. See {@link CreateMeasurementResult}.
  * @throws {@link TypeError} If `input` has an unknown field, a `value` that is not a decimal
@@ -173,7 +174,6 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
  * a retry can duplicate records under new keys.
- * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

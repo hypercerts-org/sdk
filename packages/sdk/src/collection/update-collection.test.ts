@@ -2,7 +2,7 @@ import { Client, type LexMap, lexParse } from "@atproto/lex";
 import { cidForLex } from "@atproto/lex-cbor";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { createSDKContext } from "../context.js";
-import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
+import { type CgsRequest, fakeCgs, ORG, recordOf } from "../test-utils/fake-cgs.js";
 import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
 import { inlineSignature } from "../test-utils/records.js";
@@ -380,7 +380,7 @@ describe("updateCollection", () => {
     ).rejects.toThrow(/not authenticated/);
   });
 
-  it("updates an organization Collection through CGS with swapRecord and surfaces ServiceAuthError", async () => {
+  it("updates an organization Collection through CGS with one putRecord, and surfaces ServiceAuthError", async () => {
     const orgCollectionUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
     const storedCid = await cidOf(baseStored);
     const { context, requests } = fakeCgs({
@@ -396,7 +396,6 @@ describe("updateCollection", () => {
     expect(result.uri).toBe(orgCollectionUri);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.method).toBe("app.certified.group.repo.putRecord");
-    expect((requests[0]?.body as { swapRecord?: string } | undefined)?.swapRecord).toBe(storedCid);
 
     const authFailed = fakeCgs({
       records: { [orgCollectionUri]: baseStored },
@@ -1130,7 +1129,7 @@ describe("updateCollection with items", () => {
     expect(result.items).toEqual([typed(c), typed(a)]);
   });
 
-  it("replaces the items of an organization Collection through CGS with swapRecord", async () => {
+  it("replaces the items of an organization Collection through CGS with one putRecord", async () => {
     const orgCollectionUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
     const orgStored: LexMap = { ...stored };
     const storedCid = await cidOf(orgStored);
@@ -1144,9 +1143,7 @@ describe("updateCollection with items", () => {
 
     expect(requests).toHaveLength(1);
     expect(requests[0]?.method).toBe("app.certified.group.repo.putRecord");
-    const body = requests[0]?.body as { swapRecord?: string; record?: { items?: unknown } };
-    expect(body.swapRecord).toBe(storedCid);
-    expect(body.record?.items).toEqual([listed(c, "1"), listed(a, "2")]);
+    expect(recordOf(requests[0] as CgsRequest).items).toEqual([listed(c, "1"), listed(a, "2")]);
     expect(result.items).toEqual([typed(c), typed(a)]);
   });
 
