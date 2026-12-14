@@ -1,28 +1,30 @@
 // The WriteTarget for an organization's repo, written through the Certified Group Service (CGS).
 //
-// CGS has no batch write today, only `app.certified.group.repo.{createRecord,putRecord,deleteRecord,
-// uploadBlob}`, one record per request. `cgsTarget.submit` therefore sends a plan's writes one after
-// the other, and is not atomic (`atomic: false`).
+// This target sends one record per request, with `app.certified.group.repo.{createRecord,putRecord,
+// deleteRecord,uploadBlob}`. `cgsTarget.submit` therefore sends a plan's writes one after the other,
+// and is not atomic (`atomic: false`). CGS's lexicons also declare `applyWrites`, a batch, which this
+// target does not use yet.
 //
 // This file is kept batch-shaped on purpose: `WritePlan` is the whole unit of work, and nothing
-// outside this file knows that it is sent record by record. When CGS gains `applyWrites`, only this
-// file changes: `submit` becomes one service-auth token (`lxm` = `...applyWrites`) and one request
-// with `plan.creates`, `plan.updates` and `plan.swapCommit`, `atomic` becomes `true`, and
+// outside this file knows that it is sent record by record. When this target moves to `applyWrites`,
+// only this file changes: `submit` becomes one service-auth token (`lxm` = `...applyWrites`) and one
+// request with `plan.creates`, `plan.updates` and `plan.swapCommit`, `atomic` becomes `true`, and
 // PartialWriteError stops being thrown. The read-back after an unknown outcome for a create stays,
 // because the PDS answers a create at a taken key with a 500 in `applyWrites` as well.
 //
 // Rules for every request:
 // - Authentication comes from `cgs-auth.ts`, chosen once per target: a fresh service-auth token per
 //   request from the signed-in account's PDS, or the group's API key. `repo` is on the querystring of
-//   every request, which an API-key request needs to find its group.
+//   every request (`post` refuses to compile a call without it), which an API-key request needs to
+//   find its group.
 // - `createRecord` is always sent with `rkey`, so the URIs that records hold to each other stay valid.
-// - Updates use `putRecord` with the plan's `swapRecord`. CGS does not declare that field but passes
-//   it to the PDS (checked in .reports/cgs-swap-test.md), which refuses a stale one with
-//   `InvalidSwap`.
+// - Updates use `putRecord` with the plan's `swapRecord`, which CGS passes to the PDS. The PDS refuses
+//   a stale one with `InvalidSwap`.
 // - `swapCommit` is never sent: it is repo-wide, so any other member's write would refuse the plan,
 //   and a plan that needs it (`createOrganization`) is guarded by its create-only keys instead.
 // - Reads (`readHead`, `recordExists`) go to the organization's own PDS, never through CGS.
-import { Client, type DidString, l } from "@atproto/lex";
+import { type CidString, Client, type DidString, type XrpcOptions } from "@atproto/lex";
+import { app } from "@hypercerts-org/certified-group-service";
 import type { BlobData } from "../blob/upload-blob.js";
 import type { ResolvedCgsConfig, SDKContext } from "../context.js";
 import {
@@ -59,52 +61,13 @@ import {
 
 const CGS_SERVICE = "the Certified Group Service";
 
-const repoDid = l.string({ format: "did" });
-const collection = l.string({ format: "nsid" });
-const rkey = l.string({ format: "record-key" });
-const written = l.jsonPayload({
-  uri: l.string({ format: "at-uri" }),
-  cid: l.string({ format: "cid" }),
-});
-
-// The group lexicons, declared here because `Client` bundles only `com.atproto.*`. `swapRecord` is
-// not in CGS's own lexicons: it passes through to the PDS (see the top comment). `repo` is a
-// querystring parameter on all of them, besides the body.
-const createRecord = l.procedure(
-  "app.certified.group.repo.createRecord",
-  l.params({ repo: repoDid }),
-  l.jsonPayload({ repo: repoDid, collection, rkey, record: l.lexMap() }),
-  written,
-);
-const putRecord = l.procedure(
-  "app.certified.group.repo.putRecord",
-  l.params({ repo: repoDid }),
-  l.jsonPayload({
-    repo: repoDid,
-    collection,
-    rkey,
-    record: l.lexMap(),
-    swapRecord: l.optional(l.nullable(l.string({ format: "cid" }))),
-  }),
-  written,
-);
-const deleteRecord = l.procedure(
-  "app.certified.group.repo.deleteRecord",
-  l.params({ repo: repoDid }),
-  l.jsonPayload({
-    repo: repoDid,
-    collection,
-    rkey,
-    swapRecord: l.optional(l.string({ format: "cid" })),
-  }),
-  l.jsonPayload({}),
-);
-const uploadBlob = l.procedure(
-  "app.certified.group.repo.uploadBlob",
-  l.params({ repo: repoDid }),
-  l.payload("*/*"),
-  l.jsonPayload({ blob: l.blob() }),
-);
+// The group lexicons come from CGS's own package: `Client` bundles only `com.atproto.*`. All four take
+// `repo` on the querystring (so an API-key request finds its group); the three record writes also
+// take it in the body.
+const createRecord = app.certified.group.repo.createRecord.main;
+const putRecord = app.certified.group.repo.putRecord.main;
+const deleteRecord = app.certified.group.repo.deleteRecord.main;
+const uploadBlob = app.certified.group.repo.uploadBlob.main;
 
 type Credential = Awaited<ReturnType<CgsRequestAuth["forRequest"]>>;
 
@@ -123,16 +86,14 @@ function retrySafeOnCgs(plan: WritePlan): boolean {
 
 type CgsMethod = typeof createRecord | typeof putRecord | typeof deleteRecord | typeof uploadBlob;
 
-// The request options and answer of a CGS call, loosely typed: each method's own schema checks
-// them when the request is made.
-type CallOptions = { params?: object; body?: unknown; encoding?: string };
-type CallBody = Record<string, unknown> & { blob?: unknown };
+// A CGS call's options as the method's schema types them, with `repo` required in `params`.
+type CgsOptions<M extends CgsMethod> = XrpcOptions<M> & { params: { repo: DidString } };
 
 /** One request of a plan: a create, or an update of a record that exists. */
 interface Step {
   readonly kind: "create" | "update";
   readonly record: PreparedRecord;
-  readonly swapRecord: string | undefined;
+  readonly swapRecord: CidString | undefined;
   readonly noun: string | undefined;
 }
 
@@ -150,9 +111,9 @@ interface Step {
  *   a server fault) is read back from the organization's PDS: the same CID means it was written, a
  *   different CID is RecordAlreadyExistsError, and no record is WriteOutcomeUnknownError.
  * - A create-only plan (`plan.createOnly`) checks first, per create, that the key is free on the
- *   organization's PDS, and throws RecordAlreadyExistsError if not: CGS has no `swapRecord: null`,
- *   and without the check the read-back above could not tell a record that was already there from
- *   one this call wrote. Two racing calls can still both pass it.
+ *   organization's PDS, and throws RecordAlreadyExistsError if not: `createRecord` has no
+ *   `swapRecord: null`, and without the check the read-back above could not tell a record that was
+ *   already there from one this call wrote. Two racing calls can still both pass it.
  * - Advice to call again is given only when every create has a fixed key (see `retrySafeOnCgs`).
  * - `delete` sends `swapRecord` when `target.cid` is given. A 403 on a delete is reported as
  *   `WriteRejectedError`, with no read-back.
@@ -193,7 +154,7 @@ export function cgsTarget(
         return await uploadVia(
           async (data, encoding) => {
             mime = encoding;
-            return (await call(uploadBlob, { body: data, encoding })).blob;
+            return (await call(uploadBlob, { params: { repo }, body: data, encoding })).blob;
           },
           body,
           mimeType,
@@ -210,15 +171,15 @@ export function cgsTarget(
   return target;
 
   // Authenticates one request with the target's credential and posts it to CGS.
-  async function call(method: CgsMethod, options: CallOptions): Promise<CallBody> {
+  async function call<const M extends CgsMethod>(method: M, options: CgsOptions<M>) {
     return post(await auth.forRequest(method.nsid, repo), method, options);
   }
 
-  async function post(
+  async function post<const M extends CgsMethod>(
     { headers: credentials }: Credential,
-    method: CgsMethod,
-    options: CallOptions,
-  ): Promise<CallBody> {
+    method: M,
+    options: CgsOptions<M>,
+  ) {
     const client = new Client({
       fetchHandler: (path, init) => {
         const headers = new Headers(init.headers);
@@ -226,9 +187,7 @@ export function cgsTarget(
         return invokeFetch(context.fetch, `${cgs.url}${path}`, { ...init, headers });
       },
     });
-    // `repo` is also on the querystring of every request: an API-key request finds its group there.
-    const withRepo = { ...options, params: { ...options.params, repo } };
-    return (await client.xrpc(method as never, withRepo as never)).body as CallBody;
+    return (await client.xrpc(method, options)).body;
   }
 
   // Words a 401 or 403 the way the credential's kind needs; any other failure is returned as it is.
@@ -291,17 +250,18 @@ export function cgsTarget(
           : { uri: record.ref.uri, noun: step.noun ?? "record" },
     };
     // A create-only plan skips the caller's check that its key is free (it relies on the PDS's
-    // `swapRecord: null`, which CGS cannot apply), so check here. Without it, a record that
-    // already exists identical to ours would be mistaken after an unknown outcome for our own write.
+    // `swapRecord: null`, which a CGS `createRecord` cannot carry), so check here. Without it, a
+    // record that already exists identical to ours would be mistaken after an unknown outcome for
+    // our own write.
     if (step.kind === "create" && plan.createOnly) {
       const taken = await checkKeyFree(record);
       if (taken !== undefined) return taken;
     }
     // Outside the classified request: no credential means nothing was sent for this step.
-    const method = step.kind === "create" ? createRecord : putRecord;
+    const { nsid } = step.kind === "create" ? createRecord : putRecord;
     let credential: Credential;
     try {
-      credential = await auth.forRequest(method.nsid, repo);
+      credential = await auth.forRequest(nsid, repo);
     } catch (error) {
       return asError(error);
     }
@@ -309,7 +269,7 @@ export function cgsTarget(
       await submitRequest(
         operation,
         request,
-        async () => [await send(credential, method, step)],
+        async () => [await send(credential, step)],
         retrySafeOnCgs(plan),
         plan.retrySafeReason,
       );
@@ -346,9 +306,12 @@ export function cgsTarget(
     });
   }
 
-  function send(credential: Credential, method: CgsMethod, { record, swapRecord }: Step) {
+  function send(credential: Credential, { kind, record, swapRecord }: Step) {
+    const params = { repo };
     const body = { repo, collection: record.collection, rkey: record.rkey, record: record.value };
-    return post(credential, method, {
+    if (kind === "create") return post(credential, createRecord, { params, body });
+    return post(credential, putRecord, {
+      params,
       body: { ...body, ...(swapRecord === undefined ? {} : { swapRecord }) },
     });
   }
@@ -379,6 +342,7 @@ export function cgsTarget(
     const credential = await auth.forRequest(deleteRecord.nsid, repo);
     try {
       await post(credential, deleteRecord, {
+        params: { repo },
         body: {
           repo,
           collection: parsed.collection,
