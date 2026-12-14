@@ -99,6 +99,7 @@
   "dependencies": {
     "@atproto-labs/did-resolver": "0.3.11",
     "@atproto/crypto": "0.5.7",
-    "@atproto/lex-cbor": "0.1.12"
+    "@atproto/lex-cbor": "0.1.12",
+    "@hypercerts-org/certified-group-service": "0.3.1"
   }
 }

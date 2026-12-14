@@ -202,6 +202,9 @@ importers:
       '@atproto/lex-cbor':
         specifier: 0.1.12
         version: 0.1.12
+      '@hypercerts-org/certified-group-service':
+        specifier: 0.3.1
+        version: 0.3.1(@atproto/lex@0.4.8)
     devDependencies:
       '@atproto-labs/identity-resolver':
         specifier: 0.4.13
@@ -534,6 +537,12 @@ packages:
   '@clack/prompts@1.8.1':
     resolution: {integrity: sha512-dlT1m5e/0yUL0kRNcQn7yGLVThkgbB0Ga/1AmfDDC/8ik6AIiSf2QLQO2zPYvefsHP0aFgxO93cVLCCfDp7kzQ==}
     engines: {node: '>= 20.12.0'}
+
+  '@hypercerts-org/certified-group-service@0.3.1':
+    resolution: {integrity: sha512-5ecEaQjm4w2NtU4fMtK+qkcEWfsGsogwWPdRXwM8WisRPobDisX/2MZADGWufiGxn0qjUHc2MRkvWotIFetnDw==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@atproto/lex': ^0.4.2
 
   '@hypercerts-org/lexicon@2.1.0':
     resolution: {integrity: sha512-FC23XtWTCbjga85QWgramyDUpC0vPwNtDvzakxBrT+RDq2YNImtuH/DbIrLgA8jLCpdh4/LM2H/76xDUzglKqg==}
@@ -1839,6 +1848,10 @@ snapshots:
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.2
       sisteransi: 1.0.5
+
+  '@hypercerts-org/certified-group-service@0.3.1(@atproto/lex@0.4.8)':
+    dependencies:
+      '@atproto/lex': 0.4.8
 
   '@hypercerts-org/lexicon@2.1.0(@atproto/lex@0.4.8)':
     dependencies:

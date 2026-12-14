@@ -8,3 +8,4 @@ minimumReleaseAge: 5760
 minimumReleaseAgeExclude:
   # Our own package: no need to wait for new releases to mature.
   - "@hypercerts-org/lexicon"
+  - "@hypercerts-org/certified-group-service"
