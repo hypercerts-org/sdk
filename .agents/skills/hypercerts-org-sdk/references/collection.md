@@ -265,5 +265,5 @@ await deleteCollection(context, { collection: { uri, cid } }); // `cid` optional
 
 - Deletes only the Collection record; items and supporting records are untouched.
 - Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createCollection`: `{ collection: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
-- Idempotent if the record is already gone (including CGS 403-on-absent verification); safe to repeat after `WriteOutcomeUnknownError`.
+- Idempotent if the record is already gone (also through CGS); safe to repeat after `WriteOutcomeUnknownError`.
 - Use `deleteProject` from `@hypercerts-org/sdk/project` if you want to guard against deleting non-project collections.

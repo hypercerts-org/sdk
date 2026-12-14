@@ -81,19 +81,6 @@ describe.each(directDeleters)("$name", ({ collection, field, del }) => {
     const sent = JSON.parse(new TextDecoder().decode(requests[0]?.body));
     expect(sent).toEqual({ repo: DID, collection, rkey: RKEY, swapRecord });
   });
-
-  it("deletes through CGS when `{ repo }` is given, treating a 403 on an absent record as success", async () => {
-    const orgUri = `at://${ORG}/${collection}/${RKEY}`;
-    const cgs = fakeCgs({
-      answer: () => json(403, { error: "Forbidden", message: "requires admin" }),
-    });
-
-    await expect(
-      del(cgs.context, { [field]: { uri: orgUri } }, { repo: ORG as DidString }),
-    ).resolves.toBeUndefined();
-
-    expect(cgs.requests.map((r) => r.method)).toEqual(["app.certified.group.repo.deleteRecord"]);
-  });
 });
 
 describe("deleteProject", () => {
@@ -349,11 +336,11 @@ describe("delete validation and write error handling", () => {
     expect(requests).toHaveLength(0);
   });
 
-  it("preserves CGS 403 when record still exists, propagates ServiceAuthError, and rejects unauthenticated clients", async () => {
+  it("surfaces a CGS 403 as WriteRejectedError without a read-back, propagates ServiceAuthError, and rejects unauthenticated clients", async () => {
     const orgUri = `at://${ORG}/org.hypercerts.claim.activity/${RKEY}`;
     const existing = fakeCgs({
+      member: true,
       records: { [orgUri]: { $type: "org.hypercerts.claim.activity", title: "A" } },
-      answer: () => json(403, { error: "Forbidden", message: "requires admin" }),
     });
     const forbidden = await deleteActivity(
       existing.context,
@@ -362,6 +349,7 @@ describe("delete validation and write error handling", () => {
     ).catch((e) => e);
     expect(forbidden).toBeInstanceOf(WriteRejectedError);
     expect(forbidden).toMatchObject({ status: 403 });
+    expect(existing.calls.filter((call) => call.startsWith("org"))).toEqual([]);
 
     const badAuth = fakeCgs({
       refuseServiceAuth: () => json(400, { error: "InvalidRequest", message: "no scope" }),

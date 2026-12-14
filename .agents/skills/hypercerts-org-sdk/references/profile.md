@@ -7,6 +7,8 @@ Two operations on `app.certified.actor.profile` at key `self` (in your own repo,
 
 Both return `{ uri, cid }`.
 
+Through CGS (`{ repo }`) both need the `admin` role: a member gets `WriteRejectedError` with `status` 403 and no profile is written (an avatar or banner already uploaded stays), and the same call works once an admin runs it.
+
 ## OAuth scope
 
 An OAuth session needs both `create` and `update` on `app.certified.actor.profile`:

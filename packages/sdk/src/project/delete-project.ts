@@ -62,10 +62,10 @@ async function ensureProject(
  *
  * Deleting a record that is already gone succeeds: if the pre-read gets `RecordNotFound` the call
  * returns without sending a delete (and on CGS without requesting a service-auth token); if the
- * record disappears between the pre-read and a CGS delete, CGS's 403-on-absent verification still
- * counts it as done. Calling again after {@link WriteOutcomeUnknownError} is safe. With OAuth, the
- * session needs `delete` permission on `org.hypercerts.collection`; in an organization
- * (`{ repo }`), deleting a record created by another member requires the `admin` role.
+ * record disappears between the pre-read and the delete, that counts as done too. Calling again
+ * after {@link WriteOutcomeUnknownError} is safe. With OAuth, the session needs `delete`
+ * permission on `org.hypercerts.collection`; in an organization (`{ repo }`), deleting a record
+ * created by another member requires the `admin` role.
  *
  * @param context - The shared context from {@link createSDKContext}.
  * @param input - The project record to delete. See {@link DeleteProjectInput}.

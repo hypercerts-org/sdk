@@ -25,8 +25,7 @@ export interface DeleteCollectionInput {
  * rejecting a concurrent edit with {@link WriteRejectedError} (`code: "InvalidSwap"`). Without
  * `cid`, the record is deleted regardless of its current version.
  *
- * Deleting a record that is already gone succeeds (including through CGS, where a member's 403 on
- * a missing record is verified against the organization's PDS), so calling again after
+ * Deleting a record that is already gone succeeds (also through CGS), so calling again after
  * {@link WriteOutcomeUnknownError} is safe. With OAuth, the session needs `delete` permission on
  * `org.hypercerts.collection`; in an organization (`{ repo }`), deleting a record created by
  * another member requires the `admin` role.

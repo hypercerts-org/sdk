@@ -82,9 +82,8 @@ What the caller sees depends on the answer and on whether earlier records alread
 flowchart TB
   F["CGS answers with an error"] --> K{"which error?"}
   K -->|"no usable answer<br/>(5xx, 408, network) on a create"| RB["read the record back<br/>same CID: treat as ok<br/>different: RecordAlreadyExistsError<br/>none: WriteOutcomeUnknownError"]
-  K -->|"403 on a delete"| RD["read the record back<br/>gone: treat as ok<br/>else: WriteRejectedError"]
   K -->|"400 InvalidSwap<br/>on a checked update"| E1["WriteRejectedError<br/>(the record changed since it was read)"]
-  K -->|"401 / 403"| E2["WriteRejectedError<br/>(API key: names it as cgsk_ref, never the secret)"]
+  K -->|"401 / 403<br/>(a member writing a profile or<br/>organization record gets 403)"| E2["WriteRejectedError<br/>(API key: names it as cgsk_ref, never the secret)"]
   E1 & E2 --> Q{"did any earlier<br/>record already land?"}
   RB -->|"error"| Q
   Q -->|no| T1["throw that error"]

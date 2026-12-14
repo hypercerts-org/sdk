@@ -9,6 +9,8 @@ Two operations on `app.certified.actor.organization` at key `self` (in your own 
 
 Neither operation creates accounts or registers groups.
 
+Through CGS (`{ repo }`) both need the `admin` role: a member gets `WriteRejectedError` with `status` 403. New locations are not admin-only and are written before the organization, so a member's call that creates some ends in `PartialWriteError` instead (the 403 is its `failure`), with the locations left in the repository. Handle both. Once an admin runs the call, pass the locations in `error.written` as `{ uri }` rather than the same inline input, or each retry creates them again.
+
 ```ts
 import { createOrganization } from "@hypercerts-org/sdk/organization";
 

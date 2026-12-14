@@ -148,6 +148,12 @@ const inputSchema = strictObject({
  * a {@link RecordAlreadyExistsError} as its `failure` when the profile had already been written. The
  * profile is then reused by a second call.
  *
+ * Through CGS the signed-in account (or the API key's member) must have the `admin` role: CGS allows
+ * only an admin to create `app.certified.actor.profile` and `app.certified.actor.organization`
+ * records, so a member's call is refused with HTTP 403 ({@link WriteRejectedError}). The SDK does
+ * not check the role. New locations are not admin-only and are written before the organization, so
+ * a member's call that creates some can end in {@link PartialWriteError}, with the 403 as `failure`.
+ *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated; the records are created in that account's repo.
  * @param input - The organization and the fallback profile. See {@link CreateOrganizationInput}.
@@ -171,9 +177,11 @@ const inputSchema = strictObject({
  * @throws {@link OrganizationAlreadyExistsError} If the account already has an organization.
  * Nothing was written. If another writer created it while the call was running, blobs uploaded
  * earlier in the call are not rolled back.
- * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx). With `code`
- * `"InvalidSwap"` the repository changed after it was read; call again. If the change was another
- * writer creating the organization, {@link OrganizationAlreadyExistsError} is thrown instead.
+ * @throws {@link WriteRejectedError} If the PDS or CGS rejected the write (HTTP 4xx). Through CGS
+ * that includes HTTP 403 for a member who is not an admin: calling again does not help until the
+ * account has the `admin` role. With `code` `"InvalidSwap"` the repository changed after it was
+ * read; call again. If the change was another writer creating the organization,
+ * {@link OrganizationAlreadyExistsError} is thrown instead.
  * {@link OrganizationAlreadyExistsError} has the same `code` but is not retryable: rule out
  * `instanceof RecordAlreadyExistsError` first.
  * @throws {@link WriteOutcomeUnknownError} If there was no usable answer from the PDS. Calling again
