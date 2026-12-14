@@ -6,10 +6,10 @@ TypeScript SDK for reading and writing [Hypercerts](https://hypercerts.org) reco
 
 ## Install
 
-Once published:
+Once published. The SDK is in prerelease, so install the `beta` tag; `latest` is still the deprecated v1 SDK:
 
 ```sh
-pnpm add @hypercerts-org/sdk @atproto/lex
+pnpm add @hypercerts-org/sdk@beta @atproto/lex
 ```
 
 The package is ESM-only and requires Node.js 24 or later. `@atproto/lex` is a peer dependency: your application owns the client, so the SDK uses your copy.

@@ -16,7 +16,9 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "check:package": "pnpm build && node scripts/check-package.mjs",
-    "changeset": "changeset"
+    "changeset": "changeset",
+    "version-packages": "changeset version && pnpm install --lockfile-only",
+    "release": "pnpm build && changeset publish"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
