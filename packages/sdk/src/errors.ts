@@ -2,8 +2,8 @@ import type { StrongRef } from "./internal/resolve-record-ref.js";
 
 /**
  * Base class of the errors thrown when the single request that writes records did not succeed.
- * Check `instanceof` against {@link WriteRejectedError}, {@link WriteOutcomeUnknownError},
- * {@link WriteResultMismatchError} and {@link PartialWriteError} to tell them apart.
+ * Check `instanceof` against {@link WriteRejectedError}, {@link WriteOutcomeUnknownError} and
+ * {@link WriteResultMismatchError} to tell them apart.
  */
 export abstract class WriteError extends Error {
   /**
@@ -23,23 +23,42 @@ export abstract class WriteError extends Error {
 /**
  * The PDS answered with a client error (HTTP 4xx) and so did not apply any of the writes: no
  * record was created and none was changed. The request can be corrected and sent again; nothing
- * needs cleaning up, except any blobs uploaded before the write (see {@link uploadBlob}).
+ * needs cleaning up, except any blobs uploaded before the write (see {@link uploadBlob}). The one
+ * exception is a {@link RecordAlreadyExistsError} whose `cause` is a {@link WriteOutcomeUnknownError}
+ * (a Certified Group Service read-back after a lost answer): the batch may have landed, so check
+ * `attempted` before calling again.
  *
  * `status` and `code` are the HTTP status and the XRPC error code (for example `InvalidRequest`).
  * `cause` is the client's original error.
  *
  * @remarks
  * Concurrent changes (`InvalidSwap`): `applyWrites` cannot say "only if this record is absent" or
- * "only if it is unchanged". An operation that decides something from what it read (whether a
- * record exists, what a record holds) therefore reads the repository's latest commit first, then
- * those records, and asks the PDS to apply the write only if the repository is still at that
- * commit (`swapCommit`). A write that only replaces one record is guarded by that record's own CID
- * instead (`putRecord` with `swapRecord`), and fails only if that record changed. Otherwise, if anything else wrote to the account in between, the PDS rejects the
- * whole request with `code` `"InvalidSwap"` and nothing is written. The `swapCommit` check is coarse: an
- * unrelated write to the same account (a post, a like, another call) causes it too, so an account
- * that writes often will see it now and then. Nothing is wrong with the input. The SDK does not
- * retry or merge; call again, which reads everything afresh. {@link RecordAlreadyExistsError} has
- * the same `code`, but calling again cannot fix a taken key: rule it out first.
+ * "only if it is unchanged". On the account's own repository, an operation that decides something
+ * from what it read (whether a record exists, what a record holds) therefore reads the repository's
+ * latest commit first, then those records, and asks the PDS to apply the write only if the
+ * repository is still at that commit (`swapCommit`). A write that only replaces one record is
+ * guarded by that record's own CID instead (`putRecord` with `swapRecord`), and fails only if that
+ * record changed. Otherwise, if anything else wrote to the account in between, the PDS rejects the
+ * whole request with `code` `"InvalidSwap"` and nothing is written. The `swapCommit` check is
+ * coarse: an unrelated write to the same account (a post, a like, another call) causes it too, so
+ * an account that writes often will see it now and then. Nothing is wrong with the input. The SDK
+ * does not retry or merge; call again, which reads everything afresh. {@link RecordAlreadyExistsError}
+ * has the same `code`, but calling again cannot fix a taken key: rule it out first.
+ *
+ * A call to an organization's repository (`{ repo: orgDid }`) that writes several records is one
+ * `applyWrites` on the Certified Group Service (CGS), which has no per-record check, and a
+ * repository-wide `swapCommit` would fail whenever any member wrote, so the SDK sends none. An
+ * update there replaces whatever version of the record exists by then.
+ *
+ * A single update there is a `putRecord` with `swapRecord`, which fails with `InvalidSwap` when the
+ * record changed. CGS gives the same answer to a member who updates a record it has no author row
+ * for (one written before the group was registered or imported, or outside CGS), so there calling
+ * again may never succeed: the message names both causes, and an admin can make the change.
+ *
+ * `swapCommit` in {@link WriteOptions} asks for the commit check on any write. A write refused
+ * because the repository is no longer at that commit also has `code` `"InvalidSwap"`, but calling
+ * again cannot help: get the repository's current commit (`com.atproto.sync.getLatestCommit`),
+ * read again what the write is based on, and pass the new commit.
  */
 export class WriteRejectedError extends WriteError {
   override readonly name: string = "WriteRejectedError";
@@ -69,6 +88,11 @@ export class WriteRejectedError extends WriteError {
  * the record itself before sending anything, in which case `attempted` is empty.
  *
  * The record can be reused instead: pass its `uri` where the input accepts `{ uri }`.
+ *
+ * Through the Certified Group Service, a request that got no usable answer is read back, and a
+ * record at a created key with another CID is reported as this error. Reading cannot prove the
+ * request was refused: it may have landed and the record been changed since. The message then says
+ * so, and `attempted` lists every record of the request to check.
  */
 export class RecordAlreadyExistsError extends WriteRejectedError {
   override readonly name: string = "RecordAlreadyExistsError";
@@ -150,70 +174,15 @@ export class WriteResultMismatchError extends WriteError {
 }
 
 /**
- * A call that writes to an organization's repository (`{ repo: orgDid }`) failed after at least one
- * of its records was written. The Certified Group Service takes one record per request, so the
- * records of a call cannot be committed together as they are in the account's own repository.
- *
- * @remarks
- * - `written`: the records that landed, in the order they were written.
- * - `failed`: the record whose write failed, and `failure`: why. `failure` is the error the same
- *   write would have thrown on its own ({@link WriteRejectedError}, {@link WriteOutcomeUnknownError},
- *   {@link RecordAlreadyExistsError}, {@link WriteResultMismatchError} or {@link ServiceAuthError}
- *   when the SDK could not get a service-auth token, in which case nothing was sent for `failed`).
- *   After {@link WriteOutcomeUnknownError} or {@link WriteResultMismatchError}, `failed` may exist
- *   too: check `failure.attempted`.
- * - `notAttempted`: the records that were never sent.
- * - `attempted` (inherited): all three lists, `written` then `failed` then `notAttempted`.
- *
- * Records are written in dependency order (a record's supporting records first), so what is left
- * is records that nothing written points at; a Collection update goes last, so a Collection is
- * never changed to point at an Activity that does not exist. The SDK does not roll back (it would
- * need delete rights the caller may not have) and does not retry. To recover, call again and pass
- * the `written` records as `{ uri }` where the input accepts existing records, or leave them: they
- * are valid on their own. Calls that write one record never throw this error. It is thrown only
- * when at least one record landed; if none did, the call throws `failure` itself.
- */
-export class PartialWriteError extends WriteError {
-  override readonly name = "PartialWriteError";
-  /** The records that were written, in order. */
-  readonly written: readonly StrongRef[];
-  /** The record whose write failed. */
-  readonly failed: StrongRef;
-  /** Why `failed` was not written (or not known to be). */
-  readonly failure: Error;
-  /** The records after `failed` that were never sent. */
-  readonly notAttempted: readonly StrongRef[];
-
-  constructor(
-    message: string,
-    parts: {
-      written: readonly StrongRef[];
-      failed: StrongRef;
-      failure: Error;
-      notAttempted: readonly StrongRef[];
-    },
-  ) {
-    super(message, [...parts.written, parts.failed, ...parts.notAttempted], {
-      cause: parts.failure,
-    });
-    this.written = parts.written;
-    this.failed = parts.failed;
-    this.failure = parts.failure;
-    this.notAttempted = parts.notAttempted;
-  }
-}
-
-/**
  * The SDK could not obtain a service-auth token (`com.atproto.server.getServiceAuth`) from the
  * signed-in account's PDS before sending a write to the Certified Group Service.
  *
  * @remarks
- * The request that needed this token was not sent to CGS. Blobs uploaded earlier in the call stay
- * uploaded (an operation uploads its Blobs before it asks for the token to write the records).
- * When it occurs during a multi-record organization write after earlier records already landed,
- * it is attached as {@link PartialWriteError.failure}. `lxm` names the CGS XRPC method that needed
- * the token (for example `"app.certified.group.repo.createRecord"`), and `cause` holds the PDS
- * client's error.
+ * The request that needed this token was not sent to CGS, so nothing was written. Blobs uploaded
+ * earlier in the call stay uploaded (an operation uploads its Blobs before it asks for the token to
+ * write the records). `lxm` names the CGS XRPC method that needed the token (for example
+ * `"app.certified.group.repo.applyWrites"`), and `cause` holds the PDS client's error. With OAuth the
+ * usual cause is a session without the `rpc:` scope for that method; the message gives the scope.
  */
 export class ServiceAuthError extends Error {
   override readonly name: string = "ServiceAuthError";

@@ -71,6 +71,7 @@ async function ensureProject(
  * @param input - The project record to delete. See {@link DeleteProjectInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
  * @throws {@link TypeError} If `project.uri` is not an `org.hypercerts.collection` URI in the
  * repository written to, points at a Collection whose `type` is not `"project"`, `project.cid` is
@@ -82,7 +83,8 @@ async function ensureProject(
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
- * `"InvalidSwap"` when `cid` no longer matches. Nothing was deleted.
+ * `"InvalidSwap"` when `cid` no longer matches or the repository is no longer at the `swapCommit`
+ * you passed. Nothing was deleted.
  * @throws {@link WriteOutcomeUnknownError} If no usable answer came back. Safe to call again.
  * @throws {@link Error} If the client is not authenticated.
  *

@@ -40,6 +40,7 @@ const OPERATION = "createProject";
  * @param context - The shared context from {@link createSDKContext}, with an authenticated client.
  * @param input - The Project and its Activities. See {@link ProjectInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new Project's URI and CID, and what was created or reused. See
  * {@link CreateProjectResult}.
  * @throws {@link TypeError} If the input is not valid (the message names the field), including an
@@ -54,7 +55,6 @@ const OPERATION = "createProject";
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link WriteRejectedError} If the PDS rejected the write. Nothing was created.
- * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
  * a retry can duplicate records under new keys. `attempted` lists the new records, Project last.
  *

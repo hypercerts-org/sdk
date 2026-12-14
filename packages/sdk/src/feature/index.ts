@@ -1,7 +1,6 @@
 // Entry point for @hypercerts-org/sdk/feature.
 
 export {
-  PartialWriteError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,

@@ -1,13 +1,12 @@
 import type { DidString } from "@atproto/lex";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createActivity, createRights } from "../src/activity/index.js";
+import { createActivity, createRights, deleteActivity } from "../src/activity/index.js";
 import { uploadBlob } from "../src/blob/index.js";
 import { addActivityToCollection, createCollection } from "../src/collection/index.js";
 import { createSDKContext, type SDKContext } from "../src/index.js";
 import {
   addActivityToProject,
   createProject,
-  PartialWriteError,
   RecordAlreadyExistsError,
   WriteRejectedError,
 } from "../src/project/index.js";
@@ -35,6 +34,7 @@ import {
   expectMissing,
   expectReferencesResolve,
   expectStored,
+  latestCommit,
   type Ref,
   snapshotCounts,
 } from "./records.js";
@@ -69,8 +69,13 @@ const activityInput = () => ({
   title: unique("E2E activity"),
   shortDescription: "Planting native trees",
 });
-const uriOf = (request: CgsRequest) =>
-  `at://${request.body.repo}/${request.body.collection}/${request.body.rkey}`;
+const APPLY_WRITES = "app.certified.group.repo.applyWrites";
+const PUT_RECORD = "app.certified.group.repo.putRecord";
+/** The writes of an `applyWrites` request, in the order the SDK sent them. */
+const writesOf = (request: CgsRequest) =>
+  request.body.writes as { $type: string; collection: string; rkey: string; value: object }[];
+const uriOf = (request: CgsRequest, write: { collection: string; rkey: string }) =>
+  `at://${request.body.repo}/${write.collection}/${write.rkey}`;
 const itemsOf = (stored: Record<string, unknown>) =>
   stored.items as { itemIdentifier: Ref; itemWeight?: string }[];
 
@@ -88,7 +93,7 @@ describe("a group registered through CGS", () => {
 });
 
 describe("{ repo: groupDid } with a signed-in member", () => {
-  it("createProject writes every record to the group's repository with the CIDs the SDK computed, one request each", async () => {
+  it("createProject writes every record to the group's repository with the CIDs the SDK computed, in one request", async () => {
     const groupDid = await newGroup();
     const own = await snapshotCounts(member.client);
     const requests = watchCgs();
@@ -106,11 +111,12 @@ describe("{ repo: groupDid } with a signed-in member", () => {
       { repo: groupDid },
     );
 
-    // The project, its default Activity, the location and the tag: four records, each its own
-    // createRecord request, and every one of them is in the group's repository, not the member's.
-    expect(requests).toHaveLength(4);
-    expect(requests.every((r) => r.nsid === "app.certified.group.repo.createRecord")).toBe(true);
-    expect(requests.every((r) => r.body.repo === groupDid)).toBe(true);
+    // The project, its default Activity, the location and the tag: four records in one applyWrites
+    // request, and every one of them is in the group's repository, not the member's.
+    expect(requests.map((r) => r.nsid)).toEqual([APPLY_WRITES]);
+    const [request] = requests as [CgsRequest];
+    expect(request.body.repo).toBe(groupDid);
+    expect(writesOf(request)).toHaveLength(4);
     expect(await snapshotCounts(member.client)).toEqual(own);
 
     const stored = await expectStored(member.client, result);
@@ -120,8 +126,8 @@ describe("{ repo: groupDid } with a signed-in member", () => {
     const activity = defined(result.activities[0]);
     await expectStored(member.client, activity);
     expect(itemsOf(stored)).toEqual([{ itemIdentifier: refOf(activity) }]);
-    // Each request wrote one of the records the call reports: the URIs match one to one.
-    const written = new Set(requests.map(uriOf));
+    // The request wrote the records the call reports: the URIs match.
+    const written = new Set(writesOf(request).map((write) => uriOf(request, write)));
     expect(written.has(result.uri)).toBe(true);
     expect(written.has(activity.uri)).toBe(true);
   });
@@ -163,7 +169,7 @@ describe("the service-auth token", () => {
     expect(claimsOf(request.token)).toMatchObject({
       iss: member.did,
       aud: `${cgs.did}#${CGS_SERVICE_ID}`,
-      lxm: "app.certified.group.repo.createRecord",
+      lxm: APPLY_WRITES,
     });
     // CGS accepted it: the record is in the group's repository.
     await expectStored(member.client, ref);
@@ -175,8 +181,8 @@ describe("the service-auth token", () => {
 
     const answer = await callCgs(
       member,
-      "app.certified.group.repo.createRecord",
-      { repo: groupDid, collection: collections.rights, rkey: "3k2a4b5c6d7e8", record: {} },
+      APPLY_WRITES,
+      { repo: groupDid, writes: [] },
       `did:web:other.example#${CGS_SERVICE_ID}`,
     );
 
@@ -184,8 +190,8 @@ describe("the service-auth token", () => {
   });
 });
 
-describe("addActivityToProject and addActivityToCollection with an existing Activity", () => {
-  it("replace the project with one putRecord guarded by the CID that was read", async () => {
+describe("addActivityToProject with an existing Activity", () => {
+  it("replaces the project with one putRecord guarded by the project's CID", async () => {
     const groupDid = await newGroup();
     const project = await createProject(
       member.context,
@@ -203,8 +209,9 @@ describe("addActivityToProject and addActivityToCollection with an existing Acti
 
     const request = defined(requests[0]);
     expect(requests).toHaveLength(1);
-    expect(request.nsid).toBe("app.certified.group.repo.putRecord");
+    expect(request.nsid).toBe(PUT_RECORD);
     expect(request.body).toMatchObject({ repo: groupDid, swapRecord: project.cid });
+    expect(request.body.swapCommit).toBeUndefined();
     expect(result.uri).toBe(project.uri);
     expect(result.cid).not.toBe(project.cid);
     const stored = await expectStored(member.client, result);
@@ -214,33 +221,10 @@ describe("addActivityToProject and addActivityToCollection with an existing Acti
     ]);
     expect(itemsOf(stored).at(-1)).toMatchObject({ itemWeight: "2" });
   });
-
-  it("replace a collection the same way", async () => {
-    const groupDid = await newGroup();
-    const first = await createActivity(member.context, activityInput(), { repo: groupDid });
-    const second = await createActivity(member.context, activityInput(), { repo: groupDid });
-    const collection = await createCollection(
-      member.context,
-      { title: unique("E2E collection"), items: [{ uri: first.uri }] },
-      { repo: groupDid },
-    );
-    const requests = watchCgs();
-
-    const result = await addActivityToCollection(
-      member.context,
-      { collection: { uri: collection.uri }, activity: { uri: second.uri } },
-      { repo: groupDid },
-    );
-
-    expect(requests.map((r) => r.nsid)).toEqual(["app.certified.group.repo.putRecord"]);
-    expect(defined(requests[0]).body.swapRecord).toBe(collection.cid);
-    const stored = await expectStored(member.client, result);
-    expect(itemsOf(stored).map((item) => item.itemIdentifier.uri)).toEqual([first.uri, second.uri]);
-  });
 });
 
 describe("a concurrent change", () => {
-  it("to the Collection between the SDK's read and its write is refused as WriteRejectedError InvalidSwap, and the other change stays", async () => {
+  it("to a Collection between the SDK's read and its single-record update is refused with InvalidSwap, and the change stands", async () => {
     const groupDid = await newGroup();
     const first = await createActivity(member.context, activityInput(), { repo: groupDid });
     const second = await createActivity(member.context, activityInput(), { repo: groupDid });
@@ -250,17 +234,17 @@ describe("a concurrent change", () => {
       { repo: groupDid },
     );
     const original = await expectStored(member.client, collection);
-    let disturbed: Ref | undefined;
+    const ownerTitle = unique("Changed by the owner");
+    let changed: Ref | undefined;
     // The SDK has read the Collection and holds its token. The owner replaces the Collection now.
-    watchCgs(async (request) => {
-      if (request.nsid !== "app.certified.group.repo.putRecord") return;
-      const answer = await mustCallCgs<Ref>(owner, "app.certified.group.repo.putRecord", {
+    const requests = watchCgs(async (request) => {
+      if (request.nsid !== PUT_RECORD) return;
+      changed = await mustCallCgs<Ref>(owner, PUT_RECORD, {
         repo: groupDid,
         collection: request.body.collection,
         rkey: request.body.rkey,
-        record: { ...original, title: unique("Changed by the owner") },
+        record: { ...original, title: ownerTitle },
       });
-      disturbed = answer;
     });
 
     const error = await addActivityToCollection(
@@ -269,28 +253,159 @@ describe("a concurrent change", () => {
       { repo: groupDid },
     ).catch((e: unknown) => e);
 
+    // The SDK sent `swapRecord`; CGS passed the PDS's refusal on: a rejection, not an unknown outcome.
+    expect(defined(requests[0]).body.swapRecord).toBe(collection.cid);
     expect(error).toBeInstanceOf(WriteRejectedError);
     expect(error).toMatchObject({ status: 400, code: "InvalidSwap" });
-    // Nothing of the SDK's write is stored: the Collection is the owner's version.
-    const stored = await expectStored(member.client, defined(disturbed));
+    expect((error as Error).message).toMatch(/the Collection changed since it was read/);
+    const stored = await expectStored(member.client, defined(changed));
+    expect(stored.title).toBe(ownerTitle);
     expect(itemsOf(stored).map((item) => item.itemIdentifier.uri)).toEqual([first.uri]);
+  });
+
+  // A request with more than one write is an `applyWrites`, which has no per-record `swapRecord`.
+  // By default the SDK sends no `swapCommit` either (it fails on any member's write); the next test
+  // shows how a caller closes the gap. This test records the gap: if CGS ever offers a per-record
+  // check in `applyWrites`, adopt it and turn this into a test that the change is refused.
+  it("to a Collection between the SDK's read and a write that also creates records is not detected: the SDK's write replaces it", async () => {
+    const groupDid = await newGroup();
+    const first = await createActivity(member.context, activityInput(), { repo: groupDid });
+    const collection = await createCollection(
+      member.context,
+      { title: unique("E2E collection"), items: [{ uri: first.uri }] },
+      { repo: groupDid },
+    );
+    const original = await expectStored(member.client, collection);
+    watchCgs(async (request) => {
+      if (request.nsid !== APPLY_WRITES) return;
+      const update = defined(writesOf(request).find((write) => write.$type.endsWith("#update")));
+      await mustCallCgs<Ref>(owner, PUT_RECORD, {
+        repo: groupDid,
+        collection: update.collection,
+        rkey: update.rkey,
+        record: { ...original, title: unique("Changed by the owner") },
+      });
+    });
+
+    const result = await addActivityToCollection(
+      member.context,
+      { collection: { uri: collection.uri }, activity: activityInput() },
+      { repo: groupDid },
+    );
+
+    // No error, and the owner's new title is gone: the SDK wrote the Collection it had read.
+    const stored = await expectStored(member.client, result);
+    expect(stored.title).toBe(original.title);
+    expect(itemsOf(stored).map((item) => item.itemIdentifier.uri)).toEqual([
+      first.uri,
+      result.activity.uri,
+    ]);
   });
 });
 
-describe("a write that fails partway", () => {
-  // The plan of createProject creates its records one request each. A record of the plan is taken
-  // by another member's record at the same key just before its request is sent, which is the only
-  // way for a real CGS to refuse one record of a plan after others landed: the key was free when
-  // the plan was made, and CGS answers a create at a taken key with an error.
-  it("throws PartialWriteError listing what was written, what failed and what was never sent", async () => {
+describe("swapCommit through CGS", () => {
+  it("lets the caller guard an update: a commit read before the owner's change refuses the SDK's write", async () => {
     const groupDid = await newGroup();
-    let sent = 0;
+    const first = await createActivity(member.context, activityInput(), { repo: groupDid });
+    const collection = await createCollection(
+      member.context,
+      { title: unique("E2E collection"), items: [{ uri: first.uri }] },
+      { repo: groupDid },
+    );
+    const original = await expectStored(member.client, collection);
+    const swapCommit = await latestCommit(groupDid);
+    const ownerTitle = unique("Changed by the owner");
+    let changed: Ref | undefined;
+    // A new Activity makes the request an `applyWrites`, where the commit is the only guard.
+    const requests = watchCgs(async (request) => {
+      if (request.nsid !== APPLY_WRITES) return;
+      const update = defined(writesOf(request).find((write) => write.$type.endsWith("#update")));
+      changed = await mustCallCgs<Ref>(owner, PUT_RECORD, {
+        repo: groupDid,
+        collection: update.collection,
+        rkey: update.rkey,
+        record: { ...original, title: ownerTitle },
+      });
+    });
+
+    const error = await addActivityToCollection(
+      member.context,
+      { collection: { uri: collection.uri }, activity: activityInput() },
+      { repo: groupDid, swapCommit },
+    ).catch((e: unknown) => e);
+
+    // CGS passed the commit on and the PDS refused: a rejection (HTTP 400), not an unknown outcome.
+    expect(defined(requests[0]).body.swapCommit).toBe(swapCommit);
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap" });
+    expect((error as Error).message).toContain("`swapCommit`");
+    // The owner's change stands, and the second Activity was not added.
+    const stored = await expectStored(member.client, defined(changed));
+    expect(stored.title).toBe(ownerTitle);
+    expect(itemsOf(stored).map((item) => item.itemIdentifier.uri)).toEqual([first.uri]);
+  });
+
+  it("sends a current commit on a create, and the record lands", async () => {
+    const groupDid = await newGroup();
+    const swapCommit = await latestCommit(groupDid);
+    const requests = watchCgs();
+
+    const ref = await createRights(
+      member.context,
+      { ...rights, rightsName: unique("Rights") },
+      { repo: groupDid, swapCommit },
+    );
+
+    expect(defined(requests[0]).body.swapCommit).toBe(swapCommit);
+    await expectStored(member.client, ref);
+  });
+
+  it("applies to a delete: a stale commit keeps the record, a current one deletes it", async () => {
+    const groupDid = await newGroup();
+    const activity = await createActivity(member.context, activityInput(), { repo: groupDid });
+    const stale = await latestCommit(groupDid);
+    await createActivity(member.context, activityInput(), { repo: groupDid });
+
+    const error = await deleteActivity(
+      member.context,
+      { activity: { uri: activity.uri } },
+      { repo: groupDid, swapCommit: stale },
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap" });
+    await expectStored(member.client, activity);
+    const current = await latestCommit(groupDid);
+    await deleteActivity(
+      member.context,
+      { activity: { uri: activity.uri } },
+      { repo: groupDid, swapCommit: current },
+    );
+    await expectMissing(member.client, activity.uri);
+    // Nothing is left to delete, so a repeat with the commit the delete made stale still succeeds.
+    await deleteActivity(
+      member.context,
+      { activity: { uri: activity.uri } },
+      { repo: groupDid, swapCommit: current },
+    );
+  });
+});
+
+describe("a write that fails", () => {
+  // CGS answers a create at a taken key with an error and applies none of the request. A record of
+  // the plan is taken by another member's record at the same key just before the request is sent,
+  // which is the only way for a real CGS to refuse a create: the key was free when the plan was made.
+  it("lands none of its records, and reports the one whose key was taken as RecordAlreadyExistsError", async () => {
+    const groupDid = await newGroup();
     let collider: Ref | undefined;
     const requests = watchCgs(async (request) => {
-      if (request.nsid !== "app.certified.group.repo.createRecord" || ++sent !== 3) return;
+      if (request.nsid !== APPLY_WRITES) return;
+      const write = defined(writesOf(request)[2]);
       collider = await mustCallCgs<Ref>(owner, "app.certified.group.repo.createRecord", {
-        ...request.body,
-        record: { ...(request.body.record as object), e2eCollision: true },
+        repo: groupDid,
+        collection: write.collection,
+        rkey: write.rkey,
+        record: { ...write.value, e2eCollision: true },
       });
     });
 
@@ -307,30 +422,20 @@ describe("a write that fails partway", () => {
       { repo: groupDid },
     ).catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(PartialWriteError);
-    const partial = error as PartialWriteError;
-    // The first two requests landed, the third failed, and nothing was sent after it.
-    expect(requests).toHaveLength(3);
-    expect(partial.written.map((ref) => ref.uri)).toEqual(requests.slice(0, 2).map(uriOf));
-    expect(partial.failed.uri).toBe(uriOf(defined(requests[2])));
-    expect(partial.failure).toBeInstanceOf(RecordAlreadyExistsError);
-    // The plan order is intended: the Project is created last, so it is the one never sent.
-    expect(partial.written).toHaveLength(2);
-    expect(partial.notAttempted.map((ref) => ref.uri)).toEqual([
-      expect.stringContaining(`/${collections.collection}/`),
-    ]);
-    // The record that failed is the one the other member took.
-    expect(partial.failed.uri).toBe(defined(collider).uri);
-    expect(partial.attempted).toEqual([
-      ...partial.written,
-      partial.failed,
-      ...partial.notAttempted,
-    ]);
-    for (const ref of partial.written) await expectStored(member.client, ref);
+    expect(error).toBeInstanceOf(RecordAlreadyExistsError);
+    const refused = error as RecordAlreadyExistsError;
+    // One request held all four records; none of them landed except the other member's.
+    expect(requests).toHaveLength(1);
+    const request = defined(requests[0]);
+    const attemptedUris = writesOf(request).map((write) => uriOf(request, write));
+    expect(refused.attempted.map((ref) => ref.uri)).toEqual(attemptedUris);
+    expect(refused.uri).toBe(defined(collider).uri);
+    expect(refused.uri).toBe(attemptedUris[2]);
+    for (const uri of attemptedUris.filter((uri) => uri !== refused.uri)) {
+      await expectMissing(member.client, uri);
+    }
     // The key holds the other member's record, not the SDK's.
     expect((await expectStored(member.client, defined(collider))).e2eCollision).toBe(true);
-    expect(defined(collider).cid).not.toBe(partial.failed.cid);
-    for (const ref of partial.notAttempted) await expectMissing(member.client, ref.uri);
   });
 });
 
@@ -398,13 +503,10 @@ describe("with a CGS API key and no client", () => {
   // What the call threw, which must be a refusal by CGS with `status` that never repeats the secret.
   async function expectRefused(call: Promise<unknown>, status: number, { key }: MintedKey) {
     const error = await call.catch((e: unknown) => e);
-    const refusal = error instanceof PartialWriteError ? error.failure : error;
-    expect(refusal).toBeInstanceOf(WriteRejectedError);
-    expect(refusal).toMatchObject({ status });
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status });
     const secret = key.slice(key.indexOf(".") + 1);
-    for (const top of [error, refusal]) {
-      for (let e = top; e instanceof Error; e = e.cause) expect(e.message).not.toContain(secret);
-    }
+    for (let e = error; e instanceof Error; e = e.cause) expect(e.message).not.toContain(secret);
     return error;
   }
 
@@ -439,11 +541,7 @@ describe("with a CGS API key and no client", () => {
       { repo: groupDid },
     );
 
-    expect(requests.map((r) => r.nsid.split(".").pop())).toEqual([
-      "uploadBlob",
-      "createRecord",
-      "createRecord",
-    ]);
+    expect(requests.map((r) => r.nsid.split(".").pop())).toEqual(["uploadBlob", "applyWrites"]);
     expect(requests.every((r) => r.apiKey.startsWith("cgsk_") && r.token === "")).toBe(true);
     expect(result.uri).toMatch(new RegExp(`^at://${groupDid}/${collections.activity}/`));
     await expectStored(member.client, result);
@@ -497,8 +595,9 @@ describe("with a CGS API key and no client", () => {
     expect((error as Error).message).toContain("blob:image/png");
   });
 
-  it("reports PartialWriteError with what landed when a later record is outside the key's scopes", async () => {
+  it("refuses the whole request, writing nothing, when one record is outside the key's scopes", async () => {
     const { groupDid, minted, context } = await keyedGroup(scope(collections.rights, "create"));
+    const requests = watchCgs();
 
     const error = await expectRefused(
       createActivity(context, { ...activityInput(), rights }, { repo: groupDid }),
@@ -506,10 +605,11 @@ describe("with a CGS API key and no client", () => {
       minted,
     );
 
-    expect(error).toBeInstanceOf(PartialWriteError);
-    const partial = error as PartialWriteError;
-    expect(partial.written).toHaveLength(1);
-    await expectStored(member.client, defined(partial.written[0]));
-    await expectMissing(member.client, partial.failed.uri);
+    // The rights record is inside the key's scopes, but it was in the same request as the Activity.
+    expect(requests).toHaveLength(1);
+    const { attempted, message } = error as WriteRejectedError;
+    expect(attempted).toHaveLength(2);
+    for (const ref of attempted) await expectMissing(member.client, ref.uri);
+    expect(message).toContain(scope(collections.activity, "create"));
   });
 });

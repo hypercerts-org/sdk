@@ -157,6 +157,7 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *   if the record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Project in an
  *   organization's repository through the Certified Group Service.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Project's URI and new CID, plus `description`, `location`, `tags` and `activities`
  *   when set.
  *
@@ -183,11 +184,11 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *   writer listed an Activity the call read as not listed, meanwhile. Nothing was written. Without
  *   a pinned `project.cid`, call again to read afresh; a stale `project.cid` fails again, so call
  *   again without it, or with the Project's current CID.
+ *   With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ *   calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
- * @throws {@link PartialWriteError} For organization writes through CGS creating new records, a
- *   later request failed after at least one record landed. Nothing is rolled back.
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
  *   the call stay uploaded.
@@ -204,9 +205,9 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * and never fetched.
  *
  * Sends a single `putRecord` + `swapRecord` when no new records are created, or one atomic
- * `applyWrites` + `swapCommit` when creating new Activities, locations or tags (on CGS, writes go
- * one record per request without `swapCommit` and without reading the latest commit, with
- * `swapRecord` on the Project update and {@link PartialWriteError} on mid-batch failure).
+ * `applyWrites` + `swapCommit` when creating new Activities, locations or tags. Through CGS, a call
+ * that creates new records is one `applyWrites` with no per-record check and no default
+ * `swapCommit`: pass `swapCommit` ({@link WriteOptions}) to guard it.
  *
  * `Blob`/`File` values (`avatar`, `banner`, and the files of new Activities, locations and tags)
  * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}. The

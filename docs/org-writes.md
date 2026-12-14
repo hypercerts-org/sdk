@@ -34,7 +34,7 @@ flowchart LR
   SA -->|"Bearer token"| C
   T -->|"{ repo: org } + API key<br/>X-API-Key"| C
   C --> O
-  W -.->|"reads: head, key taken?, read-back<br/>(no login)"| O
+  W -.->|"reads: key taken?, read-back, referenced records<br/>(no login)"| O
 ```
 
 ## Which target
@@ -56,7 +56,7 @@ flowchart TB
 
 ## How each target sends the plan
 
-The PDS can commit a plan at once; CGS takes one record per request:
+Both targets commit a plan all at once, and pick the request by the kind of plan:
 
 ```mermaid
 flowchart TB
@@ -65,30 +65,58 @@ flowchart TB
   PS -->|create-only| P1["putRecord, only if absent"]
   PS -->|one checked update| P2["putRecord + swapRecord"]
   PS -->|anything else| P3["applyWrites - all or nothing"]
-  T -->|cgsTarget| L["for each record, in order<br/>creates, then updates<br/>(create-only: first check the key is free)"]
-  L --> SIGN{"how to sign?"}
+  T -->|cgsTarget| CS{"what kind of plan?"}
+  CS -->|create-only| K["first check the key is free"]
+  CS -->|one checked update| C2["putRecord + swapRecord"]
+  CS -->|anything else| C3["applyWrites - all or nothing"]
+  K --> C3
+  C2 & C3 --> SIGN{"how to sign?"}
   SIGN -->|service auth| S1["ask own PDS for a one-call token"]
   SIGN -->|API key| S2["X-API-Key header"]
-  S1 & S2 --> SEND["POST to CGS ?repo=<br/>createRecord / putRecord"]
-  SEND -->|ok, more left| L
-  SEND -->|ok, last one| DONE["done"]
+  S1 & S2 --> SEND["one POST to CGS ?repo=<br/>(max 200 writes; swapCommit if the plan has one)"]
 ```
+
+`applyWrites` has no per-record check, so a single guarded update is sent as `putRecord` with `swapRecord`. Deletes are their own `deleteRecord` request, which keeps its `swapRecord`.
+
+A plan of more than 200 writes throws `TypeError` before anything is sent. The SDK never splits it, because separate requests would not be atomic.
+
+## Guarding a write with `swapCommit`
+
+`WriteOptions.swapCommit` is a CID the repository's latest commit must still be. It goes on the call's one write request and takes the place of the SDK's own commit guard:
+
+| Request             | PDS target                                                | CGS target                                           |
+| ------------------- | --------------------------------------------------------- | ---------------------------------------------------- |
+| creates and updates | `applyWrites` + `swapCommit`                              | `applyWrites` + `swapCommit`                         |
+| one checked update  | `putRecord` + `swapRecord` + `swapCommit`                 | `putRecord` + `swapRecord` + `swapCommit`            |
+| create-only         | `putRecord` with `swapRecord: null` + `swapCommit`        | key checked first, then `applyWrites` + `swapCommit` |
+| delete              | `deleteRecord` + `swapRecord` (with `cid`) + `swapCommit` | the same, through CGS                                |
+
+The rule: the caller's commit wins. Where the SDK would read the head itself (your own repository, an update that also creates records: `readCommitGuard`), it reads none and sends the caller's. Through CGS the SDK sends none by default, so the option is the only way to guard a call that writes several records. It is validated as a CID before anything is sent (`TypeError`) and is not checked for being the head: the PDS decides. `uploadBlob` does not take it (an upload is not a commit), and a call that finds nothing to write sends no request, so nothing is checked.
+
+A commit that is no longer the head is `WriteRejectedError` with `code` `"InvalidSwap"` and nothing is written. CGS passes the PDS's HTTP 400 through, so it is a rejection, not an unknown outcome. The commit is repository-wide: on a group's repository any member's write makes it stale. Two `InvalidSwap` causes can share the code, and the SDK tells them apart: a single update sent with `swapRecord` and your `swapCommit` names both in its message; on the PDS target a create-only write reads the key after `InvalidSwap` and throws `RecordAlreadyExistsError` if it is taken. The caller gets a current commit from `com.atproto.sync.getLatestCommit` on the PDS that hosts the repository, read before the records the change is based on.
+
+## What differs from your own repository
+
+- **Updates.** A call that updates one record and creates nothing is guarded by `swapRecord`, as on your own repository. A call that writes several records is one `applyWrites`, which has no per-record check, and the SDK sends no `swapCommit` for it (it is repository-wide, so any member's write would fail it). An update in it replaces whatever version exists by then, even when the caller pinned a `cid` (that is checked only against the SDK's own reads). A caller who accepts the repository-wide check can pass `swapCommit`, above.
+- **Roles.** Writing `app.certified.actor.profile`, `app.certified.actor.organization` and `app.bsky.actor.profile` needs the `admin` role. A member gets HTTP 403 as `WriteRejectedError`.
+- **A member's update of a record CGS has no author row for** (written before the group was registered or imported, or outside CGS) is `putRecord`, which CGS treats as a create, so the PDS answers `InvalidSwap`, as for a record that changed. The SDK cannot tell the two apart: the message names both and does not promise that calling again works. Ask an admin to make the change.
+- **OAuth scopes.** The session needs `rpc:app.certified.group.repo.<method>?aud=<cgs did>%23certified_group_service` for `applyWrites`, `putRecord`, `deleteRecord` and `uploadBlob`, for the methods it uses. [The README](../packages/sdk/README.md#write-to-an-organization) has the exact scope strings.
+- **CGS version.** `group-service` 0.8.0 or later: older versions have no `applyWrites` and are not supported. A CGS without the fix for deleting a record that is already gone answers 403 for it, so a repeated delete throws `WriteRejectedError` there.
 
 ## When a CGS write fails
 
-What the caller sees depends on the answer and on whether earlier records already landed. A failed service-auth token request throws `ServiceAuthError` (and also counts as a failed step in `PartialWriteError.failure` if earlier records already landed):
+A failed service-auth token request throws `ServiceAuthError` before that request is sent (blobs uploaded earlier stay uploaded). The scope it names is the one to add to the session. Otherwise the request was sent and CGS answered, or did not:
 
 ```mermaid
 flowchart TB
   F["CGS answers with an error"] --> K{"which error?"}
-  K -->|"no usable answer<br/>(5xx, 408, network) on a create"| RB["read the record back<br/>same CID: treat as ok<br/>different: RecordAlreadyExistsError<br/>none: WriteOutcomeUnknownError"]
-  K -->|"400 InvalidSwap<br/>on a checked update"| E1["WriteRejectedError<br/>(the record changed since it was read)"]
-  K -->|"401 / 403<br/>(a member writing a profile or<br/>organization record gets 403)"| E2["WriteRejectedError<br/>(API key: names it as cgsk_ref, never the secret)"]
-  E1 & E2 --> Q{"did any earlier<br/>record already land?"}
-  RB -->|"error"| Q
-  Q -->|no| T1["throw that error"]
-  Q -->|yes| T2["PartialWriteError<br/>written · failed · notAttempted"]
+  K -->|"no usable answer<br/>(5xx, 408, network) on a plan with creates"| RB["read every written record back<br/>all there with the computed CIDs: treat as ok<br/>another record at a created key: RecordAlreadyExistsError<br/>(probably a taken key; the message does not<br/>rule out a call that landed and was changed)<br/>otherwise: WriteOutcomeUnknownError"]
+  K -->|"no usable answer, only updates"| E0["WriteOutcomeUnknownError"]
+  K -->|"400 InvalidSwap<br/>(a stale swapRecord on a single update,<br/>a member updating a record with no author row,<br/>or a swapCommit you passed)"| E1["WriteRejectedError<br/>(the record changed or the caller may not<br/>replace it, or the repository<br/>is no longer at that commit)"]
+  K -->|"401 / 403<br/>(one refused write refuses all;<br/>a member writing a profile or<br/>organization record gets 403)"| E2["WriteRejectedError, nothing written<br/>(API key: names it as cgsk_ref, never the secret,<br/>and lists the scopes the call needs)"]
 ```
+
+Because the request is atomic, none of these leaves a partial result. A create at a taken key is answered like a server fault (HTTP 502), which is why the SDK reads the records back to tell "taken" from "unknown".
 
 ## Using service auth and an API key together
 

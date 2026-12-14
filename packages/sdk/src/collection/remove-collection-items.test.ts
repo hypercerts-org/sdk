@@ -202,7 +202,7 @@ describe("removeCollectionItems", () => {
     ).rejects.toThrow(/not authenticated/);
   });
 
-  it("removes items from an organization Collection through CGS with swapRecord", async () => {
+  it("removes items from an organization Collection through CGS with one putRecord", async () => {
     const orgCollectionUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
     const storedCid = await cidOf(populatedStored);
     const { context, requests } = fakeCgs({
@@ -218,7 +218,6 @@ describe("removeCollectionItems", () => {
     expect(result.removed).toBe(1);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.method).toBe("app.certified.group.repo.putRecord");
-    expect((requests[0]?.body as { swapRecord?: string } | undefined)?.swapRecord).toBe(storedCid);
   });
 
   it("says calling again is safe when the outcome is unknown, instead of warning of a second application", async () => {
@@ -262,10 +261,7 @@ describe("removeCollectionItems", () => {
     const orgCollectionUri = `at://${ORG}/${COLLECTION}/3k2a4b5c6d7e8`;
     const { context } = fakeCgs({
       records: { [orgCollectionUri]: populatedStored },
-      answer: (request) =>
-        request.method === "app.certified.group.repo.putRecord"
-          ? json(502, { error: "UpstreamFailure", message: "upstream request failed" })
-          : undefined,
+      answer: () => json(502, { error: "UpstreamFailure", message: "upstream request failed" }),
     });
 
     const error = await removeCollectionItems(

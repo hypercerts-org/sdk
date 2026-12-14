@@ -1,41 +1,38 @@
 // The WriteTarget for an organization's repo, written through the Certified Group Service (CGS).
 //
-// This target sends one record per request, with `app.certified.group.repo.{createRecord,putRecord,
-// deleteRecord,uploadBlob}`. `cgsTarget.submit` therefore sends a plan's writes one after the other,
-// and is not atomic (`atomic: false`). CGS's lexicons also declare `applyWrites`, a batch, which this
-// target does not use yet.
-//
-// This file is kept batch-shaped on purpose: `WritePlan` is the whole unit of work, and nothing
-// outside this file knows that it is sent record by record. When this target moves to `applyWrites`,
-// only this file changes: `submit` becomes one service-auth token (`lxm` = `...applyWrites`) and one
-// request with `plan.creates`, `plan.updates` and `plan.swapCommit`, `atomic` becomes `true`, and
-// PartialWriteError stops being thrown. The read-back after an unknown outcome for a create stays,
-// because the PDS answers a create at a taken key with a 500 in `applyWrites` as well.
+// A plan is one `app.certified.group.repo.applyWrites` request: the creates, then the updates, which
+// CGS commits atomically to the group's repo (all of it or none of it). The exception is one update
+// to a record the caller read, with no creates: it is `putRecord` with `swapRecord`, as on the PDS.
+// Deletes and blob uploads are their own requests (`deleteRecord`, `uploadBlob`).
 //
 // Rules for every request:
 // - Authentication comes from `cgs-auth.ts`, chosen once per target: a fresh service-auth token per
 //   request from the signed-in account's PDS, or the group's API key. `repo` is on the querystring of
 //   every request (`post` refuses to compile a call without it), which an API-key request needs to
 //   find its group.
-// - `createRecord` is always sent with `rkey`, so the URIs that records hold to each other stay valid.
-// - Updates use `putRecord` with the plan's `swapRecord`, which CGS passes to the PDS. The PDS refuses
-//   a stale one with `InvalidSwap`.
-// - `swapCommit` is never sent: it is repo-wide, so any other member's write would refuse the plan,
-//   and a plan that needs it (`createOrganization`) is guarded by its create-only keys instead.
+// - Creates are always sent with `rkey`, so the URIs that records hold to each other stay valid.
+// - `applyWrites` has no per-record `swapRecord`, so in a plan sent as `applyWrites` an update is not
+//   guarded against a concurrent change to that record. `plan.swapCommit` is the only guard
+//   `applyWrites` has, and it is repo-wide: any other member's write to the group makes it stale. So
+//   the target forwards a `swapCommit` only when the plan carries one, and operations do not put one
+//   in a plan for this target by default (`WriteTarget.guardsWithHead` is false). The caller's own
+//   `WriteOptions.swapCommit` does reach the plan, and so is the one way to guard such a plan.
+// - A single guarded update (see `isGuardedSingleUpdate`) is sent as `putRecord` with `swapRecord`,
+//   which only a change to that record itself makes stale.
+// - A delete keeps `deleteRecord` with `swapRecord`, because `applyWrites` has no way to say "only if
+//   it still has this CID". It also forwards the caller's `swapCommit`.
 // - Reads (`readHead`, `recordExists`) go to the organization's own PDS, never through CGS.
-import { type CidString, Client, type DidString, type XrpcOptions } from "@atproto/lex";
+import { Client, type DidString, type XrpcOptions } from "@atproto/lex";
 import { app } from "@hypercerts-org/certified-group-service";
 import type { BlobData } from "../blob/upload-blob.js";
 import type { ResolvedCgsConfig, SDKContext } from "../context.js";
+import { ServiceAuthError, WriteOutcomeUnknownError, WriteRejectedError } from "../errors.js";
 import {
-  PartialWriteError,
-  RecordAlreadyExistsError,
-  ServiceAuthError,
-  WriteOutcomeUnknownError,
-  WriteRejectedError,
-  WriteResultMismatchError,
-} from "../errors.js";
-import { type CgsRequestAuth, cgsRequestAuth, type RequestPurpose } from "./cgs-auth.js";
+  type CgsRequestAuth,
+  cgsRequestAuth,
+  type RequestPurpose,
+  type WriteKind,
+} from "./cgs-auth.js";
 import { describeError, property } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { resolutionFailure } from "./resolution.js";
@@ -46,77 +43,78 @@ import {
   parseRecordUri,
   type StrongRef,
 } from "./resolve-record-ref.js";
+import { assertWithinWriteLimit } from "./submit-writes.js";
 import { uploadVia } from "./upload-via.js";
 import {
   classifyDeleteFailure,
+  commitOf,
   type DeleteTarget,
+  isGuardedSingleUpdate,
+  type PlannedUpdate,
   readHead,
   recordExists,
   submitRequest,
   toAlreadyExists,
   type WritePlan,
-  type WriteRequest,
   type WriteTarget,
 } from "./write-target.js";
 
 const CGS_SERVICE = "the Certified Group Service";
 
-// The group lexicons come from CGS's own package: `Client` bundles only `com.atproto.*`. All four take
-// `repo` on the querystring (so an API-key request finds its group); the three record writes also
+// The group lexicons come from CGS's own package: `Client` bundles only `com.atproto.*`. All of them
+// take `repo` on the querystring (so an API-key request finds its group); the record writes also
 // take it in the body.
-const createRecord = app.certified.group.repo.createRecord.main;
+const applyWrites = app.certified.group.repo.applyWrites.main;
 const putRecord = app.certified.group.repo.putRecord.main;
 const deleteRecord = app.certified.group.repo.deleteRecord.main;
 const uploadBlob = app.certified.group.repo.uploadBlob.main;
 
 type Credential = Awaited<ReturnType<CgsRequestAuth["forRequest"]>>;
 
-/**
- * Whether calling again after a failure cannot duplicate records. Only when every create has a
- * fixed key: a create-only plan, or a `retrySafe` plan not marked `retrySafeOnlyAtomically`. That
- * mark means the plan is safe to repeat on the atomic PDS target only because the call reads before
- * writing (`createOrganization` with new locations, whose keys are generated). Here the records are
- * written one request at a time, so some may have landed before the failure and a repeat would
- * create them again under new keys.
- */
-function retrySafeOnCgs(plan: WritePlan): boolean {
-  if (plan.retrySafe === false) return false;
-  return plan.createOnly || (plan.retrySafe === true && plan.retrySafeOnlyAtomically !== true);
-}
-
-type CgsMethod = typeof createRecord | typeof putRecord | typeof deleteRecord | typeof uploadBlob;
+type CgsMethod = typeof applyWrites | typeof putRecord | typeof deleteRecord | typeof uploadBlob;
 
 // A CGS call's options as the method's schema types them, with `repo` required in `params`.
 type CgsOptions<M extends CgsMethod> = XrpcOptions<M> & { params: { repo: DidString } };
-
-/** One request of a plan: a create, or an update of a record that exists. */
-interface Step {
-  readonly kind: "create" | "update";
-  readonly record: PreparedRecord;
-  readonly swapRecord: CidString | undefined;
-  readonly noun: string | undefined;
-}
 
 /**
  * The target for the organization repo `repo`, written through the Certified Group Service at
  * `cgs`. `operation` names the public function in error messages.
  *
  * Boundaries:
- * - Not atomic. `submit` sends the creates, then the updates, in plan order, one request each, and
- *   stops at the first that fails. It throws that write's own error when nothing had landed yet,
- *   and PartialWriteError when at least one record had.
- * - Never sends `plan.swapCommit`: the guard is lost on this target, and callers must say so. A
- *   guarded single-record update keeps its `swapRecord`.
- * - A create that ends without a usable answer (CGS answers a taken key with HTTP 502, the same as
- *   a server fault) is read back from the organization's PDS: the same CID means it was written, a
- *   different CID is RecordAlreadyExistsError, and no record is WriteOutcomeUnknownError.
- * - A create-only plan (`plan.createOnly`) checks first, per create, that the key is free on the
- *   organization's PDS, and throws RecordAlreadyExistsError if not: `createRecord` has no
- *   `swapRecord: null`, and without the check the read-back above could not tell a record that was
- *   already there from one this call wrote. Two racing calls can still both pass it.
- * - Advice to call again is given only when every create has a fixed key (see `retrySafeOnCgs`).
- * - `delete` sends `swapRecord` when `target.cid` is given. A 403 on a delete is reported as
- *   `WriteRejectedError`, with no read-back.
+ * - Atomic. `submit` sends the creates, then the updates, in plan order, as one `applyWrites`
+ *   request that CGS commits all at once or not at all, so a failure leaves the repo as it was.
+ *   It never splits a plan: more than 200 writes throw TypeError before anything is sent.
+ * - `plan.swapCommit` is forwarded when the plan has one and never added by the target. It is
+ *   repo-wide, so another member's write since the head was read fails the request with
+ *   `InvalidSwap` (CGS passes the PDS's HTTP 400 on, so it is a rejection, not an unknown
+ *   outcome, and no read-back follows).
+ * - `plan.updates[].swapRecord` is sent only by a single update with no creates, as `putRecord`
+ *   (below). In an `applyWrites` request it is not: there is no per-record check, so an update
+ *   replaces whatever version the record has by then. A delete keeps its `swapRecord`.
+ * - A single update to a record the caller read, with no creates, is one `putRecord` with that
+ *   `swapRecord` (and the plan's `swapCommit`, if any), as on `pdsTarget`: a stale record is
+ *   WriteRejectedError with `code` `InvalidSwap` and nothing is written. CGS also answers
+ *   `InvalidSwap` to a member who updates a record it has no author row for (written before the
+ *   group was registered, or outside CGS): it treats the call as a create and sends
+ *   `swapRecord: null`. The message names both causes and does not promise that calling again
+ *   works. A lost answer is WriteOutcomeUnknownError, with no read-back (calling again
+ *   is advised only when `plan.retrySafe` says so; the default for an update is not).
+ * - A request with creates that ends without a usable answer (CGS answers a taken key with HTTP 502,
+ *   the same as a server fault) is read back from the organization's PDS: every create and update
+ *   stored with the CID the SDK computed means the batch landed, another CID at a created key is
+ *   RecordAlreadyExistsError (worded as not proven, see `toAlreadyExists`), and anything else is
+ *   WriteOutcomeUnknownError.
+ * - A create-only plan (`plan.createOnly`) checks first that its key is free on the organization's
+ *   PDS and throws RecordAlreadyExistsError if not: `applyWrites` cannot say "only if absent" in a
+ *   way that tells a taken key from a fault, and without the check the read-back above could not
+ *   tell a record that was already there from one this call wrote. Two racing calls can still both
+ *   pass it.
+ * - Calling again after an unknown outcome is advised only when `plan.retrySafe` says so (a
+ *   create-only plan defaults to safe), as on `pdsTarget`.
+ * - `delete` sends `swapRecord` when `target.cid` is given and `swapCommit` when the target has one.
+ *   A 403 on a delete is reported as `WriteRejectedError`, with no read-back.
+ * - CGS checks every write's role and API-key scope before it applies any, and one refused write
+ *   refuses the whole request (HTTP 403): WriteRejectedError, nothing written.
  * - Never retries. Failure classification is shared with `pdsTarget`.
  * - A failure to get the credential (the service-auth token) throws ServiceAuthError before
  *   anything is sent for that request.
@@ -136,7 +134,9 @@ export function cgsTarget(
 
   const target: WriteTarget = {
     did: repo,
-    atomic: false,
+    // A group's repo is written by every member, so a repo-wide commit check would fail for
+    // reasons unrelated to the call. It is forwarded only when a plan carries one.
+    guardsWithHead: false,
     readHead: async () => {
       let client: Client;
       try {
@@ -165,7 +165,7 @@ export function cgsTarget(
         throw error instanceof Error ? explainRefusal(error, { mime }) : error;
       }
     },
-    submit: (plan) => submitSteps(plan),
+    submit: (plan) => (isGuardedSingleUpdate(plan) ? submitGuardedUpdate(plan) : submitBatch(plan)),
     delete: (deleteTarget) => deleteOne(deleteTarget),
   };
   return target;
@@ -208,81 +208,96 @@ export function cgsTarget(
     return new WriteRejectedError(message, attempted, { status, code }, { cause: error.cause });
   }
 
-  async function submitSteps(plan: WritePlan): Promise<void> {
-    const steps: Step[] = [
-      ...plan.creates.map((record) => ({
-        kind: "create" as const,
-        record,
-        swapRecord: undefined,
-        noun: undefined,
-      })),
-      ...plan.updates.map(({ record, swapRecord, noun }) => ({
-        kind: "update" as const,
-        record,
-        swapRecord,
-        noun,
-      })),
-    ];
-    const landed: StrongRef[] = [];
-    for (const [i, step] of steps.entries()) {
-      const failure = await attempt(step, plan);
-      if (failure === undefined) {
-        landed.push(step.record.ref);
-        continue;
+  async function submitBatch(plan: WritePlan): Promise<void> {
+    assertWithinWriteLimit(operation, plan.creates.length + plan.updates.length);
+    // A create-only plan relies on this check that its key is free: see the boundaries above.
+    if (plan.createOnly) {
+      for (const record of plan.creates) {
+        const taken = await checkKeyFree(record);
+        if (taken !== undefined) throw taken;
       }
-      if (landed.length === 0) throw failure;
-      throw partialWrite(plan, landed, steps, i, failure);
     }
-  }
-
-  // Sends one step. Resolves to undefined when the record landed, else to the error to report.
-  async function attempt(step: Step, plan: WritePlan): Promise<Error | undefined> {
-    const { record } = step;
-    const request: WriteRequest = {
-      created: step.kind === "create" ? [record.ref] : [],
-      updated: step.kind === "update" ? [record.ref] : [],
-      swapCommit: undefined,
-      fixedKey: plan.createOnly,
-      service: CGS_SERVICE,
-      staleRecord:
-        step.swapRecord === undefined
-          ? undefined
-          : { uri: record.ref.uri, noun: step.noun ?? "record" },
-    };
-    // A create-only plan skips the caller's check that its key is free (it relies on the PDS's
-    // `swapRecord: null`, which a CGS `createRecord` cannot carry), so check here. Without it, a
-    // record that already exists identical to ours would be mistaken after an unknown outcome for
-    // our own write.
-    if (step.kind === "create" && plan.createOnly) {
-      const taken = await checkKeyFree(record);
-      if (taken !== undefined) return taken;
-    }
-    // Outside the classified request: no credential means nothing was sent for this step.
-    const { nsid } = step.kind === "create" ? createRecord : putRecord;
-    let credential: Credential;
-    try {
-      credential = await auth.forRequest(nsid, repo);
-    } catch (error) {
-      return asError(error);
-    }
+    // Outside the classified request: no credential means nothing was sent.
+    const credential = await auth.forRequest(applyWrites.nsid, repo);
     try {
       await submitRequest(
         operation,
-        request,
-        async () => [await send(credential, step)],
-        retrySafeOnCgs(plan),
+        {
+          created: plan.creates.map(({ ref }) => ref),
+          updated: plan.updates.map(({ record }) => record.ref),
+          ...commitOf(plan),
+          fixedKey: plan.createOnly,
+          service: CGS_SERVICE,
+        },
+        async () => (await post(credential, applyWrites, batchOf(plan))).results,
+        plan.retrySafe ?? plan.createOnly,
         plan.retrySafeReason,
       );
-      return undefined;
     } catch (error) {
-      if (step.kind === "create" && error instanceof WriteOutcomeUnknownError) {
-        return readBackCreate(record, error);
-      }
-      return explainRefusal(asError(error), {
-        action: step.kind,
-        collection: record.collection,
-      });
+      const failure =
+        error instanceof WriteOutcomeUnknownError && plan.creates.length > 0
+          ? await readBackWrites(plan, error)
+          : explainRefusal(asError(error), { writes: writesOf(plan) });
+      if (failure !== undefined) throw failure;
     }
+  }
+
+  // One update to a record the caller read: `putRecord` with `swapRecord`, so only a change to that
+  // record itself fails it. Mirrors the PDS target's `submitGuardedUpdate`.
+  async function submitGuardedUpdate(plan: WritePlan): Promise<void> {
+    const [{ record, swapRecord, noun }] = plan.updates as [PlannedUpdate, ...PlannedUpdate[]];
+    const credential = await auth.forRequest(putRecord.nsid, repo);
+    try {
+      await submitRequest(
+        operation,
+        {
+          created: [],
+          updated: [record.ref],
+          ...commitOf(plan),
+          staleRecord: { uri: record.ref.uri, noun: noun ?? "record", callerMayBeRefused: true },
+          service: CGS_SERVICE,
+        },
+        async () => [
+          await post(credential, putRecord, {
+            params: { repo },
+            body: {
+              repo,
+              collection: record.collection,
+              rkey: record.rkey,
+              record: record.value,
+              ...(swapRecord === undefined ? {} : { swapRecord }),
+              ...(plan.swapCommit === undefined ? {} : { swapCommit: plan.swapCommit }),
+            },
+          }),
+        ],
+        plan.retrySafe ?? false,
+        plan.retrySafeReason,
+      );
+    } catch (error) {
+      throw explainRefusal(asError(error), { writes: writesOf(plan) });
+    }
+  }
+
+  // The writes in the order CGS reports their results, which the result check relies on.
+  function batchOf({ creates, updates, swapCommit }: WritePlan): CgsOptions<typeof applyWrites> {
+    const write = ({ collection, rkey, value }: PreparedRecord) => ({ collection, rkey, value });
+    return {
+      params: { repo },
+      body: {
+        repo,
+        writes: [
+          ...creates.map((record) => ({
+            $type: "app.certified.group.repo.applyWrites#create" as const,
+            ...write(record),
+          })),
+          ...updates.map(({ record }) => ({
+            $type: "app.certified.group.repo.applyWrites#update" as const,
+            ...write(record),
+          })),
+        ],
+        ...(swapCommit === undefined ? {} : { swapCommit }),
+      },
+    };
   }
 
   // Resolves to the error to report when the key is taken or cannot be checked, else undefined.
@@ -306,38 +321,43 @@ export function cgsTarget(
     });
   }
 
-  function send(credential: Credential, { kind, record, swapRecord }: Step) {
-    const params = { repo };
-    const body = { repo, collection: record.collection, rkey: record.rkey, record: record.value };
-    if (kind === "create") return post(credential, createRecord, { params, body });
-    return post(credential, putRecord, {
-      params,
-      body: { ...body, ...(swapRecord === undefined ? {} : { swapRecord }) },
-    });
-  }
-
-  // CGS answers a create at a taken key with 502, like a server fault, so the record decides.
-  async function readBackCreate(
-    { collection, rkey, ref }: PreparedRecord,
+  // CGS answers a create at a taken key with 502, like a server fault, and refuses the whole request,
+  // so the stored records decide. The request is atomic: every create and update stored with the CID
+  // the SDK computed means it landed, and another CID at a created key means that record is the likely
+  // reason it did not. The updates count too: matching creates alone can be another call's identical
+  // record at a fixed key (a vocabulary tag) while this batch was refused.
+  // Resolves to undefined when the request landed, else to the error to report.
+  async function readBackWrites(
+    plan: WritePlan,
     unknown: WriteOutcomeUnknownError,
   ): Promise<Error | undefined> {
-    let found: StrongRef | undefined;
+    const { creates } = plan;
+    const writes = [...creates, ...plan.updates.map(({ record }) => record)];
+    let stored: (StrongRef | undefined)[];
     try {
-      found = await target.recordExists(collection, rkey);
+      stored = await Promise.all(
+        writes.map(({ collection, rkey }) => target.recordExists(collection, rkey)),
+      );
     } catch {
       return unknown;
     }
-    if (found === undefined) return unknown;
-    if (found.cid === ref.cid) return undefined;
-    return toAlreadyExists(operation, ref.uri, {
-      attempted: [ref],
-      status: 400,
-      code: "InvalidSwap",
-      cause: unknown,
-    });
+    const taken = creates.findIndex(
+      ({ ref }, i) => stored[i] !== undefined && stored[i]?.cid !== ref.cid,
+    );
+    const blocker = creates[taken];
+    if (blocker !== undefined) {
+      return toAlreadyExists(operation, blocker.ref.uri, {
+        attempted: unknown.attempted,
+        status: 400,
+        code: "InvalidSwap",
+        cause: unknown,
+      });
+    }
+    return writes.every(({ ref }, i) => stored[i]?.cid === ref.cid) ? undefined : unknown;
   }
 
-  async function deleteOne({ uri, cid }: DeleteTarget): Promise<void> {
+  async function deleteOne(target: DeleteTarget): Promise<void> {
+    const { uri, cid, swapCommit } = target;
     const parsed = parseRecordUri(uri, operation);
     const credential = await auth.forRequest(deleteRecord.nsid, repo);
     try {
@@ -348,53 +368,24 @@ export function cgsTarget(
           collection: parsed.collection,
           rkey: parsed.rkey,
           ...(cid === undefined ? {} : { swapRecord: cid }),
+          ...(swapCommit === undefined ? {} : { swapCommit }),
         },
       });
     } catch (error) {
-      const failure = classifyDeleteFailure(operation, error, parsed.atUri, cid, CGS_SERVICE);
-      throw explainRefusal(failure, { action: "delete", collection: parsed.collection });
+      const failure = classifyDeleteFailure(operation, error, parsed.atUri, target, CGS_SERVICE);
+      throw explainRefusal(failure, {
+        writes: [{ action: "delete", collection: parsed.collection }],
+      });
     }
   }
+}
 
-  function partialWrite(
-    plan: WritePlan,
-    landed: readonly StrongRef[],
-    steps: readonly Step[],
-    index: number,
-    failure: Error,
-  ): PartialWriteError {
-    const failed = steps[index]?.record.ref as StrongRef;
-    const notAttempted = steps.slice(index + 1).map((step) => step.record.ref);
-    // The failed step's own message advises for a single request ("nothing was written", "call
-    // again"), which is wrong after a partial write, so only its reason is used.
-    const retry = retrySafeOnCgs(plan);
-    return new PartialWriteError(
-      `${operation}: ${landed.length} of ${steps.length} records were written to ${repo} before ${failed.uri} failed, and ${notAttempted.length} were not sent. ` +
-        `Written: ${landed.map((ref) => ref.uri).join(", ")}. Cause: ${failureReason(failure)}. ` +
-        "The written records are in the repository and stay there; the SDK does not roll back or retry. " +
-        (retry
-          ? `Calling ${operation} again is safe: every record has a fixed key and is only created if absent, so the call creates what is missing or fails because a record exists. `
-          : "Do not call again with the same input, which would create them a second time: keep them, or call again and pass the written records as { uri } where the input accepts existing records. ") +
-        "`error.failure` has the full error.",
-      { written: landed, failed, failure, notAttempted },
-    );
-  }
-
-  // Why one step failed, without the advice its own message gives for a single-request write.
-  function failureReason(failure: Error): string {
-    if (failure instanceof RecordAlreadyExistsError) {
-      return `a record already exists at ${failure.uri}`;
-    }
-    const raw = describeError(failure.cause ?? failure);
-    if (failure instanceof WriteRejectedError) return `rejected by ${CGS_SERVICE}: ${raw}`;
-    if (failure instanceof WriteOutcomeUnknownError)
-      return `no usable answer from ${CGS_SERVICE}: ${raw}`;
-    if (failure instanceof WriteResultMismatchError) {
-      return `${CGS_SERVICE} reported different URIs or CIDs than the SDK computed`;
-    }
-    // The service-auth failure: its message holds the reason and the scope hint.
-    return failure.message.replace(`${operation}: `, "");
-  }
+// What a plan's writes are, for a refusal that has to name the scopes or roles they need.
+function writesOf({ creates, updates }: WritePlan): WriteKind[] {
+  return [
+    ...creates.map(({ collection }) => ({ action: "create" as const, collection })),
+    ...updates.map(({ record }) => ({ action: "update" as const, collection: record.collection })),
+  ];
 }
 
 function asError(error: unknown): Error {

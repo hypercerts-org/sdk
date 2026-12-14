@@ -1,4 +1,5 @@
 import {
+  type CidString,
   type DidString,
   isDidString,
   type l,
@@ -10,6 +11,7 @@ import { SignatureError } from "../errors.js";
 import type { WriteOptions } from "../write-options.js";
 import { cgsTarget } from "./cgs-target.js";
 import { describeError, describeValue } from "./describe.js";
+import { cidString } from "./input.js";
 import { type PreparedRecord, prepareRecord, prepareUpdate } from "./prepare-record.js";
 import { assertRecordUriOfType, parseRecordUri } from "./resolve-record-ref.js";
 import { hasClient, pdsTarget, type WriteTarget } from "./write-target.js";
@@ -24,6 +26,12 @@ export interface BuildContext {
   readonly did: DidString;
   /** Where this call writes, reads for writing and uploads blobs. `target.did` is `did`. */
   readonly target: WriteTarget;
+  /**
+   * The commit the caller wants the write conditional on (`WriteOptions.swapCommit`). It takes the
+   * place of the head the SDK would read (see `readCommitGuard`), and `submitWrites`,
+   * `submitCreateOnly` and `submitDelete` send it when the operation gave no commit of its own.
+   */
+  readonly swapCommit: CidString | undefined;
   readonly createdAt: string;
   readonly operation: string;
   /** The uploads of this call by `Blob` object, so a file used twice is uploaded once. */
@@ -41,7 +49,8 @@ export interface BuildContext {
  * With an API-key `cgs` context no client is needed, and `options.repo` is required.
  *
  * Throws Error when the client has no DID, TypeError when `options.repo` is not a DID, names
- * another repo and the context has no `cgs`, or is missing with an API-key context.
+ * another repo and the context has no `cgs`, or is missing with an API-key context, or when
+ * `options.swapCommit` is not a CID.
  */
 export function createBuildContext(
   context: SDKContext,
@@ -53,6 +62,7 @@ export function createBuildContext(
     context,
     did: target.did,
     target,
+    swapCommit: checkedSwapCommit(operation, options?.swapCommit),
     createdAt: new Date().toISOString(),
     operation,
     uploads: new Map(),
@@ -83,6 +93,16 @@ function selectTarget(
     );
   }
   return cgsTarget(context, context.cgs, repo, operation);
+}
+
+function checkedSwapCommit(operation: string, value: unknown): CidString | undefined {
+  if (value === undefined) return undefined;
+  const result = cidString.safeValidate(value);
+  if (result.success) return result.value as CidString;
+  throw new TypeError(
+    `${operation}: \`swapCommit\` must be the CID of the repository's latest commit, as returned by com.atproto.sync.getLatestCommit, but received ${describeValue(value)}. Nothing was sent.`,
+    { cause: result },
+  );
 }
 
 function assertRepoDid(operation: string, repo: unknown): asserts repo is DidString {

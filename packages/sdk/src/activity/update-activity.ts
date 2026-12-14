@@ -148,9 +148,11 @@ export interface UpdateActivityResult extends StrongRef {
  *   client.
  * @param input - The Activity target `{ uri, cid? }` and at least one field to update or clear
  *   (`null` clears an optional field; omitted fields stay as they are). Fails if the record
- *   changed since it was read.
+ *   changed since it was read, except in a call that creates supporting records through CGS, which
+ *   detects a change only with a `swapCommit` you pass.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an Activity in an
  *   organization's repository through the Certified Group Service.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Activity's URI and new CID, plus any supporting records set by the call.
  *
  * @throws {@link TypeError} Invalid input, no fields to update, invalid blob size/type, more than
@@ -169,14 +171,15 @@ export interface UpdateActivityResult extends StrongRef {
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `activity.cid` does not match or the Activity (or repo, when also
- *   creating supporting records) changed concurrently. Nothing was written. Without a pinned
+ *   creating supporting records) changed concurrently (through CGS, a call that creates supporting
+ *   records detects this only with a `swapCommit` you pass). Nothing was written. Without a pinned
  *   `activity.cid`, call again to read afresh; a stale `activity.cid` fails again, so call again
  *   without it, or with the Activity's current CID.
+ *   With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ *   calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
- * @throws {@link PartialWriteError} For organization writes through CGS creating supporting
- *   records, a later request failed after at least one record landed. Nothing is rolled back.
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
  *   the call stay uploaded.
@@ -192,10 +195,9 @@ export interface UpdateActivityResult extends StrongRef {
  * When no new supporting records are created, the SDK sends a single `putRecord` guarded by
  * `swapRecord` so unrelated writes to the repository do not conflict. When new supporting records
  * are created (for example a new location, rights, contributor or work-scope tag), it sends one
- * atomic `applyWrites` guarded by `swapCommit` on the account's own PDS. For organization writes
- * through CGS (`{ repo: orgDid }`), writes go one record per request without `swapCommit`, so the
- * repository's latest commit is not read either (though `swapRecord` still guards the Activity
- * update, and a mid-batch failure throws {@link PartialWriteError}).
+ * atomic `applyWrites` guarded by `swapCommit` on the account's own PDS. Through CGS, a call that
+ * creates supporting records is one `applyWrites` with no per-record check and no default
+ * `swapCommit`: pass `swapCommit` ({@link WriteOptions}) to guard it.
  *
  * A `Blob`/`File` `image` and the files of new supporting records (for example a new location's
  * `{ blob }`) are uploaded before the write and are not rolled back if it fails; see
@@ -207,7 +209,9 @@ export interface UpdateActivityResult extends StrongRef {
  * read, and the check on the Activity itself fails only if it changes after that read. When the
  * call creates records in the account's own repository, the one atomic write is also guarded by the
  * repository's latest commit, so any write to the repository since then fails it with
- * `InvalidSwap`, even when the Activity is unchanged.
+ * `InvalidSwap`, even when the Activity is unchanged. Through CGS, a call that creates records has
+ * no such check unless you pass `swapCommit`: a change to the Activity after the SDK's last read is
+ * overwritten.
  *
  * Updating an Activity does not rewrite any Project or Collection that references its previous CID.
  *

@@ -36,9 +36,9 @@ export interface UpdateOrganizationInput {
    * Optional: the version of the organization to update, `{ cid }`. The update is written only if
    * `app.certified.actor.organization/self` exists and still has this CID; otherwise it fails with
    * {@link WriteRejectedError} (`InvalidSwap`), also when no organization exists. Omitted: the SDK
-   * reads the current organization, creates it if absent, and fails if it changed between its read
-   * and its write. To create an organization and fail if one exists, use
-   * {@link createOrganization}.
+   * reads the current organization, creates it if absent, and (on your own repository; not through
+   * CGS, see the function's remarks) fails if it changed between its read and its write. To create
+   * an organization and fail if one exists, use {@link createOrganization}.
    */
   organization?: { cid: string } | undefined;
   /** The organization's registered legal name (at most 256 graphemes), or `null` to clear it. */
@@ -154,6 +154,7 @@ const PATCH_FIELDS = [
  *   the record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an organization's
  *   record through the Certified Group Service.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The organization record's URI (`at://<did>/app.certified.actor.organization/self`) and
  *   new CID, `created` (`true` when the organization did not exist and the call created it,
  *   `false` when it updated the existing one), plus `location`, `additionalLocations` and
@@ -180,11 +181,11 @@ const PATCH_FIELDS = [
  *   locations) changed concurrently. Nothing was written. Without `organization`, call again to
  *   read afresh; a stale `organization.cid` fails again, so call again with the organization's
  *   current CID, or without `organization`.
+ *   With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ *   calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
- * @throws {@link PartialWriteError} For organization writes through CGS creating new locations, a
- *   later request failed after at least one record landed. Nothing is rolled back.
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
  *   the call stay uploaded.
@@ -207,16 +208,14 @@ const PATCH_FIELDS = [
  * writes to the repository do not conflict. When creating new locations, it sends one atomic
  * `applyWrites` guarded by `swapCommit` on the account's own PDS. With OAuth, the session needs
  * both `create` and `update` permissions on `app.certified.actor.organization` (plus `create` on
- * `app.certified.location` when creating new locations). For organization writes through CGS
- * (`{ repo: orgDid }`), writes go one record per request without `swapCommit` (though
- * `swapRecord` still guards an update of the organization record, and a mid-batch failure throws
- * {@link PartialWriteError}).
+ * `app.certified.location` when creating new locations). Through CGS, a call that creates new
+ * locations is one `applyWrites` with no per-record check and no default `swapCommit`: pass
+ * `swapCommit` ({@link WriteOptions}) to guard it.
  *
  * Through CGS the signed-in account (or the API key's member) must have the `admin` role: CGS allows
  * only an admin to create or update `app.certified.actor.organization` records, so a member is
- * refused with HTTP 403. The SDK does not check the role. New locations are not admin-only and are
- * written before the organization, so a member's call that creates some can end in
- * {@link PartialWriteError}, with the 403 as `failure`.
+ * refused with HTTP 403. The SDK does not check the role. CGS refuses the whole request when it
+ * refuses one write, so nothing is written, including new locations, which are not admin-only.
  *
  * @example
  * ```ts

@@ -3,7 +3,11 @@ import * as organization from "@hypercerts-org/lexicon/app/certified/actor/organ
 import * as profile from "@hypercerts-org/lexicon/app/certified/actor/profile";
 import { type ProfileInput, profileKind } from "../actor/create-profile.js";
 import type { SDKContext } from "../context.js";
-import { RecordAlreadyExistsError, WriteRejectedError } from "../errors.js";
+import {
+  RecordAlreadyExistsError,
+  WriteOutcomeUnknownError,
+  WriteRejectedError,
+} from "../errors.js";
 import { type BuildContext, createBuildContext, parseInput } from "../internal/build-context.js";
 import { strictObject } from "../internal/input.js";
 import type { StoredRecord, StrongRef } from "../internal/resolve-record-ref.js";
@@ -16,7 +20,7 @@ import {
   referencedResults,
   type SupportingRecordRef,
 } from "../internal/slots.js";
-import { submitWrites } from "../internal/submit-writes.js";
+import { readHeadGuard, submitWrites } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
 import { type OrganizationInput, organizationKind } from "./build-organization.js";
 
@@ -78,6 +82,10 @@ export interface CreateOrganizationResult extends StrongRef {
  * Extends {@link RecordAlreadyExistsError}, which extends {@link WriteRejectedError}, so code that
  * handles either also handles this; `status` is `400` and `code` is `InvalidSwap`, as the PDS
  * reports a taken key.
+ *
+ * The one exception is a CGS write that got no usable answer and whose read-back found the
+ * organization: it is then not proven that the call wrote nothing, so the message says so and
+ * `attempted` lists the call's records (see {@link RecordAlreadyExistsError}).
  */
 export class OrganizationAlreadyExistsError extends RecordAlreadyExistsError {
   override readonly name = "OrganizationAlreadyExistsError";
@@ -119,19 +127,21 @@ const inputSchema = strictObject({
  * `com.atproto.repo.applyWrites` request, which the PDS commits as a whole: all of them exist
  * afterwards, or none does. One write holds at most 200 records.
  *
- * Concurrent changes: the write is conditional on the account not having changed since the profile
- * and the organization were read, so another call creating either one in the meantime cannot make
- * the decision "reuse or create the profile" stale. If it did change, this throws
- * {@link WriteRejectedError} with `code` `"InvalidSwap"`; see there. When the account has an
- * organization by then (another writer created it), the SDK reads it again and throws
- * {@link OrganizationAlreadyExistsError} instead.
+ * Concurrent changes: in your own repository the write is conditional on the account not having
+ * changed since the profile and the organization were read, so another call creating either one in
+ * the meantime cannot make the decision "reuse or create the profile" stale. If it did change, this
+ * throws {@link WriteRejectedError} with `code` `"InvalidSwap"`; see there. (Through CGS no such
+ * guard is sent, and the fixed keys catch a concurrent creation instead, see below.) When the
+ * account has an organization by then (another writer created it), the SDK reads it again and
+ * throws {@link OrganizationAlreadyExistsError} instead.
  *
- * The order is: validate the input, read the latest commit, read the profile and the organization,
- * read the existing records the input points at, upload blobs, write. An invalid input, an existing
- * organization found by the first read, a missing profile without `profileIfMissing`, a read that
- * fails, or too many records stops before any upload. Blobs (a `Blob` or `File` logo, a new
- * location's `{ blob }`, and the profile's images when the profile is created) are uploaded before
- * the write and are not rolled back if it fails; see {@link uploadBlob}.
+ * The order is: validate the input, read the latest commit (in your own repository), read the
+ * profile and the organization, read the existing records the input points at, upload blobs, write.
+ * An invalid input, an existing organization found by the first read, a missing profile without
+ * `profileIfMissing`, a read that fails, or too many records stops before any upload. Blobs (a
+ * `Blob` or `File` logo, a new location's `{ blob }`, and the profile's images when the profile is
+ * created) are uploaded before the write and are not rolled back if it fails; see
+ * {@link uploadBlob}.
  *
  * The OAuth session needs `create` on `app.certified.actor.organization`, and on
  * `app.certified.actor.profile` and `app.certified.location` when this call creates them. Unlike
@@ -140,24 +150,26 @@ const inputSchema = strictObject({
  * This creates records in the repository the client is signed in to, or with `{ repo }` in an
  * organization's. It does not create accounts and does not register or create groups.
  *
- * With `{ repo: orgDid }` the profile and the organization are created in the organization's
- * repository, one request each, the profile first. The `swapCommit` that guards the account's own
- * repository against a concurrent write is not available through the Certified Group Service and is
- * not sent. A concurrent creation of the organization is still caught, because both records have a
- * fixed key: the loser gets {@link OrganizationAlreadyExistsError}, or {@link PartialWriteError} with
- * a {@link RecordAlreadyExistsError} as its `failure` when the profile had already been written. The
- * profile is then reused by a second call.
+ * With `{ repo: orgDid }` the profile, the organization and any new locations are created in the
+ * organization's repository in one atomic `applyWrites` through the Certified Group Service. The
+ * `swapCommit` that guards the account's own repository against a concurrent write is not sent by
+ * default, because any member's write to the group would fail it (pass `swapCommit` to send one,
+ * see {@link WriteOptions}). A concurrent
+ * creation of the organization is still caught, because both records have a fixed key: the loser
+ * gets {@link OrganizationAlreadyExistsError}, and nothing it tried to write, the profile included,
+ * is stored.
  *
  * Through CGS the signed-in account (or the API key's member) must have the `admin` role: CGS allows
  * only an admin to create `app.certified.actor.profile` and `app.certified.actor.organization`
  * records, so a member's call is refused with HTTP 403 ({@link WriteRejectedError}). The SDK does
- * not check the role. New locations are not admin-only and are written before the organization, so
- * a member's call that creates some can end in {@link PartialWriteError}, with the 403 as `failure`.
+ * not check the role. CGS refuses the whole request when it refuses one write, so nothing is
+ * written, including new locations, which are not admin-only.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated; the records are created in that account's repo.
  * @param input - The organization and the fallback profile. See {@link CreateOrganizationInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The organization's URI and CID, the profile's with whether it was created or reused,
  * and the locations. See {@link CreateOrganizationResult}.
  * @throws {@link TypeError} If `input` has an unknown field or a value the lexicons do not allow, a
@@ -184,15 +196,16 @@ const inputSchema = strictObject({
  * {@link OrganizationAlreadyExistsError} is thrown instead.
  * {@link OrganizationAlreadyExistsError} has the same `code` but is not retryable: rule out
  * `instanceof RecordAlreadyExistsError` first.
+ * With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ * calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} If there was no usable answer from the PDS. Calling again
- * is safe in your own repo even though new locations get fresh record keys: the write is one commit
+ * is safe even though new locations get fresh record keys: the write is one commit
  * and the call reads the organization first, so it either creates everything or throws
- * {@link OrganizationAlreadyExistsError}, which then means the first attempt succeeded and no second
- * set of locations or profile is created. The new records are the ones in `attempted` of the first
- * error. For organization writes through CGS the records are written one request at a time, so
- * with new locations calling again can create a second set: check `attempted` first. With no new
- * locations every key is fixed and calling again is safe.
- * @throws {@link PartialWriteError} For organization writes through CGS, if a write fails after at least one record of the call was written. Nothing is rolled back.
+ * {@link OrganizationAlreadyExistsError}, and never makes a second set of locations or profile.
+ * That error does not prove the first attempt succeeded: another admin may have created the
+ * organization, and then the first attempt's profile and locations were not written. Reconcile with
+ * `attempted` of the first error (for example with `com.atproto.repo.getRecord`) before relying on
+ * them.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *
@@ -305,21 +318,14 @@ export async function createOrganization(
     { checkKeys: false },
   );
 
-  // The organization has a fixed key and was found absent above, so calling again after an unknown
-  // outcome creates everything or finds the organization, and never makes a copy.
-  const records = [...created.values()];
-  // Only the profile and the organization have fixed keys; every other record is a new location.
-  const hasGeneratedKeys = records.some(
-    (record) =>
-      record.collection !== profile.main.$type && record.collection !== organization.main.$type,
-  );
+  // The organization has a fixed key and was found absent above, and the write is atomic, so
+  // calling again after an unknown outcome creates everything or finds the organization, and never
+  // makes a copy.
   try {
-    await submitWrites(build, records, {
+    await submitWrites(build, [...created.values()], {
       swapCommit: start.head,
       retrySafe: true,
       retrySafeReason: RETRY_SAFE_REASON,
-      // New locations get generated keys: a retry is only safe when the write was atomic (own PDS).
-      retrySafeOnlyAtomically: hasGeneratedKeys,
     });
   } catch (error) {
     throw await explainLostRace(build, error);
@@ -352,15 +358,18 @@ function planInput(
 }
 
 interface StartingPoint {
-  head: CidString;
+  /** The head the write is conditional on; undefined when the target does not guard with it. */
+  head: CidString | undefined;
   profile: StoredRecord | undefined;
   organization: StoredRecord | undefined;
 }
 
 // What the write is based on. The head is read first, so a change to either record after it moves
-// the head past the one the write is conditional on: see `WriteTarget.readHead`.
+// the head past the one the write is conditional on: see `WriteTarget.readHead`. A target that does
+// not guard with the head (a group's repo) reads none: the fixed keys of the profile and the
+// organization catch a concurrent creation there. The caller's `swapCommit` replaces the head read.
 async function readStartingPoint(build: BuildContext): Promise<StartingPoint> {
-  const head = await build.target.readHead();
+  const head = await readHeadGuard(build);
   const [profileRecord, organizationRecord] = await Promise.all([
     readOptionalSingleton(build, profile.main.$type),
     readOptionalSingleton(build, organization.main.$type),
@@ -388,7 +397,20 @@ async function explainLostRace(build: BuildContext, error: unknown): Promise<unk
   if (!(error instanceof WriteRejectedError) || error.code !== "InvalidSwap") return error;
   try {
     const found = await readOptionalSingleton(build, organization.main.$type);
-    return found === undefined ? error : organizationExists(found.ref.uri);
+    if (found === undefined) return error;
+    // After a lost answer (a CGS read-back) it is not proven that nothing was written: keep the
+    // message that says so, and the attempted references, instead of the definite one below.
+    if (error.cause instanceof WriteOutcomeUnknownError) {
+      const { status, code, attempted, cause } = error;
+      return new OrganizationAlreadyExistsError(
+        error.message,
+        found.ref.uri,
+        attempted,
+        { status, code },
+        { cause },
+      );
+    }
+    return organizationExists(found.ref.uri);
   } catch {
     return error;
   }

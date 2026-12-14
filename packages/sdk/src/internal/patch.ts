@@ -231,10 +231,10 @@ export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undef
  * 4. Prepares supporting slots (`{ uri }` reads, key checks, new supporting records) BEFORE
  *    uploading the updated record's own blobs, preventing orphan blob uploads on pre-write errors.
  *    A slot whose reference `knownRefs` already has, from the first read, is not read again.
- * 5. Reads the repo head only when new supporting records are created and the target applies them
- *    in one commit (see `readCommitGuard`; the Certified Group Service never uses a head), and
- *    re-reads the target record whenever any network work occurred so concurrent changes are either
- *    merged safely (unpinned) or rejected with `InvalidSwap` (pinned).
+ * 5. Reads the repo head only when new supporting records are created and the target guards with
+ *    the head (see `readCommitGuard`; the Certified Group Service does not), and re-reads the target
+ *    record whenever any network work occurred so concurrent changes are either merged safely
+ *    (unpinned) or rejected with `InvalidSwap` (pinned).
  */
 export async function preparePatchWrites<
   TState,

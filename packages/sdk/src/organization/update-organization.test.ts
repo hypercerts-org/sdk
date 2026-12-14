@@ -2,11 +2,10 @@ import { Client, type LexMap, lexParse } from "@atproto/lex";
 import { cidForLex } from "@atproto/lex-cbor";
 import { describe, expect, it } from "vitest";
 import { createSDKContext } from "../context.js";
-import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
+import { type CgsRequest, fakeCgs, ORG, writesOf } from "../test-utils/fake-cgs.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
 import {
-  PartialWriteError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   ServiceAuthError,
@@ -408,11 +407,11 @@ describe("updateOrganization", () => {
     ).rejects.toThrow(/not authenticated/);
   });
 
-  it("updates and creates an organization through CGS, surfacing ServiceAuthError and PartialWriteError", async () => {
+  it("updates (putRecord) and creates (applyWrites) an organization through CGS, surfacing ServiceAuthError and a refusal that writes nothing", async () => {
     const orgSelfUri = `at://${ORG}/${ORGANIZATION}/self`;
     const storedCid = await cidOf(baseOrg);
 
-    // Update existing via putRecord + swapRecord
+    // Update existing: one `putRecord`, guarded by the CID the call read
     const existing = fakeCgs({ records: { [orgSelfUri]: baseOrg } });
     const updated = await updateOrganization(
       existing.context,
@@ -421,26 +420,22 @@ describe("updateOrganization", () => {
     );
     expect(updated.uri).toBe(orgSelfUri);
     expect(existing.requests[0]?.method).toBe("app.certified.group.repo.putRecord");
-    expect((existing.requests[0]?.body as { swapRecord?: string } | undefined)?.swapRecord).toBe(
-      storedCid,
-    );
+    expect(existing.requests[0]?.body?.swapRecord).toBe(storedCid);
 
-    // Create absent via createRecord
+    // Create absent: a `create` write
     const absent = fakeCgs();
     await updateOrganization(absent.context, { legalName: "Fresh Org" }, { repo: ORG });
-    expect(absent.requests[0]?.method).toBe("app.certified.group.repo.createRecord");
+    expect(writesOf(absent.requests[0] as CgsRequest).map((w) => w.$type)).toEqual([
+      "app.certified.group.repo.applyWrites#create",
+    ]);
 
-    // PartialWriteError when new location lands and organization putRecord fails
-    const partial = fakeCgs({
-      records: { [orgSelfUri]: baseOrg },
-      answer: (req) =>
-        req.method === "app.certified.group.repo.putRecord"
-          ? json(400, { error: "InvalidSwap", message: "stale" })
-          : undefined,
-    });
+    // A member may not write the organization, so the new location in the same request is not
+    // written either.
+    const member = fakeCgs({ member: true, records: { [orgSelfUri]: baseOrg } });
     await expect(
-      updateOrganization(partial.context, { location: newLocation }, { repo: ORG }),
-    ).rejects.toThrow(PartialWriteError);
+      updateOrganization(member.context, { location: newLocation }, { repo: ORG }),
+    ).rejects.toThrow(WriteRejectedError);
+    expect(member.store.size).toBe(1);
 
     // ServiceAuthError
     const authFail = fakeCgs({
@@ -452,7 +447,7 @@ describe("updateOrganization", () => {
     ).rejects.toThrow(ServiceAuthError);
   });
 
-  it("handles WriteOutcomeUnknownError advice, CGS first-time create PartialWriteError, >10 organizationType before upload, and undefined URL labels", async () => {
+  it("handles WriteOutcomeUnknownError advice, a CGS first-time create that loses the race, >10 organizationType before upload, and undefined URL labels", async () => {
     // 1. First-time create 500 -> WriteOutcomeUnknownError must NOT say calling again is safe.
     const unknown = fakeRepo({
       putRecord: () => json(500, { error: "InternalServerError", message: "boom" }),
@@ -464,28 +459,22 @@ describe("updateOrganization", () => {
     expect((unknownErr as Error).message).not.toMatch(/calling .* again is safe/i);
     expect((unknownErr as Error).message).toMatch(/apply the change to it a second time/);
 
-    // 2. CGS first-time create with new location where organization/self loses race -> PartialWriteError(failure: RecordAlreadyExistsError)
+    // 2. CGS first-time create with new location where organization/self loses the race ->
+    // RecordAlreadyExistsError, and the location of the same request is not written
     const orgSelfUri = `at://${ORG}/${ORGANIZATION}/self`;
-    const cgsPartial = fakeCgs({
-      answer: (req) => {
-        if (
-          req.method === "app.certified.group.repo.createRecord" &&
-          (req.body as { collection?: string } | undefined)?.collection === ORGANIZATION
-        ) {
-          cgsPartial.store.set(orgSelfUri, { cid: OTHER_CID, value: baseOrg });
-          return json(502, { error: "UpstreamFailure", message: "upstream failed" });
-        }
-        return undefined;
+    const cgsRace = fakeCgs({
+      answer: () => {
+        cgsRace.store.set(orgSelfUri, { cid: OTHER_CID, value: baseOrg });
+        return json(502, { error: "UpstreamFailure", message: "upstream failed" });
       },
     });
-    const partialErr = await updateOrganization(
-      cgsPartial.context,
+    const raceErr = await updateOrganization(
+      cgsRace.context,
       { location: newLocation },
       { repo: ORG },
     ).catch((e: unknown) => e);
-    expect(partialErr).toBeInstanceOf(PartialWriteError);
-    expect((partialErr as PartialWriteError).written).toHaveLength(1);
-    expect((partialErr as PartialWriteError).failure).toBeInstanceOf(RecordAlreadyExistsError);
+    expect(raceErr).toBeInstanceOf(RecordAlreadyExistsError);
+    expect(cgsRace.store.size).toBe(1);
 
     // 3. >10 organizationType + logo Blob rejects BEFORE uploading logo
     const logoBlob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });

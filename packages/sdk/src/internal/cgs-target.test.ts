@@ -1,9 +1,9 @@
-import type { DidString, NsidString, RecordKeyString } from "@atproto/lex";
+import type { CidString, DidString, NsidString, RecordKeyString } from "@atproto/lex";
+import * as organization from "@hypercerts-org/lexicon/app/certified/actor/organization";
 import * as rights from "@hypercerts-org/lexicon/org/hypercerts/claim/rights";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSDKContext } from "../context.js";
 import {
-  PartialWriteError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   ServiceAuthError,
@@ -11,14 +11,15 @@ import {
   WriteRejectedError,
   WriteResultMismatchError,
 } from "../errors.js";
-import { CGS_AUD, type CgsRequest, fakeCgs, ORG } from "../test-utils/fake-cgs.js";
+import { CGS_AUD, type CgsRequest, fakeCgs, ORG, writesOf } from "../test-utils/fake-cgs.js";
 import { json } from "../test-utils/fake-pds.js";
-import { HEAD } from "../test-utils/fake-repo.js";
+import { HEAD, OTHER_HEAD } from "../test-utils/fake-repo.js";
 import { cgsTarget } from "./cgs-target.js";
 import { type PreparedRecord, prepareRecord } from "./prepare-record.js";
 
-const CREATE = "app.certified.group.repo.createRecord";
+const APPLY = "app.certified.group.repo.applyWrites";
 const PUT = "app.certified.group.repo.putRecord";
+const APPLY_SCOPE = `rpc:${APPLY}?aud=did:web:cgs.test%23certified_group_service`;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -40,12 +41,19 @@ async function rec(name = `Rights ${counter++}`, rkey?: string): Promise<Prepare
   );
 }
 
+// An organization record: only an admin may write it.
+const orgRecord = () =>
+  prepareRecord(ORG as DidString, organization.main, {
+    legalName: "Acme",
+    createdAt: "2024-01-01T00:00:00.000Z",
+  });
+
 function target(cgs: ReturnType<typeof fakeCgs>) {
   return cgsTarget(cgs.context, cgs.cgsConfig, ORG as DidString, "op");
 }
 
 describe("cgsTarget.submit", () => {
-  it("sends creates then updates, one request each in plan order, each with its own fresh token", async () => {
+  it("sends the creates then the updates as one applyWrites with one token, and stores them", async () => {
     const existing = await rec("Old", "2222222222222");
     const cgs = fakeCgs({ records: { [existing.ref.uri]: existing.value } });
     const [a, b, updated] = [await rec("A"), await rec("B"), await rec("New", "2222222222222")];
@@ -54,213 +62,205 @@ describe("cgsTarget.submit", () => {
       creates: [a, b],
       updates: [{ record: updated, swapRecord: existing.ref.cid, noun: "Rights" }],
       createOnly: false,
-      swapCommit: HEAD,
     });
 
-    expect(cgs.requests.map((r) => [r.method, r.body?.rkey])).toEqual([
-      [CREATE, a.rkey],
-      [CREATE, b.rkey],
-      [PUT, "2222222222222"],
+    const [request, ...others] = cgs.requests as [CgsRequest, ...CgsRequest[]];
+    expect(others).toEqual([]);
+    expect(request.method).toBe(APPLY);
+    expect(request.params).toEqual({ repo: ORG });
+    expect(request.body).toMatchObject({ repo: ORG });
+    // Creates carry their rkey; an update has no per-record check to carry, so no swapRecord.
+    expect(writesOf(request).map((w) => [w.$type.split("#")[1], w.rkey])).toEqual([
+      ["create", a.rkey],
+      ["create", b.rkey],
+      ["update", "2222222222222"],
     ]);
-    // createRecord always carries the rkey; an update carries swapRecord; nothing carries swapCommit.
-    expect(cgs.requests[2]?.body).toMatchObject({ repo: ORG, swapRecord: existing.ref.cid });
-    expect(cgs.requests.every((r) => r.body?.swapCommit === undefined)).toBe(true);
-    // One token per request, for the CGS audience and that request's own method, none reused.
-    expect(cgs.tokens.map(({ aud, lxm }) => [aud, lxm])).toEqual([
-      [CGS_AUD, CREATE],
-      [CGS_AUD, CREATE],
-      [CGS_AUD, PUT],
-    ]);
-    expect(new Set(cgs.tokens.map((t) => t.jti)).size).toBe(3);
+    expect(JSON.stringify(request.body)).not.toContain("swapRecord");
+    expect(request.body?.swapCommit).toBeUndefined();
+    expect(cgs.tokens.map(({ aud, lxm }) => [aud, lxm])).toEqual([[CGS_AUD, APPLY]]);
+    expect(cgs.store.get(a.ref.uri)?.cid).toBe(a.ref.cid);
     expect(cgs.store.get(updated.ref.uri)?.cid).toBe(updated.ref.cid);
   });
 
-  it("alternates token and request, so a token is never held across requests", async () => {
-    const cgs = fakeCgs();
-    await target(cgs).submit({
-      creates: [await rec(), await rec()],
-      updates: [],
-      createOnly: false,
+  it("sends one update with a swapRecord as a putRecord, and refuses a stale swapRecord with nothing written", async () => {
+    const original = await rec("Old", "2222222222222");
+    const cgs = fakeCgs({ records: { [original.ref.uri]: original.value } });
+    const t = target(cgs);
+    const [first, second] = [
+      await rec("First", "2222222222222"),
+      await rec("Second", "2222222222222"),
+    ];
+    const update = (record: PreparedRecord, swapRecord: CidString) =>
+      t.submit({
+        creates: [],
+        updates: [{ record, swapRecord, noun: "Rights" }],
+        createOnly: false,
+      });
+
+    await update(first, original.ref.cid);
+
+    const [request, ...others] = cgs.requests as [CgsRequest, ...CgsRequest[]];
+    expect(others).toEqual([]);
+    expect(request.method).toBe(PUT);
+    expect(request.params).toEqual({ repo: ORG });
+    expect(request.body).toMatchObject({
+      repo: ORG,
+      collection: first.collection,
+      rkey: first.rkey,
+      swapRecord: original.ref.cid,
     });
+    expect(request.body?.swapCommit).toBeUndefined();
+    expect(cgs.tokens.map(({ aud, lxm }) => [aud, lxm])).toEqual([[CGS_AUD, PUT]]);
+    expect(cgs.store.get(first.ref.uri)?.cid).toBe(first.ref.cid);
 
-    expect(cgs.calls).toEqual([
-      "account com.atproto.server.getServiceAuth",
-      `cgs ${CREATE}`,
-      "account com.atproto.server.getServiceAuth",
-      `cgs ${CREATE}`,
-    ]);
-  });
-
-  it("throws the failure itself when the first write fails and nothing landed", async () => {
-    const cgs = fakeCgs({
-      answer: () => json(403, { error: "Forbidden", message: "not a member" }),
-    });
-
-    const error = await target(cgs)
-      .submit({ creates: [await rec(), await rec()], updates: [], createOnly: false })
-      .catch((e) => e);
+    // Someone else's change since the caller read `original`: CGS passes the PDS's InvalidSwap on.
+    const error = await update(second, original.ref.cid).catch((e) => e);
 
     expect(error).toBeInstanceOf(WriteRejectedError);
-    expect(error).not.toBeInstanceOf(PartialWriteError);
-    expect(error.status).toBe(403);
-    expect(cgs.requests).toHaveLength(1);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap" });
+    expect(error.message).toContain("Rights changed since it was read");
+    expect(cgs.store.get(first.ref.uri)?.cid).toBe(first.ref.cid);
   });
 
-  it("throws PartialWriteError with what landed, what failed and what was never sent", async () => {
-    const cgs = fakeCgs({
-      answer: (_request, index) =>
-        index === 1 ? json(400, { error: "InvalidRequest", message: "bad record" }) : undefined,
-    });
-    const [a, b, c] = [await rec("A"), await rec("B"), await rec("C")];
+  it("words a member's InvalidSwap on a record CGS has no author row for so it does not promise that calling again works, and leaves it unwritten", async () => {
+    const original = await rec("Old", "2222222222222");
+    const updated = await rec("New", "2222222222222");
+    const submit = (cgs: ReturnType<typeof fakeCgs>) =>
+      target(cgs)
+        .submit({
+          creates: [],
+          updates: [{ record: updated, swapRecord: original.ref.cid, noun: "Rights" }],
+          createOnly: false,
+        })
+        .catch((e) => e);
+    const records = { [original.ref.uri]: original.value };
 
-    const error = await target(cgs)
-      .submit({ creates: [a, b, c], updates: [], createOnly: false })
+    // CGS takes a member's putRecord on a record with no author row for a create, which the PDS refuses.
+    const noAuthorRow = fakeCgs({ member: true, records });
+    const error = await submit(noAuthorRow);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap" });
+    expect(error.message).toContain(
+      "either because the Rights changed since it was read or because the caller may not replace it",
+    );
+    expect(error.message).toContain("ask a group admin");
+    expect(error.message).not.toContain("Call again");
+    expect(noAuthorRow.store.get(original.ref.uri)?.cid).toBe(original.ref.cid);
+
+    // A record another member wrote through CGS has an author row: a plain 403.
+    const otherMember = fakeCgs({ member: true, records, writtenByOthers: [original.ref.uri] });
+    expect(await submit(otherMember)).toMatchObject({ status: 403 });
+  });
+
+  it("sends the caller's swapCommit with a putRecord, and names the putRecord scope when no token is issued", async () => {
+    const original = await rec("Old", "2222222222222");
+    const cgs = fakeCgs({ records: { [original.ref.uri]: original.value } });
+    const updated = await rec("New", "2222222222222");
+    const plan = (swapCommit: CidString) => ({
+      creates: [],
+      updates: [{ record: updated, swapRecord: original.ref.cid }],
+      createOnly: false,
+      swapCommit,
+      swapCommitFromCaller: true,
+    });
+
+    await target(cgs).submit(plan(HEAD));
+    const stale = await target(cgs)
+      .submit(plan(OTHER_HEAD))
       .catch((e) => e);
 
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.written).toEqual([a.ref]);
-    expect(error.failed).toEqual(b.ref);
-    expect(error.notAttempted).toEqual([c.ref]);
-    expect(error.attempted).toEqual([a.ref, b.ref, c.ref]);
-    expect(error.failure).toBeInstanceOf(WriteRejectedError);
-    expect(error.failure.status).toBe(400);
-    expect(error.cause).toBe(error.failure);
-    expect(error.message).toContain(a.ref.uri);
-    expect(error.message).toContain("bad record");
-    // Single-request advice from the failed step would contradict a partial write.
-    expect(error.message).not.toContain("nothing was written");
-    expect(error.message).not.toContain("Nothing needs cleaning up");
-    expect(error.message).not.toContain("and call again.");
-    expect(error.message).toContain("rejected by the Certified Group Service");
-    expect(error.message).toContain("Do not call again");
-    // Stopped at the failure: the third was never sent.
-    expect(cgs.requests).toHaveLength(2);
+    expect(cgs.requests.map((r) => [r.method, r.body?.swapCommit])).toEqual([
+      [PUT, HEAD],
+      [PUT, OTHER_HEAD],
+    ]);
+    expect(stale).toMatchObject({ status: 400, code: "InvalidSwap" });
+    expect(stale.message).toContain("the commit passed as `swapCommit`");
+    expect(stale.message).toContain("or the caller may not replace it");
+
+    const refusing = fakeCgs({
+      refuseServiceAuth: () => json(400, { error: "InvalidRequest", message: "no scope" }),
+    });
+    const error = await target(refusing)
+      .submit(plan(HEAD))
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(ServiceAuthError);
+    expect(error.lxm).toBe(PUT);
+    expect(error.message).toContain(`rpc:${PUT}?aud=did:web:cgs.test%23certified_group_service`);
+    expect(refusing.requests).toEqual([]);
   });
 
-  it("says calling again is safe after a partial write of a plan whose keys are all fixed", async () => {
+  it("does not read a guarded update back: its outcome stays unknown and calling again is not advised", async () => {
+    const original = await rec("Old", "2222222222222");
     const cgs = fakeCgs({
-      answer: (_request, index) =>
-        index === 1 ? json(400, { error: "InvalidRequest", message: "bad record" }) : undefined,
+      records: { [original.ref.uri]: original.value },
+      answer: () => json(500, { error: "InternalServerError", message: "boom" }),
     });
 
     const error = await target(cgs)
       .submit({
-        creates: [await rec("A"), await rec("B")],
-        updates: [],
+        creates: [],
+        updates: [{ record: await rec("New", "2222222222222"), swapRecord: original.ref.cid }],
         createOnly: false,
-        retrySafe: true,
-      })
-      .catch((e) => e);
-
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.message).toContain("again is safe: every record has a fixed key");
-    expect(error.message).not.toContain("Do not call again");
-    expect(error.message).not.toContain("nothing was written");
-  });
-
-  it("does not call a repeat safe when only a read-before-write makes it safe on the PDS", async () => {
-    const cgs = fakeCgs({
-      answer: (_request, index) =>
-        index === 1 ? json(400, { error: "InvalidRequest", message: "bad record" }) : undefined,
-    });
-
-    const error = await target(cgs)
-      .submit({
-        creates: [await rec("Location"), await rec("Org")],
-        updates: [],
-        createOnly: false,
-        retrySafe: true,
-        retrySafeReason: "the call reads the organization first",
-        retrySafeOnlyAtomically: true,
-      })
-      .catch((e) => e);
-
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.message).toContain("Do not call again");
-    expect(error.message).not.toContain("again is safe");
-  });
-
-  it("does not call a repeat safe when a service-auth failure follows a written record", async () => {
-    const cgs = fakeCgs({
-      refuseServiceAuth: (index) =>
-        index === 1 ? json(400, { error: "InvalidRequest", message: "no scope" }) : undefined,
-    });
-
-    const error = await target(cgs)
-      .submit({
-        creates: [await rec("Location"), await rec("Org")],
-        updates: [],
-        createOnly: false,
-        retrySafe: true,
-        retrySafeReason: "the call reads the organization first",
-        retrySafeOnlyAtomically: true,
-      })
-      .catch((e) => e);
-
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.message).toContain("Do not call again");
-  });
-
-  it("does not advise repeating an unknown outcome of a plan that is safe only on the PDS", async () => {
-    const cgs = fakeCgs({
-      answer: () => json(502, { error: "UpstreamFailure", message: "upstream request failed" }),
-    });
-
-    const error = await target(cgs)
-      .submit({
-        creates: [await rec("Location"), await rec("Org")],
-        updates: [],
-        createOnly: false,
-        retrySafe: true,
-        retrySafeReason: "the call reads the organization first",
-        retrySafeOnlyAtomically: true,
       })
       .catch((e) => e);
 
     expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
-    expect(error.message).not.toContain("the call reads the organization first");
     expect(error.message).not.toContain("is safe");
+    expect(cgs.requests.map((r) => r.method)).toEqual([PUT]);
+    expect(cgs.calls.some((call) => call.startsWith("org"))).toBe(false);
   });
 
-  it("keeps 'already exists' in a partial write whose failed step hit a taken key", async () => {
-    const taken = await rec("Theirs", "4444444444444");
-    const mine = await rec("Mine", "4444444444444");
-    const cgs = fakeCgs({ records: { [taken.ref.uri]: taken.value } });
+  it("applies none of the writes when CGS refuses one: a refused write refuses all", async () => {
+    const cgs = fakeCgs({ member: true });
+    const [location, organization] = [await rec("Location"), await orgRecord()];
 
     const error = await target(cgs)
-      .submit({ creates: [await rec("A"), mine], updates: [], createOnly: true })
+      .submit({ creates: [location, organization], updates: [], createOnly: false })
       .catch((e) => e);
 
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.failure).toBeInstanceOf(RecordAlreadyExistsError);
-    expect(error.message).toContain(`a record already exists at ${mine.ref.uri}`);
-    expect(error.message).not.toContain("nothing was written");
-    expect(error.message).toContain("again is safe");
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error.status).toBe(403);
+    expect(error.attempted).toEqual([location.ref, organization.ref]);
+    expect(error.message).toContain("refuses all of them");
+    expect(error.message).toContain("nothing was written");
+    expect(cgs.requests).toHaveLength(1);
+    expect(cgs.store.size).toBe(0);
   });
 
-  it("fails an update whose swapRecord is stale as 'the record changed', after the creates landed", async () => {
-    const existing = await rec("Old", "2222222222222");
-    const cgs = fakeCgs({ records: { [existing.ref.uri]: existing.value } });
-    const created = await rec("A");
-    const updated = await rec("New", "2222222222222");
+  it("sends a swapCommit only when the plan has one, and refuses a stale one with nothing written", async () => {
+    const cgs = fakeCgs();
+    const t = target(cgs);
+
+    await t.submit({ creates: [await rec()], updates: [], createOnly: false });
+    await t.submit({ creates: [await rec()], updates: [], createOnly: false, swapCommit: HEAD });
+    const stale = await rec();
+    const error = await t
+      .submit({ creates: [stale], updates: [], createOnly: false, swapCommit: OTHER_HEAD })
+      .catch((e) => e);
+
+    expect(cgs.requests.map((r) => r.body?.swapCommit)).toEqual([undefined, HEAD, OTHER_HEAD]);
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 400, code: "InvalidSwap" });
+    expect(cgs.store.has(stale.ref.uri)).toBe(false);
+  });
+
+  it("throws before sending anything when the plan holds more than 200 writes, and never splits it", async () => {
+    const cgs = fakeCgs();
+    const creates = await Promise.all(Array.from({ length: 201 }, () => rec()));
 
     const error = await target(cgs)
-      .submit({
-        creates: [created],
-        updates: [{ record: updated, swapRecord: created.ref.cid, noun: "Collection" }],
-        createOnly: false,
-      })
+      .submit({ creates, updates: [], createOnly: false })
       .catch((e) => e);
 
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.written).toEqual([created.ref]);
-    expect(error.failure.code).toBe("InvalidSwap");
-    expect(error.failure.message).toContain("the Collection changed since it was read");
-    // The existing record is untouched.
-    expect(cgs.store.get(existing.ref.uri)?.cid).toBe(existing.ref.cid);
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error.message).toContain("would write 201 records, but one write holds at most 200");
+    expect(error.message).toContain("Nothing was written");
+    expect(cgs.requests).toEqual([]);
+    expect(cgs.calls).toEqual([]);
   });
 
-  it("throws ServiceAuthError and sends nothing when the account's PDS refuses a service-auth token", async () => {
+  it("throws ServiceAuthError and sends nothing when the account's PDS refuses a service-auth token, naming the scope to add", async () => {
     const cgs = fakeCgs({
       refuseServiceAuth: () => json(400, { error: "InvalidRequest", message: "no scope" }),
     });
@@ -270,39 +270,22 @@ describe("cgsTarget.submit", () => {
       .catch((e) => e);
 
     expect(error).toBeInstanceOf(ServiceAuthError);
-    expect(error.lxm).toBe(CREATE);
+    expect(error.lxm).toBe(APPLY);
     expect(error).not.toBeInstanceOf(WriteRejectedError);
     expect(error.message).toContain("cannot get a service-auth token");
-    expect(error.message).toContain(`rpc:${CREATE}?aud=did:web:cgs.test%23certified_group_service`);
+    expect(error.message).toContain(`the session needs the scope ${APPLY_SCOPE}`);
     expect(cgs.requests).toEqual([]);
-  });
-
-  it("wraps a ServiceAuthError after the first record in PartialWriteError", async () => {
-    const cgs = fakeCgs({
-      refuseServiceAuth: (index) =>
-        index === 1 ? json(400, { error: "InvalidRequest", message: "no scope" }) : undefined,
-    });
-    const [a, b] = [await rec(), await rec()];
-
-    const error = await target(cgs)
-      .submit({ creates: [a, b], updates: [], createOnly: false })
-      .catch((e) => e);
-
-    expect(error).toBeInstanceOf(PartialWriteError);
-    expect(error.written).toEqual([a.ref]);
-    expect(error.failed).toEqual(b.ref);
-    expect(error.failure).toBeInstanceOf(ServiceAuthError);
-    expect((error.failure as ServiceAuthError).lxm).toBe(CREATE);
-    expect(error.failure.message).toContain("cannot get a service-auth token");
-    expect(cgs.requests).toHaveLength(1);
   });
 
   it("reports a CID the service did not compute as WriteResultMismatchError", async () => {
     const cgs = fakeCgs({
       answer: (request) =>
         json(200, {
-          uri: `at://${ORG}/${request.body?.collection}/${request.body?.rkey}`,
-          cid: "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq",
+          results: writesOf(request).map(({ collection, rkey }) => ({
+            $type: "app.certified.group.repo.applyWrites#createResult",
+            uri: `at://${ORG}/${collection}/${rkey}`,
+            cid: "bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq",
+          })),
         }),
     });
 
@@ -311,6 +294,33 @@ describe("cgsTarget.submit", () => {
       .catch((e) => e);
 
     expect(error).toBeInstanceOf(WriteResultMismatchError);
+  });
+
+  it("advises calling again after an unknown outcome only when the plan says it is safe", async () => {
+    const cgs = fakeCgs({
+      answer: () => json(500, { error: "InternalServerError", message: "boom" }),
+    });
+    const record = await rec();
+    const unknown = (retrySafe?: boolean) =>
+      target(cgs)
+        .submit({
+          creates: [record],
+          updates: [],
+          createOnly: false,
+          retrySafe,
+          retrySafeReason: "the call reads the organization first",
+        })
+        .catch((e) => e);
+
+    const unsafe = await unknown();
+    const safe = await unknown(true);
+
+    expect(unsafe).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(unsafe.message).not.toContain("is safe");
+    expect(safe).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(safe.message).toContain(
+      "calling op again is safe: the call reads the organization first",
+    );
   });
 });
 
@@ -343,38 +353,88 @@ describe("cgsTarget error wording", () => {
 });
 
 describe("cgsTarget create read-back", () => {
-  // CGS answers a taken key with 502, the same as a server fault: the record decides.
+  // CGS answers a taken key with 502, the same as a server fault: the records decide.
   const bad = () => json(502, { error: "UpstreamFailure", message: "upstream request failed" });
 
-  it("treats the same CID at the key as written, and carries on", async () => {
+  it("treats every create stored with the computed CID as written", async () => {
     const [a, b] = [await rec("A"), await rec("B")];
     const cgs = fakeCgs({
-      records: { [a.ref.uri]: a.value },
-      answer: (request) => (request.body?.rkey === a.rkey ? bad() : undefined),
+      records: { [a.ref.uri]: a.value, [b.ref.uri]: b.value },
+      answer: bad,
     });
 
     await target(cgs).submit({ creates: [a, b], updates: [], createOnly: false });
 
-    expect(cgs.requests).toHaveLength(2);
+    expect(cgs.requests).toHaveLength(1);
     expect(cgs.calls.filter((call) => call.startsWith("org"))).toEqual([
+      "org com.atproto.repo.getRecord",
       "org com.atproto.repo.getRecord",
     ]);
   });
 
-  it("throws RecordAlreadyExistsError when another record has the key", async () => {
+  // Another call stored the identical create (a fixed-key record) while this batch was refused.
+  async function createAndUpdate() {
+    const [created, old, updated] = [
+      await rec("Same", "4444444444444"),
+      await rec("Old", "2222222222222"),
+      await rec("New", "2222222222222"),
+    ];
+    const plan = {
+      creates: [created],
+      updates: [{ record: updated, swapRecord: old.ref.cid, noun: "Rights" }],
+      createOnly: false,
+    };
+    return { created, old, updated, plan };
+  }
+
+  it("does not take matching creates as proof that the batch's updates landed", async () => {
+    const { created, old, updated, plan } = await createAndUpdate();
+    const cgs = fakeCgs({
+      records: { [created.ref.uri]: created.value, [old.ref.uri]: old.value },
+      answer: bad,
+    });
+
+    const error = await target(cgs)
+      .submit(plan)
+      .catch((e) => e);
+
+    expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(error.attempted).toEqual([created.ref, updated.ref]);
+  });
+
+  it("treats creates and updates all stored with the computed CIDs as written", async () => {
+    const { created, updated, plan } = await createAndUpdate();
+    const cgs = fakeCgs({
+      records: { [created.ref.uri]: created.value, [updated.ref.uri]: updated.value },
+      answer: bad,
+    });
+
+    await target(cgs).submit(plan);
+
+    expect(cgs.requests).toHaveLength(1);
+  });
+
+  it("throws RecordAlreadyExistsError when another record has a key, and none of the batch is stored", async () => {
     const mine = await rec("Mine", "3333333333333");
     const theirs = await rec("Theirs", "3333333333333");
+    const other = await rec("Other");
     const cgs = fakeCgs({ records: { [theirs.ref.uri]: theirs.value } });
 
     const error = await target(cgs)
-      .submit({ creates: [mine], updates: [], createOnly: true })
+      .submit({ creates: [other, mine], updates: [], createOnly: false })
       .catch((e) => e);
 
     expect(error).toBeInstanceOf(RecordAlreadyExistsError);
     expect(error.uri).toBe(mine.ref.uri);
-    expect(error.attempted).toEqual([mine.ref]);
-    // The existing record is untouched.
+    expect(error.attempted).toEqual([other.ref, mine.ref]);
+    // The read-back cannot prove the request was refused rather than landed and changed since.
+    expect(error.message).toContain("not known whether it was refused");
+    expect(error.message).toContain("nothing was written");
+    // A batch may also update records, so the message only speaks for the record at the taken key.
+    expect(error.message).toContain(`never overwrites the record at ${mine.ref.uri}`);
+    // All or nothing: the key's record is untouched and the other create did not land either.
     expect(cgs.store.get(mine.ref.uri)?.cid).toBe(theirs.ref.cid);
+    expect(cgs.store.has(other.ref.uri)).toBe(false);
   });
 
   it("refuses a create-only write whose key already holds an identical record, before sending", async () => {
@@ -390,11 +450,11 @@ describe("cgsTarget create read-back", () => {
     expect(cgs.requests).toHaveLength(0);
   });
 
-  it("throws WriteOutcomeUnknownError when the record is absent", async () => {
+  it("throws WriteOutcomeUnknownError when a record is absent", async () => {
     const cgs = fakeCgs({ answer: bad });
 
     const error = await target(cgs)
-      .submit({ creates: [await rec()], updates: [], createOnly: false })
+      .submit({ creates: [await rec(), await rec()], updates: [], createOnly: false })
       .catch((e) => e);
 
     expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
@@ -440,17 +500,18 @@ describe("cgsTarget create read-back", () => {
 });
 
 describe("cgsTarget.delete", () => {
-  it("sends swapRecord when a CID is given, and deletes", async () => {
+  it("sends swapRecord when a CID is given and swapCommit when the target has one, and deletes", async () => {
     const r = await rec();
     const cgs = fakeCgs({ records: { [uriOf(r)]: r.value } });
 
-    await target(cgs).delete({ uri: uriOf(r), cid: r.ref.cid });
+    await target(cgs).delete({ uri: uriOf(r), cid: r.ref.cid, swapCommit: HEAD });
 
     expect(cgs.of("deleteRecord")[0]?.body).toMatchObject({
       repo: ORG,
       collection: rights.$nsid,
       rkey: r.rkey,
       swapRecord: r.ref.cid,
+      swapCommit: HEAD,
     });
     expect(cgs.store.has(uriOf(r))).toBe(false);
   });
@@ -466,6 +527,22 @@ describe("cgsTarget.delete", () => {
 
     expect(error).toBeInstanceOf(WriteRejectedError);
     expect(error.code).toBe("InvalidSwap");
+    expect(cgs.store.has(uriOf(r))).toBe(true);
+  });
+
+  it("tells a caller who passed a CID and a swapCommit to refresh the CID too, since either may be stale", async () => {
+    const r = await rec();
+    const other = await rec();
+    const cgs = fakeCgs({ records: { [uriOf(r)]: r.value } });
+
+    const error = await target(cgs)
+      .delete({ uri: uriOf(r), cid: other.ref.cid, swapCommit: HEAD })
+      .catch((e) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error.code).toBe("InvalidSwap");
+    expect(error.message).toContain("current commit");
+    expect(error.message).toContain("read the record for its current CID");
     expect(cgs.store.has(uriOf(r))).toBe(true);
   });
 
@@ -532,7 +609,15 @@ describe("cgsTarget reads and blobs", () => {
     const customFetch: typeof globalThis.fetch = async (input) => {
       const url = input instanceof Request ? input.url : String(input);
       calls.push(url);
-      return json(200, { uri: r.ref.uri, cid: r.ref.cid });
+      return json(200, {
+        results: [
+          {
+            $type: "app.certified.group.repo.applyWrites#createResult",
+            uri: r.ref.uri,
+            cid: r.ref.cid,
+          },
+        ],
+      });
     };
     const globalSpy = vi.fn(() => {
       throw new Error("globalThis.fetch must not be called when context.fetch is provided");
@@ -552,7 +637,7 @@ describe("cgsTarget reads and blobs", () => {
 
     expect(globalSpy).not.toHaveBeenCalled();
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toContain("https://cgs.test/xrpc/app.certified.group.repo.createRecord");
+    expect(calls[0]).toContain("https://cgs.test/xrpc/app.certified.group.repo.applyWrites");
   });
 
   it("propagates ServiceAuthError from uploadBlob without wrapping it", async () => {

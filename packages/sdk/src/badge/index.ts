@@ -1,7 +1,6 @@
 // Entry point for @hypercerts-org/sdk/badge.
 
 export {
-  PartialWriteError,
   PermissionError,
   RecordResolutionError,
   type RecordResolutionReason,

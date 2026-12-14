@@ -19,7 +19,7 @@ env:
   AIAB_SHA: c91a650ca1b8e5cc0e8b4653ad05d5b4fbf298e3
   # The full commit of https://github.com/hypercerts-org/certified-group-service (its main) that is
   # built into the sandbox. To update it, change the SHA here and run this workflow by hand.
-  CGS_SHA: da036cfddc9b6c504ca3f3eb60a59aeb59b76d85
+  CGS_SHA: 6fe9d0907f198341d489f7c328e145d2bc339c0e
 
 jobs:
   e2e:

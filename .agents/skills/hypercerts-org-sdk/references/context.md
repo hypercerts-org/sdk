@@ -13,7 +13,7 @@ Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling
 
 None of the four results has a top-level `created`, because the record is always new. A measurement nested in an evaluation (`evaluation.measurements[i]`) does carry `created`, because it can be reused. Each nested reference in a result is `{ uri, cid, created }`: `created: false` for an existing `{ uri }` record, with the CID it was pinned at.
 
-All four create functions write a TID-keyed record to the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)). `createAttachment`, `createMeasurement` and `createEvaluation` also create the new locations, tags and measurements they are given, in the same write as the record. On the signed-in account's repo this is one `applyWrites`: all of it exists, or none. For organization writes through CGS the write is not atomic: the supporting records are written first, one request each, and if a later write fails the records already written stay in the repo and the call throws `PartialWriteError`. With nothing new to create, the call is a write of one record. For the location and tag fields see [location.md](location.md) and [tag.md](tag.md).
+All four create functions write a TID-keyed record to the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)). `createAttachment`, `createMeasurement` and `createEvaluation` also create the new locations, tags and measurements they are given, in the same write as the record. This is one `applyWrites`: all of it exists, or none. With nothing new to create, the call is a write of one record. For the location and tag fields see [location.md](location.md) and [tag.md](tag.md).
 
 ## Linking to records
 

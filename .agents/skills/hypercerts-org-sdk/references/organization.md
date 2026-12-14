@@ -4,12 +4,12 @@ Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling
 
 Two operations on `app.certified.actor.organization` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
 
-- `createOrganization(context, { organization, profileIfMissing? })` creates the organization record and, if the account has no profile yet, its profile (`app.certified.actor.profile`, see [profile.md](profile.md)), together with any new locations (see [location.md](location.md)), in one `applyWrites` commit (one request per record on CGS, not atomic). Throws `OrganizationAlreadyExistsError` if an organization already exists.
+- `createOrganization(context, { organization, profileIfMissing? })` creates the organization record and, if the account has no profile yet, its profile (`app.certified.actor.profile`, see [profile.md](profile.md)), together with any new locations (see [location.md](location.md)), in one `applyWrites` commit: all or nothing. Throws `OrganizationAlreadyExistsError` if an organization already exists.
 - `updateOrganization(context, input)` partially updates `app.certified.actor.organization/self` (or creates it if absent) without touching the account's profile; an optional `organization: { cid }` writes only if the stored organization has that CID.
 
 Neither operation creates accounts or registers groups.
 
-Through CGS (`{ repo }`) both need the `admin` role: a member gets `WriteRejectedError` with `status` 403. New locations are not admin-only and are written before the organization, so a member's call that creates some ends in `PartialWriteError` instead (the 403 is its `failure`), with the locations left in the repository. Handle both. Once an admin runs the call, pass the locations in `error.written` as `{ uri }` rather than the same inline input, or each retry creates them again.
+Through CGS (`{ repo }`) both need the `admin` role ([org-writes.md](org-writes.md)). A member's call writes nothing, new locations included, and the same input works once an admin runs it.
 
 ```ts
 import { createOrganization } from "@hypercerts-org/sdk/organization";
@@ -82,9 +82,9 @@ The write is conditional on the account not having changed since the profile and
 
 ## After `WriteOutcomeUnknownError`
 
-In your own repo (or with `{ repo }` equal to your DID), `attempted` lists the profile (if it would be created), the new locations and, last, the organization, and calling `createOrganization` again is safe even though new locations get fresh record keys: the write is one commit and the call reads the organization first, so it either creates everything or throws `OrganizationAlreadyExistsError`, which means the first attempt succeeded (no second set of locations or profile). The new records are those of the first error's `attempted`.
+`attempted` lists the profile (if it would be created), the new locations and, last, the organization, and calling `createOrganization` again is safe even though new locations get fresh record keys: the write is one commit and the call reads the organization first, so it either creates everything or throws `OrganizationAlreadyExistsError`, and never makes a second set of locations or profile. `OrganizationAlreadyExistsError` does not prove the first attempt succeeded: another admin may have created the organization, and then the first attempt's profile and locations were not written. Reconcile with the first error's `attempted` (for example with `com.atproto.repo.getRecord`) before relying on them.
 
-For organization writes through CGS this does not hold: the records are written one request at a time, so `attempted` lists only the record whose outcome is unknown (a later failure is a `PartialWriteError` listing written, failed and not-attempted records), a new location may exist while the organization does not, and calling again with inline locations creates another one. Check the records with `com.atproto.repo.getRecord` first and pass the locations that exist as `{ uri }`. A `PartialWriteError` says the same.
+Through CGS, after an unknown outcome the SDK also reads the records back from the organization's PDS: all stored with the CIDs it computed means the call landed, and it returns normally.
 
 ## Uploads are outside the commit
 

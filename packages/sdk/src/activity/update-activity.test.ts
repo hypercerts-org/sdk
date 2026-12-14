@@ -7,10 +7,10 @@ import { CID, DID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods } from "../test-utils/fake-repo.js";
 import { inlineSignature } from "../test-utils/records.js";
 import {
-  PartialWriteError,
   RecordResolutionError,
   ServiceAuthError,
   updateActivity,
+  WriteOutcomeUnknownError,
   WriteRejectedError,
 } from "./index.js";
 
@@ -677,7 +677,7 @@ describe("updateActivity", () => {
     expect((malformedErr as RecordResolutionError).reason).toBe("invalid");
   });
 
-  it("updates an organization's Activity through CGS with swapRecord and surfaces ServiceAuthError / PartialWriteError", async () => {
+  it("updates an organization's Activity through CGS (one putRecord, or one applyWrites with new records), and surfaces ServiceAuthError / WriteOutcomeUnknownError", async () => {
     const orgActivityUri = `at://${ORG}/${ACTIVITY}/3k2a4b5c6d7e8`;
     const storedCid = await cidOf(baseStored);
 
@@ -691,7 +691,6 @@ describe("updateActivity", () => {
     );
     expect(requests).toHaveLength(1);
     expect(requests[0]?.method).toBe("app.certified.group.repo.putRecord");
-    expect((requests[0]?.body as { swapRecord?: string } | undefined)?.swapRecord).toBe(storedCid);
     expect(result.uri).toBe(orgActivityUri);
 
     const authFail = fakeCgs({
@@ -706,23 +705,24 @@ describe("updateActivity", () => {
       ),
     ).rejects.toThrow(ServiceAuthError);
 
-    const midFail = fakeCgs({
+    // The new rights record and the update are one request, so a failed answer is one unknown outcome.
+    const unknown = fakeCgs({
       records: { [orgActivityUri]: baseStored },
-      answer: (req) =>
-        req.method === "app.certified.group.repo.putRecord"
-          ? json(500, { error: "InternalServerError" })
-          : undefined,
+      answer: () => json(500, { error: "InternalServerError" }),
     });
-    const partialErr = await updateActivity(
-      midFail.context,
+    const unknownErr = await updateActivity(
+      unknown.context,
       {
         activity: { uri: orgActivityUri },
         rights: { rightsName: "CC0", rightsType: "CC0", rightsDescription: "Public domain" },
       },
       { repo: ORG },
     ).catch((e: unknown) => e);
-    expect(partialErr).toBeInstanceOf(PartialWriteError);
-    expect((partialErr as PartialWriteError).written).toHaveLength(1);
+    expect(unknownErr).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect((unknownErr as WriteOutcomeUnknownError).attempted).toHaveLength(2);
+    expect(unknown.requests.map((request) => request.method)).toEqual([
+      "app.certified.group.repo.applyWrites",
+    ]);
   });
 
   it("stores each contributor as given: a weight stored for the same contributor is not carried over", async () => {

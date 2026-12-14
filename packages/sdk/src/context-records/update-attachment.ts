@@ -152,6 +152,7 @@ export interface UpdateAttachmentResult extends StrongRef {
  *   changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an Attachment in an
  *   organization's repository through the Certified Group Service.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Attachment's URI and new CID, plus `subjects`, `location`, `description` and `tags`
  *   when set by the call.
  *
@@ -178,11 +179,11 @@ export interface UpdateAttachmentResult extends StrongRef {
  *   read found is no longer in the stored `content` on the read after the uploads. Nothing was
  *   written. Without a pinned `attachment.cid`, call again to read afresh; a stale
  *   `attachment.cid` fails again, so call again without it, or with the Attachment's current CID.
+ *   With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ *   calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
  *   retrying.
  * @throws {@link WriteResultMismatchError} The PDS reported different URIs or CIDs than computed.
- * @throws {@link PartialWriteError} For organization writes through CGS creating a new location or
- *   tags, a later request failed after at least one record landed. Nothing is rolled back.
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  *   64 bytes or, for a `did:key` signer, does not verify. Nothing was written; blobs uploaded earlier in
  *   the call stay uploaded.
@@ -197,9 +198,9 @@ export interface UpdateAttachmentResult extends StrongRef {
  * `{ blobCid }` for each blob to preserve alongside any new `Blob`/`File` uploads and URL strings.
  *
  * Sends a single `putRecord` + `swapRecord` when no new `location` or `tags` are created, or one
- * atomic `applyWrites` + `swapCommit` when creating them (on CGS, writes go one record per request
- * without `swapCommit` and without reading the latest commit, with `swapRecord` on the Attachment
- * update and {@link PartialWriteError} on mid-batch failure).
+ * atomic `applyWrites` + `swapCommit` when creating them. Through CGS, a call that creates a new
+ * `location` or `tags` is one `applyWrites` with no per-record check and no default `swapCommit`:
+ * pass `swapCommit` ({@link WriteOptions}) to guard it.
  *
  * New `Blob`/`File` entries of `content` (and a new location's `{ blob }`) are uploaded before the
  * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read first,

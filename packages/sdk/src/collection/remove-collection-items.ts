@@ -63,6 +63,7 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  *   remove. Fails if the record changed since it was read.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update a Collection in an
  *   organization's repository through the Certified Group Service.
+ *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Collection's URI and CID, and how many item entries were removed (`0` when none
  *   matched, in which case no write is sent).
  *
@@ -79,6 +80,8 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  *   concurrently. Nothing was written. Without a pinned `collection.cid`, call again to read
  *   afresh; a stale `collection.cid` fails again, so call again without it, or with the
  *   Collection's current CID.
+ *   With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
+ *   calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Calling again is safe: it
  *   reads the Collection first and writes nothing if the items are already gone. If you passed
  *   `collection.cid` and the first attempt did succeed, the repeat fails with `"InvalidSwap"`

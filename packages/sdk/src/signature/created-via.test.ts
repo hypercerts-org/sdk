@@ -5,7 +5,7 @@ import { addActivityToCollection } from "../collection/index.js";
 import type { SDKContext } from "../context.js";
 import { SignatureError } from "../errors.js";
 import { addActivityToProject } from "../project/index.js";
-import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
+import { type CgsRequest, fakeCgs, ORG, writesOf } from "../test-utils/fake-cgs.js";
 import { DID } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods, refTo, writeOf } from "../test-utils/fake-repo.js";
 import {
@@ -63,7 +63,8 @@ describe("a context with a signer", () => {
     await createRights(context, rights, { repo: ORG as DidString });
 
     // The fake decodes the request body as a PDS would, so bytes arrive as bytes.
-    const record = cgs.of("createRecord")[0]?.body?.record as LexMap;
+    const [write] = writesOf(cgs.of("applyWrites")[0] as CgsRequest);
+    const record = write?.value as LexMap;
     expect(await createdViaVerifies(record, ORG, didKey)).toBe(true);
     expect(await createdViaVerifies(record, DID, didKey)).toBe(false);
   });

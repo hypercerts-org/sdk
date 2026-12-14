@@ -341,7 +341,6 @@ describe("root entrypoint error exports", () => {
     expect(rootEntry.RecordAlreadyExistsError).toBeTypeOf("function");
     expect(rootEntry.WriteOutcomeUnknownError).toBeTypeOf("function");
     expect(rootEntry.WriteResultMismatchError).toBeTypeOf("function");
-    expect(rootEntry.PartialWriteError).toBeTypeOf("function");
     expect(rootEntry.ServiceAuthError).toBeTypeOf("function");
     expect(rootEntry.PermissionError).toBeTypeOf("function");
     expect(rootEntry.RecordResolutionError).toBeTypeOf("function");

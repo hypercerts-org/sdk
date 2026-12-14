@@ -2,7 +2,7 @@ import { Client, type LexMap, lexParse } from "@atproto/lex";
 import { cidForLex } from "@atproto/lex-cbor";
 import { describe, expect, it } from "vitest";
 import { createSDKContext } from "../context.js";
-import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
+import { type CgsRequest, fakeCgs, ORG, writesOf } from "../test-utils/fake-cgs.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods } from "../test-utils/fake-repo.js";
 import {
@@ -325,11 +325,11 @@ describe("updateProfile", () => {
     ).rejects.toThrow(/not authenticated/);
   });
 
-  it("updates and creates an organization profile through CGS and surfaces ServiceAuthError", async () => {
+  it("updates (putRecord) and creates (applyWrites) an organization profile through CGS and surfaces ServiceAuthError", async () => {
     const orgProfileUri = `at://${ORG}/${PROFILE}/self`;
     const storedCid = await cidOf(baseProfile);
 
-    // Existing org profile -> putRecord with swapRecord
+    // Existing org profile -> one `putRecord`, guarded by the CID the call read
     const existing = fakeCgs({ records: { [orgProfileUri]: baseProfile } });
     const updated = await updateProfile(
       existing.context,
@@ -339,15 +339,15 @@ describe("updateProfile", () => {
     expect(updated.uri).toBe(orgProfileUri);
     expect(existing.requests).toHaveLength(1);
     expect(existing.requests[0]?.method).toBe("app.certified.group.repo.putRecord");
-    expect((existing.requests[0]?.body as { swapRecord?: string } | undefined)?.swapRecord).toBe(
-      storedCid,
-    );
+    expect(existing.requests[0]?.body?.swapRecord).toBe(storedCid);
 
-    // Absent org profile -> createRecord
+    // Absent org profile -> a `create` write
     const absent = fakeCgs();
     const created = await updateProfile(absent.context, { displayName: "New Org" }, { repo: ORG });
     expect(created.uri).toBe(orgProfileUri);
-    expect(absent.requests[0]?.method).toBe("app.certified.group.repo.createRecord");
+    expect(writesOf(absent.requests[0] as CgsRequest).map((w) => w.$type)).toEqual([
+      "app.certified.group.repo.applyWrites#create",
+    ]);
 
     // ServiceAuthError
     const authFail = fakeCgs({
@@ -374,12 +374,9 @@ describe("updateProfile", () => {
     // 2. CGS concurrent creation race (caught via 502 read-back) -> WriteRejectedError(code: "InvalidSwap")
     const orgProfileUri = `at://${ORG}/${PROFILE}/self`;
     const cgsRaced = fakeCgs({
-      answer: (req) => {
-        if (req.method === "app.certified.group.repo.createRecord") {
-          cgsRaced.store.set(orgProfileUri, { cid: OTHER_CID, value: baseProfile });
-          return json(502, { error: "UpstreamFailure", message: "upstream failed" });
-        }
-        return undefined;
+      answer: () => {
+        cgsRaced.store.set(orgProfileUri, { cid: OTHER_CID, value: baseProfile });
+        return json(502, { error: "UpstreamFailure", message: "upstream failed" });
       },
     });
     const raceErr = await updateProfile(

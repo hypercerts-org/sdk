@@ -1,7 +1,6 @@
 // Entry point for @hypercerts-org/sdk/activity.
 
 export {
-  PartialWriteError,
   RecordResolutionError,
   type RecordResolutionReason,
   ServiceAuthError,

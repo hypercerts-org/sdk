@@ -36,28 +36,42 @@ export interface PlannedUpdate {
   readonly record: PreparedRecord;
   /**
    * The CID the record had when the caller read it and built `record` from it. Replace only if the
-   * record still has it. A target that cannot check one record alone (the PDS's `applyWrites` cannot)
-   * must apply it through `WritePlan.swapCommit` or say so in its documentation.
+   * record still has it. A request that is one update is sent as `putRecord` with it, on both
+   * targets. `applyWrites` cannot check one record alone, so in a plan with more writes it is not
+   * sent: such an update is guarded against a concurrent change to that record only by a
+   * `WritePlan.swapCommit` (on the PDS the operation reads one, on CGS only the caller's).
    */
   readonly swapRecord?: CidString | undefined;
   /** What the record is called in the message when `swapRecord` no longer matches, for example "Collection". Default: "record". */
   readonly noun?: string | undefined;
 }
 
+/** The commit a write request is conditional on, and whose choice it was. */
+export interface CommitGuard {
+  /**
+   * The CID of the repo's head commit, which the request must still find as the repo's latest
+   * commit. It is repo-wide: any other write to the repo since then makes it stale and the request
+   * fails with `InvalidSwap`. Either the operation read it (see {@link WriteTarget.readHead}) or
+   * the caller passed it as `WriteOptions.swapCommit`. Every target forwards it when set, on every
+   * request it sends; whether operations set one by default is {@link WriteTarget.guardsWithHead}.
+   */
+  readonly swapCommit?: CidString | undefined;
+  /**
+   * Whether `swapCommit` is the caller's. It only changes the wording of the error for a stale
+   * commit: calling again cannot help until the caller passes a new commit, whereas the SDK reads
+   * its own afresh on every call.
+   */
+  readonly swapCommitFromCaller?: boolean | undefined;
+}
+
 /** What one call writes to a repo, in the order it must be written. */
-export interface WritePlan {
+export interface WritePlan extends CommitGuard {
   /** New records, in dependency order: records that others reference come first. */
   readonly creates: readonly PreparedRecord[];
   /** Existing records to replace with a new full value, written after the creates. */
   readonly updates: readonly PlannedUpdate[];
   /** Every create must fail if its record key is already taken. */
   readonly createOnly: boolean;
-  /**
-   * The CID of the repo's head commit as the caller read it (see {@link WriteTarget.readHead}). Set
-   * it for a plan with several writes, where a per-record `swapRecord` cannot cover them all. A
-   * target that cannot enforce it must say so in its documentation.
-   */
-  readonly swapCommit?: CidString | undefined;
   /**
    * Whether calling again after an unknown outcome cannot duplicate records. A target must use it
    * (with `retrySafeReason`) to word the advice in its outcome-unknown error; it changes nothing
@@ -69,16 +83,10 @@ export interface WritePlan {
    * in its outcome-unknown message, with `retrySafe`.
    */
   readonly retrySafeReason?: string | undefined;
-  /**
-   * With `retrySafe`: calling again is safe only because the plan is one atomic commit and the call
-   * reads before writing. A target that writes the records one request at a time must not call a
-   * repeat safe, because some records may have landed under generated keys.
-   */
-  readonly retrySafeOnlyAtomically?: boolean | undefined;
 }
 
 /** The record `WriteTarget.delete` removes, and the version it must still have, if known. */
-export interface DeleteTarget {
+export interface DeleteTarget extends CommitGuard {
   /** The record's URI, `at://<did>/<collection>/<rkey>`. */
   readonly uri: string;
   /** Delete only if the record still has this CID. Absent: delete whatever version it has. */
@@ -92,8 +100,15 @@ export interface DeleteTarget {
 export interface WriteTarget {
   /** The repo written to. Becomes `build.did`, so URIs and CIDs are computed for that repo. */
   readonly did: DidString;
-  /** Whether `submit` applies a plan as one commit, all or nothing. */
-  readonly atomic: boolean;
+  /**
+   * Whether an operation that updates a record it read and also creates records reads the repo's head
+   * first and puts it in the plan as `swapCommit` (see `readCommitGuard`). True for an account's own
+   * repo, which only the account writes. False for a group's repo: any member's write moves the head,
+   * so a head guard added by default would refuse calls for reasons unrelated to the call. The target
+   * still forwards a `swapCommit` that a plan carries, and `WriteOptions.swapCommit` always reaches
+   * the plan (it replaces the head read, so it is used on both kinds of target).
+   */
+  readonly guardsWithHead: boolean;
   /** The CID of the repo's head commit, read from the repo's own PDS. */
   readHead(): Promise<CidString>;
   /** The record at `collection`/`rkey` (URI and CID), or undefined when there is none. */
@@ -101,8 +116,9 @@ export interface WriteTarget {
   /** Uploads a blob to the repo. `mimeType` undefined: derive it from `body`. */
   uploadBlob(body: BlobData, mimeType?: string): Promise<TypedBlobRef>;
   /**
-   * Writes the plan. Throws WriteRejectedError, WriteOutcomeUnknownError,
-   * WriteResultMismatchError or RecordAlreadyExistsError.
+   * Writes the plan as one commit: every write happens or none does. Throws
+   * WriteRejectedError, WriteOutcomeUnknownError, WriteResultMismatchError or
+   * RecordAlreadyExistsError.
    */
   submit(plan: WritePlan): Promise<void>;
   /** Deletes one record. Throws WriteRejectedError or WriteOutcomeUnknownError. */
@@ -142,6 +158,8 @@ export const getLatestCommit = l.query(
  * `swapRecord`, so only a change to that record itself, not any other write to the account,
  * rejects the request (WriteRejectedError, `code` `InvalidSwap`, "the <noun> changed since it was
  * read"). It never reads the head. A plan with more writes keeps `applyWrites` and `swapCommit`.
+ * A `swapCommit` the caller passed is sent with the `swapRecord` too (`putRecord` takes both), and
+ * `InvalidSwap` then names both possible causes.
  * Calling again after an unknown outcome is not safe in general: the caller built the new value
  * from what it read, and a first attempt that succeeded changed the record.
  *
@@ -151,21 +169,25 @@ export const getLatestCommit = l.query(
  * `putRecord` is checked together with the write, so concurrent calls cannot overwrite each other,
  * and answers a taken key with HTTP 400 `InvalidSwap`, which is reported as a
  * RecordAlreadyExistsError (the only reason this request can fail that way). Checked against the
- * reference PDS only. Calling again after an unknown outcome is safe: the key is the same and the
- * write is only made if absent. The plan must hold exactly one create and no updates, else
- * TypeError.
+ * reference PDS only. With a `swapCommit` the caller passed, `putRecord` also gets it, and
+ * `InvalidSwap` has two causes: the key is read to tell them apart (taken: RecordAlreadyExistsError,
+ * else the commit is stale: WriteRejectedError). Calling again after an unknown outcome is safe: the
+ * key is the same and the write is only made if absent. The plan must hold exactly one create and no
+ * updates, else TypeError.
  *
- * `delete` uses `deleteRecord`, with `swapRecord: target.cid` when given. With a CID it never
- * deletes a record that has another version: the PDS refuses (WriteRejectedError with `code`
- * `InvalidSwap`) and nothing is deleted. Without one the delete is unconditional. The reference PDS
- * treats an already-missing record as nothing to do and answers success whatever `swapRecord` says,
- * so calling again after any outcome is safe. `attempted` of the errors is `[{ uri, cid }]` with a
- * CID and empty without one. Throws TypeError when `target.uri` is not a record URI.
+ * `delete` uses `deleteRecord`, with `swapRecord: target.cid` when given, and `swapCommit` when the
+ * caller passed one. With a CID it never deletes a record that has another version: the PDS refuses
+ * (WriteRejectedError with `code` `InvalidSwap`) and nothing is deleted. Without one, and without a
+ * `swapCommit`, the delete is unconditional. The reference PDS treats an already-missing record as
+ * nothing to do and answers success whatever `swapRecord` or `swapCommit` says (checked against
+ * it and CGS), so calling again after any outcome is safe. `attempted` of the errors is
+ * `[{ uri, cid }]` with a CID and empty without one. Throws TypeError when `target.uri` is not a
+ * record URI.
  */
 export function pdsTarget(context: SessionContext, did: DidString, operation: string): WriteTarget {
   return {
     did,
-    atomic: true,
+    guardsWithHead: true,
     readHead: () => readHead(context.client, did, operation),
     recordExists: (collection, rkey) => recordExists(context.client, did, collection, rkey),
     uploadBlob: (body, mimeType) =>
@@ -184,9 +206,11 @@ export function pdsTarget(context: SessionContext, did: DidString, operation: st
   };
 }
 
-// One update to a record the caller read, and nothing else: the one plan `putRecord` can carry
-// with a check on that record alone.
-function isGuardedSingleUpdate(plan: WritePlan): boolean {
+/**
+ * Whether `plan` is one update to a record the caller read, and nothing else: the one plan
+ * `putRecord` can carry with a check on that record alone. Both targets send it that way.
+ */
+export function isGuardedSingleUpdate(plan: WritePlan): boolean {
   return (
     plan.creates.length === 0 &&
     plan.updates.length === 1 &&
@@ -246,7 +270,7 @@ async function submitApplyWrites(
   const request: WriteRequest = {
     created: creates.map((record) => record.ref),
     updated: updates.map((record) => record.ref),
-    swapCommit: plan.swapCommit,
+    ...commitOf(plan),
   };
   return submitRequest(
     operation,
@@ -291,14 +315,18 @@ async function submitGuardedUpdate(
     {
       created: [],
       updated: [record.ref],
-      swapCommit: undefined,
+      ...commitOf(plan),
       staleRecord: { uri: record.ref.uri, noun: noun ?? "record" },
     },
     async () => {
       const response = await context.client.putRecord(
         record.value as TypedLexMap<NsidString>,
         record.rkey,
-        { repo: did, ...(swapRecord === undefined ? {} : { swapRecord }) },
+        {
+          repo: did,
+          ...(swapRecord === undefined ? {} : { swapRecord }),
+          ...(plan.swapCommit === undefined ? {} : { swapCommit: plan.swapCommit }),
+        },
       );
       return [response.body];
     },
@@ -319,18 +347,13 @@ async function submitCreateOnly(
       `${operation}: a create-only write holds exactly one create and no updates on the PDS (it uses putRecord), but got ${plan.creates.length} creates and ${plan.updates.length} updates. This is a bug in the SDK.`,
     );
   }
-  if (plan.swapCommit !== undefined) {
-    throw new TypeError(
-      `${operation}: a create-only write cannot use swapCommit because it is sent with putRecord, which has no commit check, so the check would be silently dropped. Nothing was written. This is a bug in the SDK.`,
-    );
-  }
   try {
     await submitRequest(
       operation,
       {
         created: [record.ref],
         updated: [],
-        swapCommit: undefined,
+        ...commitOf(plan),
         staleRecord: undefined,
         fixedKey: true,
       },
@@ -342,6 +365,7 @@ async function submitCreateOnly(
             repo: did,
             // The lexicon allows `null` ("must not exist yet"); the client's option type leaves it out.
             swapRecord: null as unknown as string,
+            ...(plan.swapCommit === undefined ? {} : { swapCommit: plan.swapCommit }),
           },
         );
         return [response.body];
@@ -349,9 +373,24 @@ async function submitCreateOnly(
       plan.retrySafe ?? true,
     );
   } catch (error) {
-    throw error instanceof WriteRejectedError && error.code === "InvalidSwap"
-      ? toAlreadyExists(operation, record.ref.uri, error)
-      : error;
+    if (!(error instanceof WriteRejectedError && error.code === "InvalidSwap")) throw error;
+    // A taken key is the only reason `InvalidSwap` can have without a `swapCommit`; with one it may
+    // be a stale commit too, which only the key can tell apart.
+    const taken = plan.swapCommit === undefined || (await isKeyTaken(context, did, record));
+    throw taken ? toAlreadyExists(operation, record.ref.uri, error) : error;
+  }
+}
+
+// A failed read counts as not taken: the error to report is then the rejection the PDS gave.
+async function isKeyTaken(
+  context: SessionContext,
+  did: DidString,
+  { collection, rkey }: PreparedRecord,
+): Promise<boolean> {
+  try {
+    return (await recordExists(context.client, did, collection, rkey)) !== undefined;
+  } catch {
+    return false;
   }
 }
 
@@ -366,19 +405,25 @@ async function deleteRecord(
     await context.client.deleteRecord(collection, rkey, {
       repo: did,
       ...(target.cid === undefined ? {} : { swapRecord: target.cid }),
+      ...(target.swapCommit === undefined ? {} : { swapCommit: target.swapCommit }),
     });
   } catch (error) {
-    throw classifyDeleteFailure(operation, error, atUri, target.cid);
+    throw classifyDeleteFailure(operation, error, atUri, target);
   }
 }
 
 /** What one request tried to write, for messages and for the errors' `attempted`. */
-export interface WriteRequest {
+export interface WriteRequest extends CommitGuard {
   readonly created: readonly StrongRef[];
   readonly updated: readonly StrongRef[];
-  readonly swapCommit: CidString | undefined;
-  /** Set when the request is conditional on one record's CID (`putRecord` with `swapRecord`). */
-  readonly staleRecord?: { readonly uri: string; readonly noun: string } | undefined;
+  /**
+   * Set when the request is conditional on one record's CID (`putRecord` with `swapRecord`).
+   * `callerMayBeRefused` is set by the CGS target: there `InvalidSwap` is also the answer to a member
+   * who may not replace the record, so a retry may never succeed and the message must not promise it.
+   */
+  readonly staleRecord?:
+    | { readonly uri: string; readonly noun: string; readonly callerMayBeRefused?: boolean }
+    | undefined;
   /** Set for a create-only write with a fixed key (`self`), so unsafe-retry advice does not mention duplicate keys. */
   readonly fixedKey?: boolean | undefined;
   /** Who answers the request, as it reads in a message. Defaults to {@link PDS_SERVICE}. */
@@ -390,13 +435,25 @@ export const PDS_SERVICE = "the PDS";
 
 const serviceOf = (request: WriteRequest) => request.service ?? PDS_SERVICE;
 
+/** The commit guard of a plan, as the request it becomes carries it. */
+export function commitOf({ swapCommit, swapCommitFromCaller }: CommitGuard): CommitGuard {
+  return { swapCommit, swapCommitFromCaller };
+}
+
 export function toAlreadyExists(
   operation: string,
   uri: string,
   rejected: Pick<WriteRejectedError, "attempted" | "status" | "code" | "cause">,
 ): RecordAlreadyExistsError {
+  // A `cause` that is an unknown outcome means the key was found by reading back after a lost
+  // answer. That the key is taken is then only the likely reason the request failed: it may have
+  // landed and the record changed afterwards, so the message cannot say nothing was written.
+  const message =
+    rejected.cause instanceof WriteOutcomeUnknownError
+      ? `${operation}: a record already exists at ${uri} with another CID than the one this call computed, but the request got no usable answer, so it is not known whether it was refused. Most likely it was, because the key is taken: then nothing was written and the existing record is unchanged. If it was applied and the record changed afterwards, the records in \`attempted\` were written: check them (for example with com.atproto.repo.getRecord) before calling again. ${operation} never overwrites the record at ${uri}.`
+      : `${operation}: a record already exists at ${uri}, so nothing was written and the existing record is unchanged. ${operation} never overwrites the record at ${uri}.`;
   return new RecordAlreadyExistsError(
-    `${operation}: a record already exists at ${uri}, so nothing was written and the existing record is unchanged. ${operation} only creates records; it never overwrites one.`,
+    message,
     uri,
     rejected.attempted,
     { status: rejected.status, code: rejected.code },
@@ -408,7 +465,7 @@ export function classifyDeleteFailure(
   operation: string,
   error: unknown,
   uri: StrongRef["uri"],
-  cid: CidString | undefined,
+  { cid, swapCommit }: Pick<DeleteTarget, "cid" | "swapCommit">,
   service: string = PDS_SERVICE,
 ) {
   const reason = describeError(error);
@@ -422,12 +479,35 @@ export function classifyDeleteFailure(
       { cause: error },
     );
   }
-  const { status, code } = rejection;
-  const message =
-    code === "InvalidSwap" && cid !== undefined
-      ? `${operation}: ${uri} no longer has the version (CID ${cid}) that was given, so ${service} refused to delete it (HTTP ${status}: ${reason}). It was not deleted: something changed or replaced it in between. The SDK neither retries nor deletes without that check. Read the record for its current CID, or call ${operation} without \`cid\` to delete it whatever its version.`
-      : `${operation}: ${service} rejected the request (HTTP ${status}: ${reason}), so ${uri} was not deleted. Fix the cause (for example the session's permissions or a rate limit) and call again.`;
-  return new WriteRejectedError(message, attempted, rejection, { cause: error });
+  return new WriteRejectedError(
+    deleteRejection(operation, { uri, cid, swapCommit, service, ...rejection, reason }),
+    attempted,
+    rejection,
+    { cause: error },
+  );
+}
+
+function deleteRejection(
+  operation: string,
+  { uri, cid, swapCommit, service, status, code, reason }: DeleteRejection,
+): string {
+  if (code === "InvalidSwap" && swapCommit !== undefined) {
+    const record =
+      cid === undefined ? "" : `, or ${uri} no longer has the version (CID ${cid}) that was given`;
+    return `${operation}: the repository is no longer at the commit passed as \`swapCommit\`${record} (HTTP ${status}: ${reason}), so ${service} refused to delete ${uri}. It was not deleted. The SDK neither retries nor deletes without those checks. Get the repository's current commit (com.atproto.sync.getLatestCommit) and call ${operation} again with it, or without \`swapCommit\` to skip the commit check.${cid === undefined ? "" : " If the record changed, calling again with the same `cid` fails again: read the record for its current CID, or call without `cid`."}`;
+  }
+  if (code === "InvalidSwap" && cid !== undefined) {
+    return `${operation}: ${uri} no longer has the version (CID ${cid}) that was given, so ${service} refused to delete it (HTTP ${status}: ${reason}). It was not deleted: something changed or replaced it in between. The SDK neither retries nor deletes without that check. Read the record for its current CID, or call ${operation} without \`cid\` to delete it whatever its version.`;
+  }
+  return `${operation}: ${service} rejected the request (HTTP ${status}: ${reason}), so ${uri} was not deleted. Fix the cause (for example the session's permissions or a rate limit) and call again.`;
+}
+
+interface DeleteRejection extends Pick<DeleteTarget, "cid" | "swapCommit"> {
+  readonly uri: string;
+  readonly service: string;
+  readonly status: number;
+  readonly code: string | undefined;
+  readonly reason: string;
 }
 
 // The one rule for telling a refused request from an unknown outcome: the PDS answered with an
@@ -522,6 +602,9 @@ function rejectionMessage(
   code: string | undefined,
   request: WriteRequest,
 ): string {
+  if (code === "InvalidSwap" && request.swapCommitFromCaller === true) {
+    return callerCommitStale(operation, reason, status, request);
+  }
   if (code === "InvalidSwap" && request.staleRecord !== undefined) {
     return recordChanged(operation, reason, request.staleRecord, serviceOf(request));
   }
@@ -562,15 +645,49 @@ function retryAdvice(
 }
 
 // `InvalidSwap` on `putRecord` with `swapRecord`: the record no longer has the CID the caller read.
+// Through CGS it is also what a member gets for a record that has no author row (written before the
+// group was set up, or outside CGS): CGS then treats the update as a create and sends `swapRecord: null`.
+// The two causes cannot be told apart, so that message does not promise that calling again works.
 function recordChanged(
   operation: string,
   reason: string,
-  { uri, noun }: { uri: string; noun: string },
+  { uri, noun, callerMayBeRefused }: NonNullable<WriteRequest["staleRecord"]>,
   service: string,
 ): string {
+  if (callerMayBeRefused === true) {
+    return (
+      `${operation}: ${service} refused to replace ${uri} (HTTP 400: ${reason}), either because the ${noun} changed since it was read or because the caller may not replace it (a member updating a record they did not write through CGS gets this answer). ` +
+      `Nothing was written: ${uri} was not changed. The SDK neither retries nor merges. Nothing needs cleaning up. Read the ${noun} again and call once more; if it is refused again, ask a group admin to make the change.`
+    );
+  }
   return (
     `${operation}: the ${noun} changed since it was read (HTTP 400: ${reason}), so ${service} refused to replace ${uri}. ` +
     `Nothing was written: ${uri} was not changed. Other writes to the account do not cause this. The SDK neither retries nor merges. Nothing needs cleaning up. Call again to read the ${noun} afresh and try once more.`
+  );
+}
+
+// `InvalidSwap` on a request that carries the `swapCommit` the caller passed (and, for `putRecord`,
+// a `swapRecord` too, which can be the cause as well). Calling again cannot help until the caller
+// passes a newer commit, so the message says so, unlike `repositoryChanged`.
+function callerCommitStale(
+  operation: string,
+  reason: string,
+  status: number,
+  request: WriteRequest,
+): string {
+  const { staleRecord } = request;
+  const refused = staleRecord?.callerMayBeRefused === true;
+  const orRefused = refused
+    ? ", or the caller may not replace it (a member updating a record they did not write through CGS gets this answer)"
+    : "";
+  const record =
+    staleRecord === undefined
+      ? ""
+      : `, or ${staleRecord.uri} no longer has the version that was read${orRefused}`;
+  return (
+    `${operation}: the repository is no longer at the commit passed as \`swapCommit\`${record} (HTTP ${status}: ${reason}), so ${serviceOf(request)} refused the write. ` +
+    `Nothing was written: ${describeEffects(request, NOT_WRITTEN)}. Any other write to the repository since then makes the commit stale (in an organization's repository, any member's). ` +
+    `The SDK neither retries nor merges. Nothing needs cleaning up. Get the repository's current commit (com.atproto.sync.getLatestCommit), read again what the write is based on, and call again with it.${refused ? " If it is refused again, ask a group admin to make the change." : ""}`
   );
 }
 
