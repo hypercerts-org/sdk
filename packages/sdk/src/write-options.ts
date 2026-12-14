@@ -10,8 +10,13 @@ import type { DidString } from "@atproto/lex";
  * Pass the DID of an organization's repository to write to it through the Certified Group Service
  * (CGS) instead. The context must then have been created with `cgs` (see
  * {@link createSDKContext}), and the signed-in account must be a member of the group with the role
- * the operation needs; CGS enforces that, and the SDK does not check it. The operation sends one
- * request per record, so it cannot be atomic: see {@link PartialWriteError}.
+ * the operation needs; CGS enforces that, and the SDK does not check it. `createProfile`,
+ * `updateProfile`, `createOrganization` and `updateOrganization` write `app.certified.actor.profile`
+ * and `app.certified.actor.organization`, which need the `admin` role whatever the record key; a
+ * member gets HTTP 403 ({@link WriteRejectedError}), or a {@link PartialWriteError} with the 403 as
+ * `failure` when new locations were already written. CGS also restricts `app.bsky.actor.profile` to
+ * admins, which no SDK operation writes. The operation sends one request per record, so it cannot
+ * be atomic: see {@link PartialWriteError}.
  *
  * @example
  * ```ts

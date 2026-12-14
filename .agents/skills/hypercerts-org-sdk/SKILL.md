@@ -98,7 +98,7 @@ Operations are grouped by domain, each under its own subpath. Read the domain's 
 
 Things to know before opening a reference:
 
-- `createProfile` and `updateProfile` need an OAuth scope with both `create` and `update` on `app.certified.actor.profile`. With only `create` they fail with `WriteRejectedError` (403).
+- `createProfile` and `updateProfile` need an OAuth scope with both `create` and `update` on `app.certified.actor.profile`. With only `create` they fail with `WriteRejectedError` (403). Through CGS (`{ repo }`) a 403 can also mean the member is not an admin (see [references/profile.md](references/profile.md)).
 - `location: { uri }` inside a location is a link to external data; a whole location given as `{ uri }` in `createActivity` reuses an existing record.
 - `createOrganization` takes the name, avatar, banner and website in `profileIfMissing`, not in `organization`, and an existing location as `{ uri }`, never a bare string.
 - Social create functions take the **subject**: `subject: { did }` for an account, `subject: { uri }` (a full record URI) for a record, and `via: { uri }`. Undo functions (`unlike`, `unrepost`, `unfollowAccount`, `unfollowEntity`) take **your own like, repost or follow record**, the `{ uri, cid }` the create function returned (`{ like: liked }`, `{ repost }`, `{ follow }`), not the subject, and return `void`. Keep what the create function returned. The delete functions are stricter: they take only `{ uri, cid? }` and reject a whole create result; see [Pitfalls](#pitfalls).

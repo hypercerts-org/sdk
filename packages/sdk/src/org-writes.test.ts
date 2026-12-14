@@ -4,7 +4,7 @@ import { createActivity, createRights, updateActivity } from "./activity/index.j
 import { createProfile } from "./actor/index.js";
 import { awardBadge, respondToBadgeAward } from "./badge/index.js";
 import { addActivityToCollection, createCollection } from "./collection/index.js";
-import { PartialWriteError, RecordAlreadyExistsError } from "./errors.js";
+import { PartialWriteError, RecordAlreadyExistsError, WriteRejectedError } from "./errors.js";
 import { createOrganization, OrganizationAlreadyExistsError } from "./organization/index.js";
 import { like, unlike } from "./social/index.js";
 import { fakeCgs, ORG } from "./test-utils/fake-cgs.js";
@@ -339,6 +339,48 @@ describe("writes with { repo: orgDid }", () => {
     );
 
     expect(error.name).toBe("ProfileAlreadyExistsError");
+  });
+
+  it("createProfile as a member is refused with 403, as profile records need the admin role", async () => {
+    const cgs = fakeCgs({ member: true });
+
+    const error = await createProfile(cgs.context, { displayName: "New" }, { repo }).catch(
+      (e) => e,
+    );
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 403 });
+    expect(cgs.store.size).toBe(0);
+  });
+
+  it("createOrganization as a member keeps the new location it wrote and reports the 403 as the PartialWriteError's failure", async () => {
+    const cgs = fakeCgs({
+      member: true,
+      records: { [`at://${ORG}/${PROFILE}/self`]: { $type: PROFILE, displayName: "Acme" } },
+    });
+
+    const error = await createOrganization(
+      cgs.context,
+      {
+        organization: {
+          location: {
+            lpVersion: "1.0",
+            srs: "http://www.opengis.net/def/crs/OGC/1.3/CRS84",
+            name: "HQ",
+            locationType: "coordinate-decimal",
+            location: { string: "27.47,90.17" },
+          },
+        },
+      },
+      { repo },
+    ).catch((e) => e);
+
+    expect(error).toBeInstanceOf(PartialWriteError);
+    expect(error.failure).toBeInstanceOf(WriteRejectedError);
+    expect(error.failure).toMatchObject({ status: 403 });
+    expect(error.written.map((ref: { uri: string }) => ref.uri)).toEqual([
+      expect.stringContaining(`at://${ORG}/app.certified.location/`),
+    ]);
   });
 
   it("like and unlike act on the org's repo: unlike deletes with swapRecord", async () => {

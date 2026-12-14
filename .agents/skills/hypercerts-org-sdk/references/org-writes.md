@@ -2,7 +2,7 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup and error handling. This applies to every write operation in every domain; the operation's own reference describes its input.
 
-An organization's repository is written through the Certified Group Service (CGS). The signed-in account must be a **member** of the group, with the role the operation needs (CGS decides, the SDK does not check it).
+An organization's repository is written through the Certified Group Service (CGS). The signed-in account must be a **member** of the group, with the role the operation needs (CGS decides, the SDK does not check it). `createProfile`, `updateProfile`, `createOrganization` and `updateOrganization` write `app.certified.actor.profile` and `app.certified.actor.organization`, which need the `admin` role whatever the record key, so they throw `WriteRejectedError` (`status` 403) for a member, or `PartialWriteError` with the 403 as `failure` when the call had already written new locations (read `written` before trying again; see [`PartialWriteError`](#partialwriteerror)). CGS also restricts `app.bsky.actor.profile` to admins; no SDK operation writes it.
 
 ## Setup
 
@@ -48,7 +48,7 @@ Scopes the key needs: `repo:<collection>?action=create|update|delete` per record
 - The key is a secret: never in a browser (`createSDKContext` throws a `TypeError`), never logged. Errors name only `cgsk_<ref>`.
 - Without `{ repo }` the call throws a `TypeError` before any request, even if you also passed a `client`: a key context never writes to a PDS.
 - No token is asked for from a PDS, so one request per CGS call.
-- 401 (`WriteRejectedError`): the key is unknown, revoked, or for another group. CGS does not say which. 403: the message says whether the key lacks a scope (it names it) or its member's role does not allow the write (for example replacing another member's record needs admin, or the member left the group).
+- 401 (`WriteRejectedError`): the key is unknown, revoked, or for another group. CGS does not say which. 403: the message says whether the key lacks a scope (it names it) or its member's role does not allow the write (for example replacing another member's record or writing a profile or organization record needs admin, or the member left the group).
 - A later record outside the key's scopes makes a `PartialWriteError`; the earlier records stay.
 
 ## Calls
@@ -73,7 +73,7 @@ Records get URIs in the organization's repo. A `{ uri }` you reference can be an
 - **Not atomic.** One request per record, creates first (supporting records before the records that point at them), updates last. If a write fails after at least one record landed, the call throws `PartialWriteError`; if none landed it throws that write's own error (`WriteRejectedError`, `WriteOutcomeUnknownError`, ...).
 - **`swapCommit` is never sent.** `createOrganization`, a new Activity in `addActivityToCollection` / `addActivityToProject`, and `updateOrganization` / `updateCollection` / `updateActivity` / `updateProject` / `updateAttachment` / `addCollectionItems` when creating new supporting records or inline items lose that repository-wide guard. The updated record is still guarded by its own version (`swapRecord`), and `createOrganization` still reports a concurrent creation, because its keys are fixed.
 - **Taken keys** (a chosen key such as a vocabulary tag's) are detected by reading the organization's PDS before the write (and again after an unknown outcome), so they still throw `RecordAlreadyExistsError`. Two calls racing for the same key can both pass the check.
-- **Delete and undo functions** (`deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`, `deleteAttachment`, `unlike`, ...) take the organization's own record and are safe to repeat: a second delete that CGS refuses to a non-admin counts as done when the record is gone.
+- **Delete and undo functions** (`deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`, `deleteAttachment`, `unlike`, ...) take the organization's own record and are safe to repeat: deleting a record that is already gone counts as deleted.
 - Blobs go to the organization's repo, so its records never point at blobs the repo does not have.
 
 ## `PartialWriteError`

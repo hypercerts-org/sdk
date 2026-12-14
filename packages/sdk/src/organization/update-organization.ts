@@ -172,7 +172,9 @@ const PATCH_FIELDS = [
  *   uploaded blobs are not rolled back.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
- * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
+ * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including HTTP 403 for a
+ *   member who is not an admin when writing through CGS (calling again does not help until the
+ *   account has the `admin` role), and
  *   `code: "InvalidSwap"` when `organization.cid` does not match, when it is given and the
  *   organization does not exist, or when the organization (or repo, when also creating new
  *   locations) changed concurrently. Nothing was written. Without `organization`, call again to
@@ -209,6 +211,12 @@ const PATCH_FIELDS = [
  * (`{ repo: orgDid }`), writes go one record per request without `swapCommit` (though
  * `swapRecord` still guards an update of the organization record, and a mid-batch failure throws
  * {@link PartialWriteError}).
+ *
+ * Through CGS the signed-in account (or the API key's member) must have the `admin` role: CGS allows
+ * only an admin to create or update `app.certified.actor.organization` records, so a member is
+ * refused with HTTP 403. The SDK does not check the role. New locations are not admin-only and are
+ * written before the organization, so a member's call that creates some can end in
+ * {@link PartialWriteError}, with the 403 as `failure`.
  *
  * @example
  * ```ts

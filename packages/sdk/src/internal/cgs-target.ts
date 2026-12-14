@@ -154,9 +154,8 @@ interface Step {
  *   and without the check the read-back above could not tell a record that was already there from
  *   one this call wrote. Two racing calls can still both pass it.
  * - Advice to call again is given only when every create has a fixed key (see `retrySafeOnCgs`).
- * - `delete` sends `swapRecord` when `target.cid` is given. A member who deletes a record that is
- *   already gone gets HTTP 403 (CGS then checks admin rights), so on a 403 the record is read back
- *   and its absence counts as success.
+ * - `delete` sends `swapRecord` when `target.cid` is given. A 403 on a delete is reported as
+ *   `WriteRejectedError`, with no read-back.
  * - Never retries. Failure classification is shared with `pdsTarget`.
  * - A failure to get the credential (the service-auth token) throws ServiceAuthError before
  *   anything is sent for that request.
@@ -389,18 +388,7 @@ export function cgsTarget(
       });
     } catch (error) {
       const failure = classifyDeleteFailure(operation, error, parsed.atUri, cid, CGS_SERVICE);
-      if (failure instanceof WriteRejectedError && failure.status === 403) {
-        if (await isGone(parsed.collection, parsed.rkey)) return;
-      }
       throw explainRefusal(failure, { action: "delete", collection: parsed.collection });
-    }
-  }
-
-  async function isGone(collection: PreparedRecord["collection"], rkey: PreparedRecord["rkey"]) {
-    try {
-      return (await target.recordExists(collection, rkey)) === undefined;
-    } catch {
-      return false;
     }
   }
 

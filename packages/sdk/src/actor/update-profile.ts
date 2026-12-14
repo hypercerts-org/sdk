@@ -98,7 +98,9 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *   `avatar` or `banner` upload, the uploaded blobs are not rolled back.
  * @throws {@link ServiceAuthError} For organization writes through CGS, the signed-in account's PDS
  *   could not issue a service-auth token.
- * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
+ * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including HTTP 403 for a
+ *   member who is not an admin when writing through CGS (calling again does not help until the
+ *   account has the `admin` role), and
  *   `code: "InvalidSwap"` when `profile.cid` does not match, when it is given and the profile does
  *   not exist, or when the profile changed (or was created) concurrently. Nothing was written.
  *   Without `profile`, call again to read afresh; a stale `profile.cid` fails again, so call again
@@ -124,6 +126,10 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  * Uses `putRecord` guarded by `swapRecord` (the existing CID when updating, or `null` when creating
  * on the account's own PDS), so unrelated writes to the repository do not conflict. With OAuth, the
  * session needs both `create` and `update` permissions on `app.certified.actor.profile`.
+ *
+ * Through CGS (`{ repo: orgDid }`) the signed-in account (or the API key's member) must have the
+ * `admin` role: CGS allows only an admin to create or update `app.certified.actor.profile`
+ * records, so a member is refused with HTTP 403. The SDK does not check the role.
  *
  * @example
  * ```ts

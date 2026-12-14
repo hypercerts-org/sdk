@@ -59,9 +59,21 @@ export interface FakeCgsOptions {
    * `X-API-Key` and no `Authorization`, and the account's PDS is never asked for a token.
    */
   apiKey?: string;
-  /** The caller is a member, not an admin: deleting a record that has no author row answers 403, as CGS does. */
-  memberDeletes?: boolean;
+  /**
+   * The caller is a member, not an admin (the default caller is an admin, who may do everything).
+   * As CGS does for a member: deleting a record that is already gone answers 200 and touches nothing;
+   * deleting an existing record that the caller did not write through this fake (every seeded
+   * record) answers 403; and any write to a profile or organization collection answers 403.
+   */
+  member?: boolean;
 }
+
+/** The collections whose records only an admin may create, update or delete, whatever the key. */
+const ADMIN_ONLY_COLLECTIONS: ReadonlySet<string> = new Set([
+  "app.bsky.actor.profile",
+  "app.certified.actor.profile",
+  "app.certified.actor.organization",
+]);
 
 /**
  * A fake Certified Group Service with the account's PDS (which issues service-auth tokens) and the
@@ -81,6 +93,8 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
   const requests: CgsRequest[] = [];
   const tokens: IssuedToken[] = [];
   const used = new Set<string>();
+  /** The records a member wrote through this fake, which a member may delete again. */
+  const writtenByCaller = new Set<string>();
   /** Every request, in order, as `<host> <method>`, so a test can see order across services. */
   const calls: string[] = [];
   let tokenCount = 0;
@@ -200,6 +214,8 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
     if (body?.swapCommit !== undefined) throw new Error("the SDK must never send swapCommit");
     const uri = `at://${repo}/${collection}/${rkey}`;
     const current = store.get(uri);
+    const memberAnswer = answerMember(method, collection, uri);
+    if (memberAnswer !== undefined) return memberAnswer;
     if (method.endsWith("createRecord")) {
       if (current !== undefined) {
         return json(502, { error: "UpstreamFailure", message: "upstream request failed" });
@@ -212,9 +228,6 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
       }
       return put(uri, record);
     }
-    if (current === undefined && options.memberDeletes) {
-      return json(403, { error: "Forbidden", message: "requires admin" });
-    }
     if (swapRecord !== undefined && swapRecord !== current?.cid) {
       return json(400, { error: "InvalidSwap", message: `Record was at ${current?.cid}` });
     }
@@ -222,9 +235,20 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
     return json(200, {});
   }
 
+  /** What CGS answers a member who may not make this write; `undefined` when the write goes on. */
+  function answerMember(method: string, collection: string, uri: string): Response | undefined {
+    if (options.member !== true) return undefined;
+    const refused = () => json(403, { error: "Forbidden", message: "requires admin" });
+    if (ADMIN_ONLY_COLLECTIONS.has(collection)) return refused();
+    if (!method.endsWith("deleteRecord")) return undefined;
+    if (!store.has(uri)) return json(200, {});
+    return writtenByCaller.has(uri) ? undefined : refused();
+  }
+
   async function put(uri: string, record: LexMap): Promise<Response> {
     const cid = await cidOf(record);
     store.set(uri, { cid, value: record });
+    writtenByCaller.add(uri);
     return json(200, { uri, cid });
   }
 

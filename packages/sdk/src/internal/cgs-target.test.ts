@@ -469,22 +469,21 @@ describe("cgsTarget.delete", () => {
     expect(cgs.store.has(uriOf(r))).toBe(true);
   });
 
-  it("treats a member's 403 on a record that is already gone as success", async () => {
+  it("succeeds when a member deletes a record that is already gone, with one request and no read-back", async () => {
     const r = await rec();
-    const cgs = fakeCgs({ memberDeletes: true });
+    const cgs = fakeCgs({ member: true });
 
     await expect(target(cgs).delete({ uri: uriOf(r), cid: r.ref.cid })).resolves.toBeUndefined();
-    expect(cgs.calls.filter((call) => call.startsWith("org"))).toEqual([
-      "org com.atproto.repo.getRecord",
+
+    expect(cgs.calls.filter((call) => call.startsWith("cgs"))).toEqual([
+      "cgs app.certified.group.repo.deleteRecord",
     ]);
+    expect(cgs.calls.filter((call) => call.startsWith("org"))).toEqual([]);
   });
 
-  it("keeps the 403 when the record still exists", async () => {
+  it("reports a member's 403 as WriteRejectedError without reading the record back", async () => {
     const r = await rec();
-    const cgs = fakeCgs({
-      records: { [uriOf(r)]: r.value },
-      answer: () => json(403, { error: "Forbidden", message: "requires admin" }),
-    });
+    const cgs = fakeCgs({ member: true, records: { [uriOf(r)]: r.value } });
 
     const error = await target(cgs)
       .delete({ uri: uriOf(r) })
@@ -492,6 +491,8 @@ describe("cgsTarget.delete", () => {
 
     expect(error).toBeInstanceOf(WriteRejectedError);
     expect(error.status).toBe(403);
+    expect(cgs.calls.filter((call) => call.startsWith("org"))).toEqual([]);
+    expect(cgs.store.has(uriOf(r))).toBe(true);
   });
 });
 

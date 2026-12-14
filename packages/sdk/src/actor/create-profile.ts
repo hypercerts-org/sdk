@@ -91,6 +91,10 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * the write and are not rolled back if it fails, including when the profile already exists; see
  * {@link uploadBlob}.
  *
+ * With `{ repo }` (through CGS) the signed-in account, or the API key's member, must have the
+ * `admin` role: CGS allows only an admin to create `app.certified.actor.profile` records, so a
+ * member is refused with HTTP 403 ({@link WriteRejectedError}). The SDK does not check the role.
+ *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated.
  * @param input - The profile's data. See {@link ProfileInput}.
@@ -112,7 +116,8 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * @throws {@link Error} If the client is not authenticated, or an image upload fails.
  * @throws {@link ProfileAlreadyExistsError} If the account already has a profile. Nothing was
  * changed.
- * @throws {@link WriteRejectedError} If the PDS rejected the write for another reason (HTTP 4xx).
+ * @throws {@link WriteRejectedError} If the PDS or CGS rejected the write for another reason
+ * (HTTP 4xx). Through CGS that includes HTTP 403 for a member who is not an admin.
  * @throws {@link WriteOutcomeUnknownError} If there was no usable answer from the PDS. Calling again
  * is safe: the profile is only created if absent, so the call either creates it or throws
  * {@link ProfileAlreadyExistsError}, which then means the profile exists, most likely from the
