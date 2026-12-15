@@ -17,7 +17,16 @@ import {
   deleteBadgeDefinition,
 } from "../src/badge/index.js";
 import { createCollection, deleteCollection } from "../src/collection/index.js";
-import { createAttachment, deleteAttachment } from "../src/context-records/index.js";
+import {
+  createAcknowledgement,
+  createAttachment,
+  createEvaluation,
+  createMeasurement,
+  deleteAcknowledgement,
+  deleteAttachment,
+  deleteEvaluation,
+  deleteMeasurement,
+} from "../src/context-records/index.js";
 import { deleteOrganization, updateOrganization } from "../src/organization/index.js";
 import { createProject, deleteProject } from "../src/project/index.js";
 import { readE2eEnv } from "./env.js";
@@ -168,6 +177,42 @@ describe("deleting records", () => {
         return { uri: res.uri, cid: res.cid };
       },
       del: (ref: DeleteTarget) => deleteAttachment(user.context, { attachment: ref }),
+    },
+    {
+      name: "deleteMeasurement",
+      create: async (): Promise<Ref> => {
+        const res = await createMeasurement(user.context, {
+          metric: unique("Measurement to delete"),
+          unit: "trees",
+          value: "500",
+          subjects: [{ uri: otherActivity.uri }],
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteMeasurement(user.context, { measurement: ref }),
+    },
+    {
+      name: "deleteEvaluation",
+      create: async (): Promise<Ref> => {
+        const res = await createEvaluation(user.context, {
+          evaluators: [{ did: user.did }],
+          summary: unique("Evaluation to delete"),
+          subject: { uri: otherActivity.uri },
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteEvaluation(user.context, { evaluation: ref }),
+    },
+    {
+      name: "deleteAcknowledgement",
+      create: async (): Promise<Ref> => {
+        const res = await createAcknowledgement(user.context, {
+          subject: { uri: otherActivity.uri },
+          acknowledged: true,
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteAcknowledgement(user.context, { acknowledgement: ref }),
     },
     // The profile and organization are singletons at `self`: their delete takes only `{ cid }`.
     {

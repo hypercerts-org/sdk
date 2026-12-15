@@ -8,10 +8,16 @@ Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling
 | `updateAttachment`      | updates `org.hypercerts.context.attachment` | `{ uri, cid, subjects?, location?, description?, tags? }`    |
 | `deleteAttachment`      | deletes `org.hypercerts.context.attachment` | `void`                                                        |
 | `createMeasurement`     | `org.hypercerts.context.measurement`     | `{ uri, cid, subjects?, locations? }`                            |
+| `updateMeasurement`     | updates `org.hypercerts.context.measurement` | `{ uri, cid, locations? }`                                   |
+| `deleteMeasurement`     | deletes `org.hypercerts.context.measurement` | `void`                                                       |
 | `createEvaluation`      | `org.hypercerts.context.evaluation`      | `{ uri, cid, subject?, measurements?, location? }`              |
+| `updateEvaluation`      | updates `org.hypercerts.context.evaluation` | `{ uri, cid, measurements?, location? }`                     |
+| `deleteEvaluation`      | deletes `org.hypercerts.context.evaluation` | `void`                                                       |
 | `createAcknowledgement` | `org.hypercerts.context.acknowledgement` | `{ uri, cid, subject, context? }`                               |
+| `updateAcknowledgement` | updates `org.hypercerts.context.acknowledgement` | `{ uri, cid }`                                          |
+| `deleteAcknowledgement` | deletes `org.hypercerts.context.acknowledgement` | `void`                                                  |
 
-None of the four results has a top-level `created`, because the record is always new. A measurement nested in an evaluation (`evaluation.measurements[i]`) does carry `created`, because it can be reused. Each nested reference in a result is `{ uri, cid, created }`: `created: false` for an existing `{ uri }` record, with the CID it was pinned at.
+None of the four create results has a top-level `created`, because the record is always new. A measurement nested in an evaluation (`evaluation.measurements[i]`) does carry `created`, because it can be reused. Each nested reference in a result is `{ uri, cid, created }`: `created: false` for an existing `{ uri }` record, with the CID it was pinned at.
 
 All four create functions write a TID-keyed record to the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)). `createAttachment`, `createMeasurement` and `createEvaluation` also create the new locations, tags and measurements they are given, in the same write as the record. This is one `applyWrites`: all of it exists, or none. With nothing new to create, the call is a write of one record. For the location and tag fields see [location.md](location.md) and [tag.md](tag.md).
 
@@ -137,7 +143,9 @@ await createAcknowledgement(context, {
 | `context`, `comment` | acknowledgement | `string \| { uri }`, `string` | |
 | `createdAt` | all | ISO 8601 | Defaults to the time of the call. Nested new records get the call's time. |
 
-Not supported: `shortDescriptionFacets` (on `createAttachment`) and `commentFacets`.
+On update, `subjects` (measurement), `subject` (evaluation, acknowledgement) and an acknowledgement's `context` are fixed (see [Updating measurements, evaluations and acknowledgements](#updating-measurements-evaluations-and-acknowledgements)), and `createdAt` is never changed.
+
+Not supported: `shortDescriptionFacets` (on `createAttachment`) and `commentFacets` (no operation takes it; `updateMeasurement` removes stored ones when `comment` changes).
 
 ## Failures
 
@@ -214,10 +222,88 @@ await deleteAttachment(context, { attachment: { uri, cid } }); // `cid` optional
 - Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createAttachment`: `{ attachment: created }` throws `TypeError` when the result has `subjects`, `location`, `description` or `tags` (it has them when the input had them). `{ uri, cid }` always works.
 - Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
+## Updating measurements, evaluations and acknowledgements
+
+`updateMeasurement`, `updateEvaluation` and `updateAcknowledgement` rewrite one record of your repo (or an organization's with `{ repo: orgDid }`) and work like `updateAttachment`: the record is `{ uri, cid? }` (not the whole create result), omitted fields keep their value, `null` clears an optional field, and a required field cannot be `null`. At least one field besides the record must be passed (passing a field's stored value is allowed). `createdAt` and fields the SDK does not know are kept. `cid` and `InvalidSwap` behave as in [`updateAttachment`](#updateattachment): a stale `cid` always fails, so pass the current one or none.
+
+- **The subject is fixed.** `subjects` (measurement), `subject` (evaluation, acknowledgement) and an acknowledgement's `context` are not inputs of these updates: passing one throws `TypeError`. They say what the record is about, so something else is a new record (create it, delete the old one if it is wrong). A pinned subject is not re-pinned to a newer version of its record.
+- **Nothing that points at the record is updated.** A record that holds a strong reference to the updated one (an Evaluation's `measurements`, an Acknowledgement's `subject`) keeps the CID it had; the SDK neither finds nor warns about such records. To point an Evaluation at an updated measurement, call `updateEvaluation` with `measurements` listing it as `{ uri }`. The list replaces the stored one (pass every measurement you want to keep), and every `{ uri }` is read and pinned at its current CID, also one the Evaluation already lists.
+- `{ uri }` values (`locations`, `measurements`, `location`) are strong references: read, CID pinned, an unreadable one stops the call (`RecordResolutionError`). `measurers`, `evaluators`, `methodURI` and `evidenceURI` are not references: accounts and URIs are stored as given and never looked up or fetched. New location or measurement data is created in the same `applyWrites` (guarded by the repository's latest commit on your own repo), as in `updateAttachment`. Without new records the update is one `putRecord` with `swapRecord`.
+
+### `updateMeasurement`
+
+```ts
+import { updateMeasurement } from "@hypercerts-org/sdk/context";
+
+const updated = await updateMeasurement(context, {
+  measurement: { uri: measurement.uri, cid: measurement.cid },
+  value: "1300.25", // a decimal string, never a number
+  endDate: "2026-09-30T00:00:00.000Z",
+  evidenceURI: null, // clears it
+  locations: [{ uri: existingLocationUri }, newLocationData], // replaces the list
+});
+updated.locations; // [{ uri, cid, created: false }, { uri, cid, created: true }]
+```
+
+- `metric`, `unit`, `value`: replace; cannot be `null`. `value` must be a decimal string.
+- `startDate`, `endDate`, `methodType`, `methodURI`, `evidenceURI`, `measurers` (`{ did }[]`), `comment`: value | `null`. An `endDate` before the record's `startDate` throws `TypeError` when the call sets either date; a reversed range the record already has is not checked.
+- `locations`: (new location | `{ uri }`)[] | `null`, at most 100; `[]` stores an empty list, only `null` removes the field.
+- Changing or clearing `comment` removes the stored `commentFacets`, so no stale byte offsets are left.
+
+### `updateEvaluation`
+
+```ts
+import { updateEvaluation } from "@hypercerts-org/sdk/context";
+
+const updated = await updateEvaluation(context, {
+  evaluation: { uri: evaluation.uri, cid: evaluation.cid },
+  summary: "The restoration exceeds its stated targets.",
+  score: { min: "0", max: "5", value: "4.6" }, // replaces the stored score; `null` clears it
+  content: [{ blobCid: keptReportCid }, newReportFile, "https://example.org/report"],
+  measurements: [{ uri: measurement.uri }, { metric: "Trees planted", unit: "trees", value: "500" }],
+});
+updated.measurements; // [{ uri, cid, created: false }, { uri, cid, created: true }]
+```
+
+- `evaluators` (`{ did }[]`) and `summary`: replace; cannot be `null`.
+- `content`: (`Blob`/`File` | URL string | `{ blobCid }`)[] | `null`, as in `updateAttachment`: replaces the list in order, `{ blobCid }` keeps a file already stored in this Evaluation (a CID that is not stored there throws `TypeError` before any upload), `[]` stores an empty list.
+- `measurements`: (new measurement | `{ uri }` of a measurement)[] | `null`, at most 100. A new measurement is created by every call; it takes the same fields as in `createEvaluation`.
+- `score`: `{ min, max, value }` decimal strings, `value` from `min` to `max`, | `null`. `location`: new location | `{ uri }` | `null`.
+
+### `updateAcknowledgement`
+
+```ts
+import { updateAcknowledgement } from "@hypercerts-org/sdk/context";
+
+await updateAcknowledgement(context, {
+  acknowledgement: { uri: acknowledgement.uri, cid: acknowledgement.cid },
+  acknowledged: false, // records a rejection; `null` is not allowed
+  comment: "No longer part of our collection.", // `null` clears it
+});
+```
+
+Returns `{ uri, cid }`. Only `acknowledged` and `comment` can change; it reads nothing but the Acknowledgement and sends one `putRecord`. To withdraw an acknowledgement completely, delete it instead.
+
+## Deleting measurements, evaluations and acknowledgements
+
+```ts
+import { deleteAcknowledgement, deleteEvaluation, deleteMeasurement } from "@hypercerts-org/sdk/context";
+
+await deleteMeasurement(context, { measurement: { uri, cid } }); // `cid` optional: guards with swapRecord
+await deleteEvaluation(context, { evaluation: { uri, cid } });
+await deleteAcknowledgement(context, { acknowledgement: { uri, cid } });
+```
+
+- Each deletes only that record and returns `void`. Nothing cascades and nothing checks who points at it: an Evaluation that lists a deleted measurement, or an Acknowledgement of a deleted Evaluation, keeps a reference that no longer resolves. Delete or update those yourself.
+- Deleting an acknowledgement removes it; `acknowledged: false` (via `updateAcknowledgement`) keeps it as a rejection.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole create result: `{ acknowledgement: created }` always throws `TypeError` (the result has `subject`), and the others when the result has `subjects`, `locations`, `subject`, `measurements` or `location`.
+- Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`. In an organization (`{ repo }`), deleting a record another member created needs the `admin` role.
+
 ## Pitfalls
 
 - `subjects: ["at://..."]` and `subject: "at://..."` throw. Wrap it: `{ uri: "at://..." }`.
 - `value: 5` and `score: { value: 3 }` throw. Pass strings.
 - A new measurement inside `createEvaluation` is created every call; to attach an existing measurement pass `{ uri }`. A `{ uri }` of an Activity in `measurements` throws.
 - An acknowledgement's `context` string is not read or pinned. Pass `{ uri }` to pin the version.
+- `updateMeasurement`/`updateEvaluation`/`updateAcknowledgement` with `subjects`, `subject` or `context` throws; there is no way to re-point a record. Create a new one.
 - A `File` with no `type` cannot be uploaded: wrap it, `new Blob([file], { type: "application/pdf" })`.

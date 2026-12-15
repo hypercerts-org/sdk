@@ -22,6 +22,7 @@ export type {
   VocabularyTagInput,
 } from "../tag/build-tag.js";
 export type { WriteOptions } from "../write-options.js";
+export type { KeptContentBlob, UpdateContentItem } from "./content-patch.js";
 export {
   type AcknowledgementInput,
   type CreateAcknowledgementResult,
@@ -43,8 +44,18 @@ export {
   type MeasurementEntryResult,
   type MeasurementInput,
 } from "./create-measurement.js";
+export {
+  type DeleteAcknowledgementInput,
+  deleteAcknowledgement,
+} from "./delete-acknowledgement.js";
 export { type DeleteAttachmentInput, deleteAttachment } from "./delete-attachment.js";
+export { type DeleteEvaluationInput, deleteEvaluation } from "./delete-evaluation.js";
+export { type DeleteMeasurementInput, deleteMeasurement } from "./delete-measurement.js";
 export type { EvaluationScore } from "./score.js";
+export {
+  type UpdateAcknowledgementInput,
+  updateAcknowledgement,
+} from "./update-acknowledgement.js";
 export {
   type KeptAttachmentBlob,
   type UpdateAttachmentContentItem,
@@ -52,3 +63,13 @@ export {
   type UpdateAttachmentResult,
   updateAttachment,
 } from "./update-attachment.js";
+export {
+  type UpdateEvaluationInput,
+  type UpdateEvaluationResult,
+  updateEvaluation,
+} from "./update-evaluation.js";
+export {
+  type UpdateMeasurementInput,
+  type UpdateMeasurementResult,
+  updateMeasurement,
+} from "./update-measurement.js";

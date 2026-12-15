@@ -119,7 +119,8 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * `com.atproto.repo.getRecord`) before deciding what to do. The one exception is a delete function
  * (`deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`,
  * `deleteBadgeDefinition`, `deleteBadgeResponse`, `deleteAttachment`, `deleteContribution`,
- * `deleteContributorInformation`, `deleteRights`, `deleteProfile`,
+ * `deleteContributorInformation`, `deleteRights`, `deleteMeasurement`, `deleteEvaluation`,
+ * `deleteAcknowledgement`, `deleteProfile`,
  * `deleteOrganization`, `unlike`, `unrepost`, `unfollowAccount`, `unfollowEntity`) called without
  * `cid`: its `attempted` is empty, because a reference needs a CID, and the message names the
  * record's URI. Calling a delete function again is safe, except `deleteProfile` and
@@ -137,11 +138,12 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * first.
  *
  * `updateProfile`, `updateOrganization`, `updateActivity`, `updateProject`, `updateAttachment`,
- * `updateContribution`, `updateContributorInformation`, `updateRights` and `updateBadgeDefinition`
- * are not safe to repeat either, for another reason: a repeat reads the stored record again and
- * applies your patch to it, so it applies the change a second time if the first attempt succeeded,
- * and creates any new supporting records (new locations, tags or Activities) again under new keys.
- * Read the record with `com.atproto.repo.getRecord` first.
+ * `updateContribution`, `updateContributorInformation`, `updateRights`, `updateBadgeDefinition`,
+ * `updateMeasurement`, `updateEvaluation` and `updateAcknowledgement` are not safe to repeat
+ * either, for another reason: a repeat reads the stored record again and applies your patch to it,
+ * so it applies the change a second time if the first attempt succeeded, and creates any new
+ * supporting records (new locations, tags or Activities) again under new keys. Read the record
+ * with `com.atproto.repo.getRecord` first.
  *
  * `deleteProfile` and `deleteOrganization` are safe to repeat only when called with `cid`. Without
  * it, if the first attempt deleted the record and another writer has since created a new one at
@@ -157,7 +159,8 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  *   so a retry either creates everything or is refused because the organization exists.
  * - `deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`,
  *   `deleteBadgeDefinition`, `deleteBadgeResponse`, `deleteAttachment`, `deleteContribution`,
- *   `deleteContributorInformation`, `deleteRights`, `unlike`, `unrepost`,
+ *   `deleteContributorInformation`, `deleteRights`, `deleteMeasurement`, `deleteEvaluation`,
+ *   `deleteAcknowledgement`, `unlike`, `unrepost`,
  *   `unfollowAccount` and `unfollowEntity`: they only delete, see their TSDoc.
  * - `removeCollectionItems`: it only removes. A retry reads the Collection again and writes nothing
  *   (`removed: 0`) if the first attempt removed the items, or is refused with `"InvalidSwap"` if
