@@ -89,7 +89,7 @@
   },
   "peerDependencies": {
     "@atproto/lex": "^0.4.8",
-    "@hypercerts-org/lexicon": "^2.0.1"
+    "@hypercerts-org/lexicon": "^2.1.0"
   },
   "devDependencies": {
     "@atproto-labs/identity-resolver": "0.4.13",

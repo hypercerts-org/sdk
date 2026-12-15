@@ -78,6 +78,6 @@ With rootless Docker, AiaB's `seed` step also fails to read its private state (`
 
 ## CI
 
-[`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml) runs the same steps on a GitHub-hosted Ubuntu runner: it clones AiaB and the CGS at their pinned commits, adds the CGS to AiaB, creates and seeds a sandbox, starts the relay, runs `pnpm test:e2e` and destroys the sandbox. It runs on every pull request (again on each push to it) and by hand (`workflow_dispatch`). It does not run on pushes to `main`.
+[`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml) runs the same steps on a GitHub-hosted Ubuntu runner: it clones AiaB and the CGS at their pinned commits, adds the CGS to AiaB, creates and seeds a sandbox, starts the relay, runs `pnpm test:e2e` and destroys the sandbox. It runs on every pull request (again on each push to it), on every push to `main`, and by hand (`workflow_dispatch`). A newer push to a pull request cancels the older run for it; runs for `main` and by hand are never cancelled.
 
 The CGS image is built on the runner (about three minutes). To test against a newer AiaB or CGS, change `AIAB_SHA` or `CGS_SHA` in the workflow and run it by hand.

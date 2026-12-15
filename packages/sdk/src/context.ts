@@ -15,8 +15,9 @@ import { assertSigner, type Signer } from "./signature/signer.js";
  *
  * @example
  * ```ts
- * import { createAttachment } from "@hypercerts-org/sdk/<domain>"; // not implemented yet
+ * import { createAttachment } from "@hypercerts-org/sdk/context";
  *
+ * // `context` comes from createSDKContext; `input` is the Attachment to write.
  * await createAttachment(context, input);
  * ```
  */

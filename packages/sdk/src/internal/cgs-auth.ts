@@ -1,7 +1,8 @@
 // How one request to the Certified Group Service (CGS) is authenticated. `cgsTarget` picks one
 // `CgsRequestAuth` when it is built and never switches, so a key context never asks a PDS for a
 // token and a session context never sends a key.
-import { type Client, type DidString, l, type NsidString } from "@atproto/lex";
+import type { Client, DidString, NsidString } from "@atproto/lex";
+import { com } from "@hypercerts-org/certified-group-service";
 import type { ResolvedCgsConfig, SDKContext } from "../context.js";
 import { ServiceAuthError } from "../errors.js";
 import { describeError } from "./describe.js";
@@ -19,14 +20,9 @@ const SERVICE_ID = "certified_group_service";
  */
 const scopeFor = (cgsDid: string, lxm: string) => `rpc:${lxm}?aud=${cgsDid}%23${SERVICE_ID}`;
 
-// `com.atproto.server.getServiceAuth` is not among the lexicons bundled with `Client`. `aud` is a
-// plain string here, not format "did": the PDS accepts a `did:web:host#service` reference (and a
-// scope can only name that form), which the `did` format would refuse before the request is sent.
-const getServiceAuth = l.query(
-  "com.atproto.server.getServiceAuth",
-  l.params({ aud: l.string(), lxm: l.string({ format: "nsid" }) }),
-  l.jsonPayload({ token: l.string() }),
-);
+// `aud` must stay a plain string in the package's definition: a `did:web:host#service` reference
+// (the only form a scope can name) fails format `did` before the request is sent.
+const getServiceAuth = com.atproto.server.getServiceAuth.main;
 
 /** One record write of a CGS request: what it does to which collection. */
 export interface WriteKind {

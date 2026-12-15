@@ -2,12 +2,15 @@ name: E2E
 
 # Runs the SDK against a real PDS and a real Certified Group Service (CGS) in an Atmosphere in a
 # Box (AiaB) sandbox. It pulls several container images, builds CGS and takes minutes, so it does
-# not run on pushes to main: it runs on pull requests and by hand.
+# not run on every push to every branch: it runs on pull requests, on pushes to main (to catch a
+# break that only shows once changes are merged) and by hand.
 # See docs/e2e-testing.md.
 on:
   workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -27,10 +30,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # A newer push to the same pull request replaces the run for the older one; its teardown
-    # steps do not matter because the runner is discarded.
+    # steps do not matter because the runner is discarded. Every other run (a push to main, or by
+    # hand) gets its own group and is never cancelled or replaced, so every merge to main gets its
+    # result and a pull request cannot cancel it.
     concurrency:
-      group: e2e-${{ github.ref }}
-      cancel-in-progress: true
+      group: e2e-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
