@@ -2,14 +2,15 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
-Two operations on `app.certified.actor.organization` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
+Three operations on `app.certified.actor.organization` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
 
 - `createOrganization(context, { organization, profileIfMissing? })` creates the organization record and, if the account has no profile yet, its profile (`app.certified.actor.profile`, see [profile.md](profile.md)), together with any new locations (see [location.md](location.md)), in one `applyWrites` commit: all or nothing. Throws `OrganizationAlreadyExistsError` if an organization already exists.
 - `updateOrganization(context, input)` partially updates `app.certified.actor.organization/self` (or creates it if absent) without touching the account's profile; an optional `organization: { cid }` writes only if the stored organization has that CID.
+- `deleteOrganization(context, input?)` deletes `app.certified.actor.organization/self` ([below](#deleteorganization)); it returns nothing.
 
-Neither operation creates accounts or registers groups.
+None of them creates accounts or registers groups.
 
-Through CGS (`{ repo }`) both need the `admin` role ([org-writes.md](org-writes.md)). A member's call writes nothing, new locations included, and the same input works once an admin runs it.
+Through CGS (`{ repo }`) all three need the `admin` role ([org-writes.md](org-writes.md)). A member's call writes or deletes nothing, new locations included, and the same input works once an admin runs it.
 
 ```ts
 import { createOrganization } from "@hypercerts-org/sdk/organization";
@@ -167,3 +168,24 @@ updated.created; // false: the organization existed and was updated; true when t
 | `longDescription` | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text/document, `{ uri }` strongRef, or `null` to clear. |
 | `langs` | `string[] \| null` | Optional. Up to 3 BCP-47 tags, or `null` to clear. |
 | `visibility` | `string \| null` | Optional. `public` or `unlisted`, or `null` to clear. |
+
+## deleteOrganization
+
+Deletes `app.certified.actor.organization` at `self` from the repository written to (your own, or `{ repo }` through CGS). The input is optional.
+
+```ts
+import { deleteOrganization } from "@hypercerts-org/sdk/organization";
+
+// `context` comes from createSDKContext; `currentCid` is the CID of the organization you read earlier.
+await deleteOrganization(context, { organization: { cid: currentCid } }); // `cid` optional: guards with swapRecord
+await deleteOrganization(context); // deletes whatever version is stored
+await deleteOrganization(context, undefined, { repo: orgDid }); // an organization's record; needs the `admin` role
+```
+
+- Deletes only the organization record. The account, its profile (`deleteProfile` from `@hypercerts-org/sdk/actor`), the locations and long description record it pointed at (they may be shared), its other records and, with `{ repo }`, the group and its members stay. A new organization can be created afterwards with `createOrganization`.
+- `organization`: `{ cid }` only | omitted. Not `{ uri }`: the organization is always `self` in the repository written to. Pass `{ organization: { cid: updated.cid } }`, not `{ organization: updated }`: that type-checks, then throws `TypeError` because the create or update result has a `uri`.
+- With `organization.cid`: fails (`InvalidSwap`) if the stored organization has another CID, and it stays. A stale `cid` fails while the organization exists (if it is already gone, the delete succeeds): read the organization for its current CID, or leave `organization` out. Without it the organization is deleted whatever its version.
+- Nothing is read first, and nothing that references the organization is checked. Blobs it pointed at are not touched.
+- Idempotent if already gone, with or without `cid`. After `WriteOutcomeUnknownError`, repeat only with `cid`: without it, a repeat also deletes a new organization another writer created at `self` since. Read it with `com.atproto.repo.getRecord` first and pass its `cid` only if you mean to delete that version.
+- With OAuth the session needs `delete` on `app.certified.actor.organization`.
+- Through CGS only an `admin` may delete it, whoever wrote it: a member gets `WriteRejectedError` (`status` 403), also when the organization is already gone.

@@ -118,9 +118,10 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * record that may now exist or have changed; check them (for example with
  * `com.atproto.repo.getRecord`) before deciding what to do. The one exception is a delete function
  * (`deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`, `deleteAttachment`,
- * `unlike`, `unrepost`, `unfollowAccount`, `unfollowEntity`) called without `cid`: its
- * `attempted` is empty, because a reference needs a CID, and the message names the record's URI.
- * Calling a delete function again is safe.
+ * `deleteProfile`, `deleteOrganization`, `unlike`, `unrepost`, `unfollowAccount`,
+ * `unfollowEntity`) called without `cid`: its `attempted` is empty, because a reference needs a
+ * CID, and the message names the record's URI. Calling a delete function again is safe, except
+ * `deleteProfile` and `deleteOrganization` without `cid` (see below).
  *
  * @remarks
  * The SDK does not retry, and by default calling again is not safe: every record gets a new key,
@@ -138,6 +139,11 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * applies your patch to it, so it applies the change a second time if the first attempt succeeded,
  * and creates any new supporting records (new locations, tags or Activities) again under new keys.
  * Read the record with `com.atproto.repo.getRecord` first.
+ *
+ * `deleteProfile` and `deleteOrganization` are safe to repeat only when called with `cid`. Without
+ * it, if the first attempt deleted the record and another writer has since created a new one at
+ * `self`, a repeat deletes that one too. Read the record with `com.atproto.repo.getRecord` first and
+ * pass its `cid` only if you intend to delete that version.
  *
  * Calling again is safe for these, because they only create what is absent:
  * - `createProfile` and `createVocabularyTag`: their keys are fixed or decided by their data. A

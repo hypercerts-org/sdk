@@ -15,7 +15,8 @@ beforeAll(async () => {
 });
 
 // An account has one profile, at the key `self`, so a profile left by an earlier test or run would
-// make every later `createProfile` fail. Deleting is plain setup here, not something the SDK does.
+// make every later `createProfile` fail. Deleting with the raw client is plain setup here, so these
+// tests do not depend on `deleteProfile`.
 beforeEach(async () => {
   await user.client.deleteRecord(collections.profile, "self");
 });

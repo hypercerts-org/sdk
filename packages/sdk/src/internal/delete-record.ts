@@ -5,6 +5,7 @@ import { type BuildContext, startCall } from "./build-context.js";
 import { strictObject } from "./input.js";
 import { type RecordTarget, recordTarget } from "./record-target.js";
 import { parseOwnTargetUri } from "./record-update.js";
+import { type SingletonTargets, singletonTargetSchema, singletonUri } from "./singleton.js";
 import { submitDelete } from "./submit-writes.js";
 
 /** Validated shape of a delete input after schema parsing: `cid`, when present, is a CID. */
@@ -47,6 +48,16 @@ export interface DeleteSpec<TField extends string> {
 export type RecordDeleter<TInput> = (
   context: SDKContext,
   input: TInput,
+  options?: WriteOptions,
+) => Promise<void>;
+
+/**
+ * A function that deletes the singleton `self` record of one collection from the repository
+ * written to. The input is optional: it only carries the version guard.
+ */
+export type SingletonDeleter<TInput> = (
+  context: SDKContext,
+  input?: TInput,
   options?: WriteOptions,
 ) => Promise<void>;
 
@@ -101,4 +112,28 @@ async function deleteOwnRecord<TField extends string>(
     if (decision === "absent") return;
   }
   await submitDelete(build, { uri, cid: recordCid });
+}
+
+/**
+ * Builds a public delete function for the singleton record at `self` in one collection
+ * (`deleteProfile`, `deleteOrganization`). The input is optional and holds only
+ * `{ [field]: { cid } }`, which becomes `swapRecord`. The record's URI is always
+ * `at://<written repo>/<collection>/self`, so there is nothing to check against another repository
+ * or collection and nothing to read first.
+ */
+export function singletonDeleterOf<
+  TInput extends { [K in TField]?: { cid: string } | undefined },
+  TField extends keyof SingletonTargets & keyof TInput = keyof SingletonTargets & keyof TInput,
+>(operation: string, collection: NsidString, field: TField): SingletonDeleter<TInput> {
+  const schema: l.Schema<Pick<SingletonTargets, TField>> = strictObject({
+    [field]: singletonTargetSchema,
+  }) as never;
+  // A default (not `input ?? {}`) so only an omitted input means "no guard": `null` stays an error.
+  return async (context, input: unknown = {}, options) => {
+    const { build, parsed } = startCall(context, operation, schema, input, options);
+    await submitDelete(build, {
+      uri: singletonUri(build, collection),
+      cid: parsed[field]?.cid,
+    });
+  };
 }

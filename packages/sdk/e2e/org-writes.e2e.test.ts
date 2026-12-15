@@ -1,9 +1,11 @@
 import type { DidString } from "@atproto/lex";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createActivity, createRights, deleteActivity } from "../src/activity/index.js";
+import { deleteProfile, updateProfile } from "../src/actor/index.js";
 import { uploadBlob } from "../src/blob/index.js";
 import { addActivityToCollection, createCollection } from "../src/collection/index.js";
 import { createSDKContext, type SDKContext } from "../src/index.js";
+import { deleteOrganization, updateOrganization } from "../src/organization/index.js";
 import {
   addActivityToProject,
   createProject,
@@ -468,6 +470,54 @@ describe("a member without the role", () => {
     const result = await add();
     const stored = await expectStored(member.client, result);
     expect(itemsOf(stored).map((item) => item.itemIdentifier.uri)).toEqual([first.uri, second.uri]);
+  });
+});
+
+describe("deleting the group's profile and organization", () => {
+  it("is refused with WriteRejectedError 403 for a member, whoever wrote the records, and works once the member is an admin", async () => {
+    const groupDid = await newGroup();
+    const profile = await updateProfile(
+      owner.context,
+      { displayName: unique("E2E group") },
+      { repo: groupDid },
+    );
+    const organization = await updateOrganization(
+      owner.context,
+      { legalName: unique("E2E group") },
+      { repo: groupDid },
+    );
+
+    const refused = await Promise.all([
+      deleteProfile(member.context, { profile: { cid: profile.cid } }, { repo: groupDid }).catch(
+        (e: unknown) => e,
+      ),
+      deleteOrganization(
+        member.context,
+        { organization: { cid: organization.cid } },
+        { repo: groupDid },
+      ).catch((e: unknown) => e),
+    ]);
+
+    for (const error of refused) {
+      expect(error).toBeInstanceOf(WriteRejectedError);
+      expect(error).toMatchObject({ status: 403 });
+    }
+    await expectStored(member.client, profile);
+    await expectStored(member.client, organization);
+
+    // The same calls work once the role allows it, so the 403 was the role and nothing else.
+    await setRole(owner, groupDid, member, "admin");
+    await deleteProfile(member.context, { profile: { cid: profile.cid } }, { repo: groupDid });
+    await deleteOrganization(member.context, undefined, { repo: groupDid });
+    await expectMissing(member.client, profile.uri);
+    await expectMissing(member.client, organization.uri);
+    // The group's account stays: only its records were deleted.
+    const described = await fetch(
+      new URL(`/xrpc/com.atproto.repo.describeRepo?repo=${groupDid}`, readE2eEnv().pdsUrl),
+    );
+    expect(described.status).toBe(200);
+    // Nothing is left to delete, which counts as deleted.
+    await deleteProfile(member.context, undefined, { repo: groupDid });
   });
 });
 
