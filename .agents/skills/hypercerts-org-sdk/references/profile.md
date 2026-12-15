@@ -1,13 +1,14 @@
 # Profile domain (`@hypercerts-org/sdk/actor`)
 
-Two operations on `app.certified.actor.profile` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
+Three operations on `app.certified.actor.profile` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
 
 - `createProfile(context, input)` creates the profile only if absent; throws `ProfileAlreadyExistsError` if one already exists.
 - `updateProfile(context, input)` partially updates the profile (or creates it at `self` if absent); an optional `profile: { cid }` writes only if the stored profile has that CID.
+- `deleteProfile(context, input?)` deletes the profile at `self` ([below](#deleteprofile)); it returns nothing.
 
-Both return `{ uri, cid }`.
+The first two return `{ uri, cid }`.
 
-Through CGS (`{ repo }`) both need the `admin` role ([org-writes.md](org-writes.md)). A member's call writes no profile (an avatar or banner already uploaded stays), and works once an admin runs it.
+Through CGS (`{ repo }`) all three need the `admin` role ([org-writes.md](org-writes.md)). A member's call writes or deletes no profile (an avatar or banner already uploaded stays), and works once an admin runs it.
 
 ## OAuth scope
 
@@ -17,7 +18,11 @@ An OAuth session needs both `create` and `update` on `app.certified.actor.profil
 repo:app.certified.actor.profile?action=create&action=update
 ```
 
-`createProfile` writes with `putRecord`, and the PDS checks both permissions for a `putRecord`, even though this call never overwrites. With only `create` the PDS answers 403 and you get `WriteRejectedError`.
+`createProfile` writes with `putRecord`, and the PDS checks both permissions for a `putRecord`, even though this call never overwrites. With only `create` the PDS answers 403 and you get `WriteRejectedError`. `deleteProfile` needs `delete`:
+
+```
+repo:app.certified.actor.profile?action=delete
+```
 
 ## Examples
 
@@ -148,3 +153,24 @@ updated.created; // false: the profile existed and was updated; true when the ca
 | `langs` | `string[] \| null` | Optional. Up to 3 BCP-47 tags, or `null` to clear. |
 | `website` | `string \| null` | Optional. URL string, or `null` to clear. |
 | `avatar` / `banner` | `Blob \| string \| null` | Optional. Uploaded image (`5 MB` / `10 MB`), URL string, or `null` to clear. |
+
+## deleteProfile
+
+Deletes the account's `app.certified.actor.profile` record at `self` from the repository written to (your own, or `{ repo }` through CGS). The input is optional.
+
+```ts
+import { deleteProfile } from "@hypercerts-org/sdk/actor";
+
+// `context` comes from createSDKContext; `currentCid` is the CID of the profile you read earlier.
+await deleteProfile(context, { profile: { cid: currentCid } }); // `cid` optional: guards with swapRecord
+await deleteProfile(context); // deletes whatever version is stored
+await deleteProfile(context, undefined, { repo: orgDid }); // an organization's profile; needs the `admin` role
+```
+
+- Deletes only the profile record. The account, its organization record (`deleteOrganization`), its other records and, with `{ repo }`, the group and its members stay. A new profile can be created afterwards with `createProfile`.
+- `profile`: `{ cid }` only | omitted. Not `{ uri }`: the profile is always `self` in the repository written to. Pass `{ profile: { cid: created.cid } }`, not `{ profile: created }`: that type-checks, then throws `TypeError` because the create or update result has a `uri`.
+- With `profile.cid`: fails (`InvalidSwap`) if the stored profile has another CID, and the profile stays. A stale `cid` fails while the profile exists (if it is already gone, the delete succeeds): read the profile for its current CID, or leave `profile` out. Without it the profile is deleted whatever its version.
+- Nothing is read first, and nothing that references the profile is checked. Blobs it pointed at are not touched.
+- Idempotent if already gone, with or without `cid`. After `WriteOutcomeUnknownError`, repeat only with `cid`: without it, a repeat also deletes a new profile another writer created at `self` since. Read it with `com.atproto.repo.getRecord` first and pass its `cid` only if you mean to delete that version.
+- With OAuth the session needs `delete` on `app.certified.actor.profile`.
+- Through CGS only an `admin` may delete it, whoever wrote it: a member gets `WriteRejectedError` (`status` 403), also when the profile is already gone.

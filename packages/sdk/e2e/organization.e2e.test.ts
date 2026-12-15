@@ -25,7 +25,8 @@ beforeAll(async () => {
 });
 
 // An account has one organization and one profile, both at the key `self`, so ones left by an
-// earlier test or run would be in the way. Deleting is plain setup here, not something the SDK does.
+// earlier test or run would be in the way. Deleting with the raw client is plain setup here, so these
+// tests do not depend on `deleteProfile` or `deleteOrganization`.
 beforeEach(async () => {
   await user.client.deleteRecord(collections.organization, "self");
   await user.client.deleteRecord(collections.profile, "self");

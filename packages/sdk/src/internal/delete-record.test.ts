@@ -1,6 +1,7 @@
 import { Client, type DidString } from "@atproto/lex";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deleteActivity } from "../activity/index.js";
+import { deleteProfile } from "../actor/index.js";
 import { deleteBadgeAward } from "../badge/index.js";
 import { deleteCollection } from "../collection/index.js";
 import { createSDKContext } from "../context.js";
@@ -11,10 +12,12 @@ import {
   WriteOutcomeUnknownError,
   WriteRejectedError,
 } from "../errors.js";
+import { deleteOrganization } from "../organization/index.js";
 import { deleteProject } from "../project/index.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods } from "../test-utils/fake-repo.js";
+import { cidOf } from "../test-utils/records.js";
 
 const RKEY = "3k2a4b5c6d7e8";
 const OTHER_ACCOUNT = "did:plc:other456";
@@ -80,6 +83,109 @@ describe.each(directDeleters)("$name", ({ collection, field, del }) => {
     expect(methods(requests)).toEqual(["com.atproto.repo.deleteRecord"]);
     const sent = JSON.parse(new TextDecoder().decode(requests[0]?.body));
     expect(sent).toEqual({ repo: DID, collection, rkey: RKEY, swapRecord });
+  });
+});
+
+const singletonDeleters = [
+  {
+    name: "deleteProfile",
+    collection: "app.certified.actor.profile",
+    field: "profile",
+    del: (
+      context: Parameters<typeof deleteProfile>[0],
+      input?: object,
+      options?: { repo: DidString },
+    ) => deleteProfile(context, input as never, options),
+  },
+  {
+    name: "deleteOrganization",
+    collection: "app.certified.actor.organization",
+    field: "organization",
+    del: (
+      context: Parameters<typeof deleteOrganization>[0],
+      input?: object,
+      options?: { repo: DidString },
+    ) => deleteOrganization(context, input as never, options),
+  },
+];
+
+describe.each(singletonDeleters)("$name", ({ name, collection, field, del }) => {
+  const uri = `at://${DID}/${collection}/self`;
+  const orgUri = `at://${ORG}/${collection}/self`;
+  const record = { $type: collection, createdAt: "2024-01-01T00:00:00.000Z" };
+
+  it.each([
+    ["with the CID guard when `cid` is given", { [field]: { cid: CID } }, CID],
+    ["without a guard when called with no input", undefined, undefined],
+  ])("deletes the record at `self`, %s, and sends nothing else", async (_, input, swapRecord) => {
+    const { context, requests } = fakeRepo({ deleteRecord: () => json(200, {}) });
+
+    await expect(del(context, input)).resolves.toBeUndefined();
+
+    expect(methods(requests)).toEqual(["com.atproto.repo.deleteRecord"]);
+    const sent = JSON.parse(new TextDecoder().decode(requests[0]?.body));
+    expect(sent).toEqual({ repo: DID, collection, rkey: "self", swapRecord });
+  });
+
+  it.each([
+    [
+      "the whole result of a create or update, which has a `uri`",
+      { [field]: { uri, cid: CID } },
+      /has a field the SDK does not know\. Allowed fields: cid/,
+    ],
+    ["a cid that is not a CID string", { [field]: { cid: "not-a-cid" } }, /must be a CID string/],
+    ["an unknown input field", { [field]: { cid: CID }, extra: true }, /Allowed fields: /],
+  ])("throws TypeError for %s before sending anything", async (_, input, message) => {
+    const { context, requests } = fakeRepo();
+
+    const error = await del(context, input).catch((e) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error.message).toMatch(new RegExp(`^${name}: invalid input`));
+    expect(error.message).toMatch(message);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("deletes the organization's record through CGS when `{ repo }` is given, guarded by `cid`", async () => {
+    const storedCid = await cidOf(record);
+    const cgs = fakeCgs({ records: { [orgUri]: record } });
+
+    await del(cgs.context, { [field]: { cid: storedCid } }, { repo: ORG as DidString });
+
+    expect(cgs.requests.map((r) => r.method)).toEqual(["app.certified.group.repo.deleteRecord"]);
+    expect(cgs.of("deleteRecord")[0]?.body).toEqual({
+      repo: ORG,
+      collection,
+      rkey: "self",
+      swapRecord: storedCid,
+    });
+    expect(cgs.store.has(orgUri)).toBe(false);
+  });
+
+  it.each([
+    ["an existing record", { [orgUri]: record }],
+    ["a record that is already gone", {}],
+  ])("refuses a member with 403 for %s, whoever wrote it", async (_, records) => {
+    const cgs = fakeCgs({ member: true, records });
+
+    const error = await del(cgs.context, undefined, { repo: ORG as DidString }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ status: 403 });
+    expect(cgs.store.size).toBe(Object.keys(records).length);
+  });
+
+  it("warns that repeating after an unknown outcome is safe only with `cid`", async () => {
+    const broken = fakeRepo({ deleteRecord: () => json(500, {}) });
+
+    const unguarded = await del(broken.context, undefined).catch((e) => e);
+    const guarded = await del(broken.context, { [field]: { cid: CID } }).catch((e) => e);
+
+    expect(unguarded).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(unguarded.message).toMatch(/Do not call .* again without a cid/);
+    expect(unguarded.message).not.toMatch(/again is safe/);
+    expect(guarded).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(guarded.message).toMatch(/again is safe/);
   });
 });
 

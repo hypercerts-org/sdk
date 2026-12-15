@@ -12,10 +12,11 @@ import type { CidString, DidString } from "@atproto/lex";
  * (CGS) instead. The context must then have been created with `cgs` (see
  * {@link createSDKContext}), and the signed-in account must be a member of the group with the role
  * the operation needs; CGS enforces that, and the SDK does not check it. `createProfile`,
- * `updateProfile`, `createOrganization` and `updateOrganization` write `app.certified.actor.profile`
- * and `app.certified.actor.organization`, which need the `admin` role whatever the record key; a
- * member gets HTTP 403 ({@link WriteRejectedError}). CGS also restricts `app.bsky.actor.profile` to
- * admins, which no SDK operation writes.
+ * `updateProfile`, `deleteProfile`, `createOrganization`, `updateOrganization` and
+ * `deleteOrganization` write `app.certified.actor.profile` and `app.certified.actor.organization`,
+ * which need the `admin` role whatever the record key and whoever wrote the record; a member gets
+ * HTTP 403 ({@link WriteRejectedError}), a delete of a record that is already gone included. CGS
+ * also restricts `app.bsky.actor.profile` to admins, which no SDK operation writes.
  *
  * Creates and updates go to CGS in one atomic request per call: every record of the call is
  * written or none is. CGS checks the role of every write first, so one refused write (for example

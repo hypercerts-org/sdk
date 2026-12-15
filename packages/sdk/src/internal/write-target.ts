@@ -472,9 +472,14 @@ export function classifyDeleteFailure(
   const attempted = cid === undefined ? [] : [{ uri, cid }];
   const rejection = definiteRejection(error);
   if (rejection === undefined) {
+    // Without a CID, a repeat of a delete at the fixed key `self` (`deleteProfile`,
+    // `deleteOrganization`) would also delete a record another writer created there since.
+    const repeatAdvice =
+      cid === undefined && uri.endsWith("/self")
+        ? `The SDK does not retry. Do not call ${operation} again without a cid: if the first attempt did delete it and another writer has since created a new record at ${uri}, a repeat deletes that one too. Read it with com.atproto.repo.getRecord first, and pass its cid to delete only that version.`
+        : `The SDK does not retry, but calling ${operation} again is safe: deleting a record that is already gone succeeds. To check first, use com.atproto.repo.getRecord.`;
     return new WriteOutcomeUnknownError(
-      `${operation}: no usable answer from ${service} (${reason}), so it is not known whether ${uri} was deleted. ` +
-        `The SDK does not retry, but calling ${operation} again is safe: deleting a record that is already gone succeeds. To check first, use com.atproto.repo.getRecord.`,
+      `${operation}: no usable answer from ${service} (${reason}), so it is not known whether ${uri} was deleted. ${repeatAdvice}`,
       attempted,
       { cause: error },
     );

@@ -1,8 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createActivity, deleteActivity } from "../src/activity/index.js";
+import { deleteProfile, updateProfile } from "../src/actor/index.js";
 import { awardBadge, createBadgeDefinition, deleteBadgeAward } from "../src/badge/index.js";
 import { createCollection, deleteCollection } from "../src/collection/index.js";
 import { createAttachment, deleteAttachment } from "../src/context-records/index.js";
+import { deleteOrganization, updateOrganization } from "../src/organization/index.js";
 import { createProject, deleteProject } from "../src/project/index.js";
 import { readE2eEnv } from "./env.js";
 import { unique } from "./fixtures.js";
@@ -111,6 +113,33 @@ describe("deleting records", () => {
       },
       del: (ref: DeleteTarget) => deleteAttachment(user.context, { attachment: ref }),
     },
+    // The profile and organization are singletons at `self`: their delete takes only `{ cid }`.
+    {
+      name: "deleteProfile",
+      create: async (): Promise<Ref> => {
+        const res = await updateProfile(user.context, { displayName: unique("Profile to delete") });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) =>
+        deleteProfile(
+          user.context,
+          ref.cid === undefined ? undefined : { profile: { cid: ref.cid } },
+        ),
+    },
+    {
+      name: "deleteOrganization",
+      create: async (): Promise<Ref> => {
+        const res = await updateOrganization(user.context, {
+          legalName: unique("Organization to delete"),
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) =>
+        deleteOrganization(
+          user.context,
+          ref.cid === undefined ? undefined : { organization: { cid: ref.cid } },
+        ),
+    },
   ];
 
   it.each(cases)("$name deletes the record and is idempotent when repeated", async (entry) => {
@@ -155,6 +184,29 @@ describe("deleting records", () => {
     ).rejects.toMatchObject({ name: "WriteRejectedError", code: "InvalidSwap" });
 
     await expectStored(user.client, { uri: activity.uri, cid: activity.cid });
+  });
+
+  it.each([
+    {
+      name: "deleteProfile",
+      create: () => updateProfile(user.context, { displayName: unique("Profile stale cid") }),
+      del: (cid: string) => deleteProfile(user.context, { profile: { cid } }),
+    },
+    {
+      name: "deleteOrganization",
+      create: () =>
+        updateOrganization(user.context, { legalName: unique("Organization stale cid") }),
+      del: (cid: string) => deleteOrganization(user.context, { organization: { cid } }),
+    },
+  ])("$name refuses a stale cid with InvalidSwap and leaves the record intact", async (entry) => {
+    const ref = track(cleanup, user, await entry.create());
+
+    await expect(entry.del(otherActivity.cid)).rejects.toMatchObject({
+      name: "WriteRejectedError",
+      code: "InvalidSwap",
+    });
+
+    await expectStored(user.client, { uri: ref.uri, cid: ref.cid });
   });
 
   it("deleteProject refuses a non-project collection and leaves it intact", async () => {
