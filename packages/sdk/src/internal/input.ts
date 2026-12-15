@@ -43,6 +43,55 @@ export const dateRange = {
   message: "has an endDate before its startDate",
 };
 
+/** The record an update checks the order of dates of: the operation and the record's kind and URI, for messages. */
+export interface DatedRecord {
+  readonly operation: string;
+  /** What messages call the record, for example `Activity`. */
+  readonly noun: string;
+  readonly uri: string;
+}
+
+/**
+ * Fails when `result`, the dates the updated record would have, has an `endDate` before its
+ * `startDate`. `given` are the dates the caller passed: the message says which date the caller
+ * gave and which one the record already has, because the stored one can be the cause.
+ *
+ * Throws `TypeError`.
+ */
+export function assertDatesInOrder(
+  { operation, noun, uri }: DatedRecord,
+  given: {
+    readonly startDate?: string | null | undefined;
+    readonly endDate?: string | null | undefined;
+  },
+  result: { readonly startDate?: unknown; readonly endDate?: unknown },
+): void {
+  const { startDate, endDate } = result;
+  if (typeof startDate !== "string" || typeof endDate !== "string") return;
+  if (!endsBeforeStart({ startDate, endDate })) return;
+
+  const givenStart = typeof given.startDate === "string";
+  const givenEnd = typeof given.endDate === "string";
+  if (givenStart && givenEnd) {
+    throw new TypeError(
+      `${operation}: input.endDate (${endDate}) is before input.startDate (${startDate}). Pass an endDate that is not before the startDate, or null to clear it. Nothing was sent.`,
+    );
+  }
+  if (givenEnd) {
+    throw new TypeError(
+      `${operation}: input.endDate (${endDate}) is before the startDate already stored on the ${noun} ${uri} (${startDate}). Pass an endDate that is not before it, or also pass input.startDate (or null to clear it). No record was written.`,
+    );
+  }
+  if (givenStart) {
+    throw new TypeError(
+      `${operation}: input.startDate (${startDate}) is after the endDate already stored on the ${noun} ${uri} (${endDate}). Pass a startDate that is not after it, or also pass input.endDate (or null to clear it). No record was written.`,
+    );
+  }
+  throw new TypeError(
+    `${operation}: the ${noun} ${uri} already stores an endDate (${endDate}) before its startDate (${startDate}). Pass input.startDate or input.endDate to correct it, or null to clear one. No record was written.`,
+  );
+}
+
 /** Types a record's optional fields as absent rather than `undefined`, which the lexicon types require. */
 type Compacted<T> = {
   [K in keyof T as undefined extends T[K] ? never : K]: T[K];

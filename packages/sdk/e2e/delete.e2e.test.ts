@@ -1,5 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { createActivity, deleteActivity } from "../src/activity/index.js";
+import {
+  createActivity,
+  createContribution,
+  createContributorInformation,
+  createRights,
+  deleteActivity,
+  deleteContribution,
+  deleteContributorInformation,
+  deleteRights,
+} from "../src/activity/index.js";
 import { deleteProfile, updateProfile } from "../src/actor/index.js";
 import { awardBadge, createBadgeDefinition, deleteBadgeAward } from "../src/badge/index.js";
 import { createCollection, deleteCollection } from "../src/collection/index.js";
@@ -102,6 +111,37 @@ describe("deleting records", () => {
       del: (ref: DeleteTarget) => deleteBadgeAward(user.context, { award: ref }),
     },
     {
+      name: "deleteContribution",
+      create: async (): Promise<Ref> => {
+        const res = await createContribution(user.context, { role: unique("Role") });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteContribution(user.context, { contribution: ref }),
+    },
+    {
+      name: "deleteContributorInformation",
+      create: async (): Promise<Ref> => {
+        const res = await createContributorInformation(user.context, {
+          displayName: unique("Contributor"),
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) =>
+        deleteContributorInformation(user.context, { contributorInformation: ref }),
+    },
+    {
+      name: "deleteRights",
+      create: async (): Promise<Ref> => {
+        const res = await createRights(user.context, {
+          rightsName: unique("Rights"),
+          rightsType: "CC-BY",
+          rightsDescription: "Share and adapt with credit",
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteRights(user.context, { rights: ref }),
+    },
+    {
       name: "deleteAttachment",
       create: async (): Promise<Ref> => {
         const res = await createAttachment(user.context, {
@@ -152,6 +192,33 @@ describe("deleting records", () => {
     // Repeating after it is already gone succeeds cleanly, with or without cid.
     await expect(entry.del({ uri: ref.uri })).resolves.toBeUndefined();
     await expect(entry.del({ uri: ref.uri, cid: ref.cid })).resolves.toBeUndefined();
+  });
+
+  it("deleteRights leaves the Activity that references the rights as it was", async () => {
+    const license = track(
+      cleanup,
+      user,
+      await createRights(user.context, {
+        rightsName: unique("Rights in use"),
+        rightsType: "CC-BY",
+        rightsDescription: "Share and adapt with credit",
+      }),
+    );
+    const activity = track(
+      cleanup,
+      user,
+      await createActivity(user.context, {
+        title: unique("Activity with rights"),
+        shortDescription: "Short summary",
+        rights: { uri: license.uri },
+      }),
+    );
+
+    await deleteRights(user.context, { rights: { uri: license.uri } });
+
+    await expectMissing(user.client, license.uri);
+    const stored = await expectStored(user.client, activity);
+    expect(stored.rights).toMatchObject({ uri: license.uri, cid: license.cid });
   });
 
   it("deletes an existing record without cid (unguarded)", async () => {
