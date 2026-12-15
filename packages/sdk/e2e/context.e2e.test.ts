@@ -10,7 +10,10 @@ import {
   createAttachment,
   createEvaluation,
   createMeasurement,
+  updateAcknowledgement,
   updateAttachment,
+  updateEvaluation,
+  updateMeasurement,
   WriteRejectedError,
 } from "../src/context-records/index.js";
 import { readE2eEnv } from "./env.js";
@@ -201,6 +204,48 @@ describe("createMeasurement", () => {
   });
 });
 
+describe("updateMeasurement", () => {
+  it("changes the fields and adds a location, keeps the subject and createdAt, and rejects a stale cid", async () => {
+    const created = await createMeasurement(user.context, {
+      metric: "Forest area restored",
+      unit: "hectares",
+      value: "1234.56",
+      subjects: [{ uri: target.uri }],
+      comment: "First estimate",
+    });
+    const before = await storedOwn(created, contexts.measurement);
+
+    const updated = await updateMeasurement(user.context, {
+      measurement: { uri: created.uri, cid: created.cid },
+      value: "1300.25",
+      comment: null,
+      locations: [coordinates],
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    expect(updated.cid).not.toBe(created.cid);
+    const stored = await storedOwn(updated, contexts.measurement);
+    expect(stored).toMatchObject({
+      value: "1300.25",
+      subjects: [target],
+      createdAt: before.createdAt,
+    });
+    expect("comment" in stored).toBe(false);
+    // The new location is a record the measurement points at; storedOwn resolved the reference.
+    expect(defined(updated.locations?.[0]).created).toBe(true);
+    expect(stored.locations).toEqual([
+      { uri: updated.locations?.[0]?.uri, cid: updated.locations?.[0]?.cid },
+    ]);
+
+    const stale = await updateMeasurement(user.context, {
+      measurement: { uri: created.uri, cid: created.cid },
+      value: "1",
+    }).catch((err: unknown) => err);
+    expect(stale).toBeInstanceOf(WriteRejectedError);
+    expect((stale as WriteRejectedError).code).toBe("InvalidSwap");
+  });
+});
+
 describe("createEvaluation", () => {
   it("stores the evaluation with its subject, a new measurement and the uploaded file", async () => {
     const bytes = new TextEncoder().encode(unique("report"));
@@ -242,6 +287,54 @@ describe("createEvaluation", () => {
   });
 });
 
+describe("updateEvaluation", () => {
+  it("keeps the subject, replaces measurements and content, and serves the kept and the new file", async () => {
+    const firstBytes = new TextEncoder().encode(unique("first-report"));
+    const secondBytes = new TextEncoder().encode(unique("second-report"));
+    const created = await createEvaluation(user.context, {
+      evaluators: [{ did: user.did }],
+      summary: unique("Meets its targets"),
+      subject: { uri: target.uri },
+      content: [new File([firstBytes], "first.txt", { type: "text/plain" })],
+      measurements: [{ metric: "Trees planted", unit: "trees", value: "500" }],
+    });
+    const before = await storedOwn(created, contexts.evaluation);
+    const keptCid = blobIn(defined((before.content as unknown[] | undefined)?.[0]), "blob").ref;
+    const firstMeasurement = defined(created.measurements?.[0]);
+
+    const updated = await updateEvaluation(user.context, {
+      evaluation: { uri: created.uri, cid: created.cid },
+      summary: unique("Exceeds its targets"),
+      score: { min: "0", max: "5", value: "4.6" },
+      content: [
+        { blobCid: keptCid.toString() },
+        new File([secondBytes], "second.txt", { type: "text/plain" }),
+      ],
+      // The first measurement is pinned again at its current CID, next to a new one.
+      measurements: [
+        { uri: firstMeasurement.uri },
+        { metric: "Hectares restored", unit: "hectares", value: "12" },
+      ],
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    expect(updated.measurements?.map((entry) => entry.created)).toEqual([false, true]);
+    const stored = await storedOwn(updated, contexts.evaluation);
+    expect(stored).toMatchObject({
+      subject: target,
+      score: { min: "0", max: "5", value: "4.6" },
+      createdAt: before.createdAt,
+    });
+    expect(stored.measurements).toEqual(
+      updated.measurements?.map(({ uri, cid }) => ({ uri, cid })),
+    );
+    const items = defined(stored.content as unknown[] | undefined);
+    expect(items).toHaveLength(2);
+    await expectBlobServed(user.client, user.did, blobIn(items[0], "blob"), firstBytes);
+    await expectBlobServed(user.client, user.did, blobIn(items[1], "blob"), secondBytes);
+  });
+});
+
 describe("createAcknowledgement", () => {
   it("stores the subject and a `{ uri }` context as strong references", async () => {
     const result = await createAcknowledgement(user.context, {
@@ -277,5 +370,40 @@ describe("createAcknowledgement", () => {
     ).rejects.toThrow(/cannot resolve/);
 
     expect(await countRecords(user.client, contexts.acknowledgement)).toBe(before);
+  });
+});
+
+describe("updateAcknowledgement", () => {
+  it("flips acknowledged and sets a comment, keeps the subject and context, and rejects a stale cid", async () => {
+    const created = await createAcknowledgement(user.context, {
+      subject: { uri: target.uri },
+      acknowledged: true,
+      context: { uri: target.uri },
+    });
+    const before = await storedOwn(created, contexts.acknowledgement);
+
+    const updated = await updateAcknowledgement(user.context, {
+      acknowledgement: { uri: created.uri, cid: created.cid },
+      acknowledged: false,
+      comment: "No longer part of our collection.",
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    expect(updated.cid).not.toBe(created.cid);
+    const stored = await storedOwn(updated, contexts.acknowledgement);
+    expect(stored).toMatchObject({
+      acknowledged: false,
+      comment: "No longer part of our collection.",
+      subject: target,
+      createdAt: before.createdAt,
+    });
+    expect(stored.context).toEqual(before.context);
+
+    const stale = await updateAcknowledgement(user.context, {
+      acknowledgement: { uri: created.uri, cid: created.cid },
+      acknowledged: true,
+    }).catch((err: unknown) => err);
+    expect(stale).toBeInstanceOf(WriteRejectedError);
+    expect((stale as WriteRejectedError).code).toBe("InvalidSwap");
   });
 });

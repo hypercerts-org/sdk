@@ -1,34 +1,25 @@
-import { l, type UriString } from "@atproto/lex";
 import * as attachment from "@hypercerts-org/lexicon/org/hypercerts/context/attachment";
-import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import type { SDKContext } from "../context.js";
-import { WriteRejectedError } from "../errors.js";
-import { type BuildContext, nothingWritten } from "../internal/build-context.js";
 import {
-  cidString,
   compact,
-  isBlob,
   MAX_TAGS,
   nullableRichTextFields,
   nullableText,
   nullableUnknown,
   nullableUnknownArray,
   optionalText,
-  strictObject,
 } from "../internal/input.js";
 import {
   type LeafletDocument,
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
-import { assertWithinLimits, mediaValue } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
 import type { RecordTarget } from "../internal/record-target.js";
 import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {
   type ExistingRecord,
-  isInputObject,
   recordRef,
   resultOf,
   type SupportingRecordRef,
@@ -41,22 +32,26 @@ import {
   vocabularyTagKind,
 } from "../tag/build-tag.js";
 import type { WriteOptions } from "../write-options.js";
+import {
+  contentPatchInput,
+  type KeptContentBlob,
+  planContentPatch,
+  type UpdateContentItem,
+  type UploadedContent,
+} from "./content-patch.js";
 
 /**
  * Keeps an already-uploaded `org.hypercerts.defs#smallBlob` entry from the stored Attachment's
  * `content` by its blob CID, avoiding re-uploading existing files during {@link updateAttachment}.
  */
-export interface KeptAttachmentBlob {
-  /** The CID string of a `smallBlob` already present in the stored Attachment's `content`. */
-  blobCid: string;
-}
+export type KeptAttachmentBlob = KeptContentBlob;
 
 /**
  * One entry in {@link UpdateAttachmentInput.content}: a new `Blob`/`File` to upload (up to 10 MB),
  * a URL string stored as `org.hypercerts.defs#uri`, or `{ blobCid }` referencing an existing
  * uploaded blob already stored in the Attachment's `content`.
  */
-export type UpdateAttachmentContentItem = Blob | string | KeptAttachmentBlob;
+export type UpdateAttachmentContentItem = UpdateContentItem;
 
 /**
  * The fields to change on an existing `org.hypercerts.context.attachment` record.
@@ -239,17 +234,11 @@ export async function updateAttachment(
   options?: WriteOptions,
 ): Promise<UpdateAttachmentResult> {
   return runRecordPatch(context, ATTACHMENT_PATCH_SPEC, input, options, (build, parsed) => {
-    const contentItems = parsed.content ?? undefined;
-    let hasContentBlobs = false;
-    if (contentItems !== undefined) {
-      for (const [i, item] of contentItems.entries()) {
-        if (isBlob(item)) {
-          assertWithinLimits(build, `input.content[${i}]`, item, "blob");
-          hasContentBlobs = true;
-        }
-      }
-    }
-
+    const content = planContentPatch(
+      build,
+      { noun: "Attachment", uri: parsed.attachment.uri },
+      parsed.content,
+    );
     const subjectSlots = patch.planWhenSet(parsed.subjects, (subjects) =>
       subjects.map((subject, i) => toExistingSlot(build, `input.subjects[${i}]`, subject)),
     );
@@ -267,30 +256,17 @@ export async function updateAttachment(
     const tagSlots = patch.planPatchedSlots(build, "input.tags", parsed.tags, vocabularyTagKind);
 
     const slots = patch.collectSlots(subjectSlots, descriptionSlot, locationSlot, tagSlots);
-    const rereads = patch.rereadsRecord(slots, hasContentBlobs);
+    const rereads = patch.rereadsRecord(slots, content.uploadsBlobs);
 
     return {
       slots,
       media: {},
-      extraBlobs: hasContentBlobs,
-      uploadExtra: hasContentBlobs
-        ? async () => {
-            const uploaded = new Map<number, l.$Typed<defs.SmallBlob>>();
-            if (contentItems === undefined) return uploaded;
-            await Promise.all(
-              contentItems.map(async (item, i) => {
-                if (!isBlob(item)) return;
-                const ref = await mediaValue(build, `input.content[${i}]`, item, "blob");
-                uploaded.set(i, ref as l.$Typed<defs.SmallBlob>);
-              }),
-            );
-            return uploaded;
-          }
-        : undefined,
+      extraBlobs: content.uploadsBlobs,
+      uploadExtra: content.upload,
       buildRecord: (
         current,
         _media,
-        uploadedContent: ReadonlyMap<number, l.$Typed<defs.SmallBlob>> | undefined,
+        uploadedContent: UploadedContent | undefined,
         refOf,
         skipSlots,
       ) => {
@@ -301,13 +277,6 @@ export async function updateAttachment(
           current,
           parsed,
         );
-        const content = buildPatchedContent(build, parsed.attachment.uri, current.content, {
-          incoming: parsed.content,
-          uploaded: uploadedContent,
-          skipBlobs: skipSlots,
-          // The final build runs on the second read when there is one, and the preview on the first.
-          secondRead: rereads && !skipSlots,
-        });
 
         return compact({
           ...scalars,
@@ -319,7 +288,11 @@ export async function updateAttachment(
             refOf,
             skipSlots,
           ),
-          content,
+          // The final build runs on the second read when there is one, and the preview on the first.
+          content: content.resolve(current.content, uploadedContent, {
+            skipBlobs: skipSlots,
+            secondRead: rereads && !skipSlots,
+          }),
           shortDescription,
           shortDescriptionFacets,
           description: patchedLongDescription(
@@ -352,112 +325,8 @@ export async function updateAttachment(
   });
 }
 
-type StoredContentEntry = NonNullable<attachment.Main["content"]>[number];
-
-function buildPatchedContent(
-  build: BuildContext,
-  uri: string,
-  current: attachment.Main["content"] | undefined,
-  resolution: ContentInput,
-): StoredContentEntry[] | undefined {
-  const { incoming } = resolution;
-  if (incoming === undefined) return current;
-  if (incoming === null) return undefined;
-
-  const context: ContentResolution = {
-    ...resolution,
-    build,
-    uri,
-    storedBlobs: indexStoredBlobs(current),
-  };
-  const out: StoredContentEntry[] = [];
-  // Input order is the order of the stored `content`.
-  for (const [i, item] of incoming.entries()) {
-    const entry = resolveContentItem(item, i, context);
-    if (entry !== undefined) out.push(entry);
-  }
-  return out;
-}
-
-// The stored blob entries by CID. When two entries hold the same CID, the first one wins.
-function indexStoredBlobs(
-  current: attachment.Main["content"] | undefined,
-): Map<string, StoredContentEntry> {
-  const byCid = new Map<string, StoredContentEntry>();
-  for (const entry of current ?? []) {
-    if (entry.$type !== defs.smallBlob.$type || !("blob" in entry)) continue;
-    const cid = "ref" in entry.blob ? entry.blob.ref.toString() : entry.blob.cid;
-    if (!byCid.has(cid)) byCid.set(cid, entry);
-  }
-  return byCid;
-}
-
-interface ContentInput {
-  readonly incoming: readonly UpdateAttachmentContentItem[] | null | undefined;
-  readonly uploaded: ReadonlyMap<number, l.$Typed<defs.SmallBlob>> | undefined;
-  /** The pre-upload preview: a Blob has not been uploaded yet, so it has no entry. */
-  readonly skipBlobs: boolean;
-  /**
-   * Whether the stored content comes from the read after the uploads, which the first read already
-   * found a `{ blobCid }` in: one missing now means the Attachment changed during the call.
-   */
-  readonly secondRead: boolean;
-}
-
-interface ContentResolution extends ContentInput {
-  readonly build: BuildContext;
-  readonly uri: string;
-  readonly storedBlobs: ReadonlyMap<string, StoredContentEntry>;
-}
-
-// The stored entry for item `i` of the new `content`: a URL, the blob uploaded for a Blob (none
-// while previewing), or the stored blob a `{ blobCid }` keeps.
-function resolveContentItem(
-  item: UpdateAttachmentContentItem,
-  i: number,
-  context: ContentResolution,
-): StoredContentEntry | undefined {
-  if (typeof item === "string") return defs.uri.build({ uri: item as UriString });
-  if (isBlob(item)) return context.skipBlobs ? undefined : context.uploaded?.get(i);
-  const kept = context.storedBlobs.get(item.blobCid);
-  if (kept === undefined) throw missingKeptBlob(`input.content[${i}]`, item.blobCid, context);
-  return kept;
-}
-
-// A `{ blobCid }` the first read does not hold is the caller's mistake (`TypeError`). One the first
-// read held and the second does not is a change made by someone else during the call, the conflict
-// a pinned `cid` reports as `InvalidSwap`, so a caller that reads again on it also catches this.
-function missingKeptBlob(
-  field: string,
-  blobCid: string,
-  { build, uri, secondRead }: ContentResolution,
-): TypeError | WriteRejectedError {
-  if (!secondRead) {
-    return new TypeError(
-      `${build.operation}: ${field}.blobCid (${blobCid}) is not present in the stored Attachment's content. Pass a new Blob to upload or omit it. Nothing was written.`,
-    );
-  }
-  return new WriteRejectedError(
-    `${build.operation}: ${field}.blobCid (${blobCid}) is no longer in the content of the Attachment ${uri}, which changed while this call was running, so ${nothingWritten(build.uploads.size > 0)}. The SDK neither retries nor merges. Read the Attachment afresh and call again.`,
-    [],
-    { status: 400, code: "InvalidSwap" },
-  );
-}
-
 const MAX_SUBJECTS = 100;
-const MAX_CONTENT = 100;
 const SCALAR_FIELDS = ["contentType", "langs", "capturedAt"] as const;
-
-const keptBlobSchema = strictObject({ blobCid: cidString });
-
-const isKeptBlob = (value: unknown): value is KeptAttachmentBlob =>
-  isInputObject(value) && keptBlobSchema.safeValidate(value).success;
-
-const contentItemSchema = l.custom<UpdateAttachmentContentItem>(
-  (value): value is UpdateAttachmentContentItem =>
-    typeof value === "string" || isBlob(value) || isKeptBlob(value),
-  "must be a Blob or File to upload, a URL string, or { blobCid } of an existing blob in the attachment",
-);
 
 const ATTACHMENT_PATCH_SPEC = createRecordPatchSpec({
   operation: "updateAttachment",
@@ -469,7 +338,7 @@ const ATTACHMENT_PATCH_SPEC = createRecordPatchSpec({
     title: optionalText,
     subjects: nullableUnknownArray(MAX_SUBJECTS),
     contentType: nullableText,
-    content: l.optional(l.nullable(l.array(contentItemSchema, { maxLength: MAX_CONTENT }))),
+    content: contentPatchInput,
     shortDescription: nullableText,
     ...nullableRichTextFields,
     location: nullableUnknown,

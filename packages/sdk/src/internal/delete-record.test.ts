@@ -10,7 +10,12 @@ import { deleteProfile } from "../actor/index.js";
 import { deleteBadgeAward, deleteBadgeDefinition, deleteBadgeResponse } from "../badge/index.js";
 import { deleteCollection } from "../collection/index.js";
 import { createSDKContext } from "../context.js";
-import { deleteAttachment } from "../context-records/index.js";
+import {
+  deleteAcknowledgement,
+  deleteAttachment,
+  deleteEvaluation,
+  deleteMeasurement,
+} from "../context-records/index.js";
 import {
   RecordResolutionError,
   ServiceAuthError,
@@ -121,6 +126,36 @@ const directDeleters = [
       input: object,
       options?: { repo: DidString },
     ) => deleteAttachment(context, input as never, options),
+  },
+  {
+    name: "deleteMeasurement",
+    collection: "org.hypercerts.context.measurement",
+    field: "measurement",
+    del: (
+      context: Parameters<typeof deleteMeasurement>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteMeasurement(context, input as never, options),
+  },
+  {
+    name: "deleteEvaluation",
+    collection: "org.hypercerts.context.evaluation",
+    field: "evaluation",
+    del: (
+      context: Parameters<typeof deleteEvaluation>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteEvaluation(context, input as never, options),
+  },
+  {
+    name: "deleteAcknowledgement",
+    collection: "org.hypercerts.context.acknowledgement",
+    field: "acknowledgement",
+    del: (
+      context: Parameters<typeof deleteAcknowledgement>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteAcknowledgement(context, input as never, options),
   },
 ];
 

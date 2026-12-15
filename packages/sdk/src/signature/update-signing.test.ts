@@ -9,7 +9,12 @@ import {
   updateCollection,
 } from "../collection/index.js";
 import type { SDKContext } from "../context.js";
-import { updateAttachment } from "../context-records/index.js";
+import {
+  updateAcknowledgement,
+  updateAttachment,
+  updateEvaluation,
+  updateMeasurement,
+} from "../context-records/index.js";
 import { SignatureError } from "../errors.js";
 import { updateOrganization } from "../organization/index.js";
 import { addActivityToProject, updateProject } from "../project/index.js";
@@ -31,6 +36,9 @@ const STRONG_REF = "com.atproto.repo.strongRef";
 
 const ACTIVITY = "org.hypercerts.claim.activity";
 const ATTACHMENT = "org.hypercerts.context.attachment";
+const MEASUREMENT = "org.hypercerts.context.measurement";
+const EVALUATION = "org.hypercerts.context.evaluation";
+const ACKNOWLEDGEMENT = "org.hypercerts.context.acknowledgement";
 const COLLECTION = "org.hypercerts.collection";
 const PROFILE = "app.certified.actor.profile";
 const ORGANIZATION = "app.certified.actor.organization";
@@ -38,6 +46,9 @@ const CREATED_AT = "2024-01-01T00:00:00.000Z";
 
 const activityUri = uriOf(ACTIVITY);
 const attachmentUri = uriOf(ATTACHMENT);
+const measurementUri = uriOf(MEASUREMENT);
+const evaluationUri = uriOf(EVALUATION);
+const acknowledgementUri = uriOf(ACKNOWLEDGEMENT);
 const collectionUri = uriOf(COLLECTION);
 const profileUri = uriOf(PROFILE, "self");
 const organizationUri = uriOf(ORGANIZATION, "self");
@@ -89,6 +100,46 @@ const paths: UpdatePath[] = [
     uri: attachmentUri,
     run: (context) =>
       updateAttachment(context, { attachment: { uri: attachmentUri }, title: "Renamed" }),
+  },
+  {
+    name: "updateMeasurement",
+    stored: {
+      $type: MEASUREMENT,
+      metric: "Trees planted",
+      unit: "trees",
+      value: "500",
+      createdAt: CREATED_AT,
+    },
+    uri: measurementUri,
+    run: (context) =>
+      updateMeasurement(context, { measurement: { uri: measurementUri }, value: "600" }),
+  },
+  {
+    name: "updateEvaluation",
+    stored: {
+      $type: EVALUATION,
+      evaluators: [{ did: DID }],
+      summary: "Meets its targets.",
+      createdAt: CREATED_AT,
+    },
+    uri: evaluationUri,
+    run: (context) =>
+      updateEvaluation(context, { evaluation: { uri: evaluationUri }, summary: "Exceeds them." }),
+  },
+  {
+    name: "updateAcknowledgement",
+    stored: {
+      $type: ACKNOWLEDGEMENT,
+      subject: { uri: activityUri, cid: CID },
+      acknowledged: true,
+      createdAt: CREATED_AT,
+    },
+    uri: acknowledgementUri,
+    run: (context) =>
+      updateAcknowledgement(context, {
+        acknowledgement: { uri: acknowledgementUri },
+        acknowledged: false,
+      }),
   },
   {
     name: "updateCollection",
