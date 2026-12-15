@@ -11,7 +11,8 @@
       "!**/dist",
       "!**/.turbo",
       "!pnpm-lock.yaml",
-      "!.changeset/*.md",
+      "!.changeset/**/*.md",
+      "!**/CHANGELOG.md",
       "!.agents/skills/**/*.md"
     ]
   },
