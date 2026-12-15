@@ -1,4 +1,5 @@
-import { type DidString, l } from "@atproto/lex";
+import type { DidString } from "@atproto/lex";
+import { com } from "@hypercerts-org/certified-group-service";
 import { vi } from "vitest";
 import { createSDKContext, type SDKContext } from "../src/index.js";
 import { readE2eEnv } from "./env.js";
@@ -11,12 +12,7 @@ const nativeFetch = globalThis.fetch;
 /** The service id of CGS's DID document entry, the fragment of the token's `aud`. */
 export const CGS_SERVICE_ID = "certified_group_service";
 
-// `com.atproto.server.getServiceAuth` is not among the lexicons bundled with `Client`.
-const getServiceAuth = l.query(
-  "com.atproto.server.getServiceAuth",
-  l.params({ aud: l.string(), lxm: l.string({ format: "nsid" }) }),
-  l.jsonPayload({ token: l.string() }),
-);
+const getServiceAuth = com.atproto.server.getServiceAuth.main;
 
 /** What CGS answered. `body` is the parsed JSON, or the text if it was not JSON. */
 export interface CgsAnswer {
