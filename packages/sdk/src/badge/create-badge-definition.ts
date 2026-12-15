@@ -36,7 +36,7 @@ export interface BadgeDefinitionInput {
 // `icon` is a blob field of the definition itself, not a wrapper object like the images of the
 // other records, so `mediaValue` does not apply and the reference is stored as it is. The lexicon
 // decides which types and sizes an icon may have, so the check runs the definition's own schema.
-async function uploadIcon(build: BuildContext, field: string, file: Blob) {
+export function assertBadgeIconAllowed(build: BuildContext, field: string, file: Blob): void {
   assertFileAllowed(build, field, file, "used as a badge icon", (icon) =>
     definition.main.safeValidate({
       $type: definition.main.$type,
@@ -46,8 +46,16 @@ async function uploadIcon(build: BuildContext, field: string, file: Blob) {
       icon,
     }),
   );
+}
+
+async function uploadIcon(build: BuildContext, field: string, file: Blob) {
+  assertBadgeIconAllowed(build, field, file);
   return uploadField(build, field, file);
 }
+
+/** The lexicon's DID objects for the plain DIDs of an `allowedIssuers` input. */
+export const issuerEntries = (dids: readonly DidString[]) =>
+  dids.map((did) => certifiedDefs.did.build({ did }));
 
 export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
   definition.main,
@@ -60,8 +68,7 @@ export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
   },
   {
     icon: uploadIcon,
-    allowedIssuers: (_build, _field, dids: DidString[]) =>
-      Promise.resolve(dids.map((did) => certifiedDefs.did.build({ did }))),
+    allowedIssuers: (_build, _field, dids: DidString[]) => Promise.resolve(issuerEntries(dids)),
   },
 );
 
@@ -71,7 +78,9 @@ export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
  * @remarks
  * A definition says what a badge is and who may award it; {@link awardBadge} then awards it to an
  * account or a record. The record key is a new TID chosen by the SDK, and `createdAt` defaults to
- * the time of the call. Nothing is deduplicated: calling this twice creates two definitions.
+ * the time of the call. Nothing is deduplicated: calling this twice creates two definitions. Change
+ * a definition later with {@link updateBadgeDefinition} and remove it with
+ * {@link deleteBadgeDefinition}; awards already made pin the version they were made with.
  *
  * `allowedIssuers` takes plain DIDs. The SDK stores them as the lexicon's DID objects and does not
  * check that the accounts exist. Left out, anyone may award the badge; an empty array means no one

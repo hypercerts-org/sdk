@@ -7,7 +7,7 @@ import {
   deleteRights,
 } from "../activity/index.js";
 import { deleteProfile } from "../actor/index.js";
-import { deleteBadgeAward } from "../badge/index.js";
+import { deleteBadgeAward, deleteBadgeDefinition, deleteBadgeResponse } from "../badge/index.js";
 import { deleteCollection } from "../collection/index.js";
 import { createSDKContext } from "../context.js";
 import { deleteAttachment } from "../context-records/index.js";
@@ -61,6 +61,26 @@ const directDeleters = [
       input: object,
       options?: { repo: DidString },
     ) => deleteBadgeAward(context, input as never, options),
+  },
+  {
+    name: "deleteBadgeDefinition",
+    collection: "app.certified.badge.definition",
+    field: "definition",
+    del: (
+      context: Parameters<typeof deleteBadgeDefinition>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteBadgeDefinition(context, input as never, options),
+  },
+  {
+    name: "deleteBadgeResponse",
+    collection: "app.certified.badge.response",
+    field: "response",
+    del: (
+      context: Parameters<typeof deleteBadgeResponse>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteBadgeResponse(context, input as never, options),
   },
   {
     name: "deleteContribution",
@@ -474,6 +494,20 @@ describe("delete validation and write error handling", () => {
 
     expect(error).toBeInstanceOf(TypeError);
     expect(error.message).toContain("not its badge definition or subject");
+    expect(requests).toHaveLength(0);
+  });
+
+  it.each([
+    ["deleteBadgeDefinition", deleteBadgeDefinition, "definition", "use deleteBadgeAward"],
+    ["deleteBadgeResponse", deleteBadgeResponse, "response", "not the award it answers"],
+  ])("shows %s's tailored hint when given an award URI", async (_, del, field, hint) => {
+    const { context, requests } = fakeRepo();
+    const awardUri = `at://${DID}/app.certified.badge.award/${RKEY}`;
+
+    const error = await del(context, { [field]: { uri: awardUri } } as never).catch((e) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error.message).toContain(hint);
     expect(requests).toHaveLength(0);
   });
 

@@ -2,7 +2,14 @@ import * as defs from "@hypercerts-org/lexicon/app/certified/defs";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createActivity } from "../src/activity/index.js";
-import { awardBadge, createBadgeDefinition, respondToBadgeAward } from "../src/badge/index.js";
+import {
+  awardBadge,
+  createBadgeDefinition,
+  deleteBadgeDefinition,
+  deleteBadgeResponse,
+  respondToBadgeAward,
+  updateBadgeDefinition,
+} from "../src/badge/index.js";
 import { readE2eEnv } from "./env.js";
 import { PNG, png, unique } from "./fixtures.js";
 import { redirectPlcDirectory } from "./plc.js";
@@ -11,6 +18,7 @@ import {
   collections,
   deleteStored,
   expectBlobServed,
+  expectMissing,
   expectReferencesResolve,
   expectStored,
   type Ref,
@@ -40,6 +48,14 @@ afterAll(async () => {
   vi.unstubAllGlobals();
   await deleteStored(other.client, otherActivity.uri);
 });
+
+// A second valid 1x1 PNG, a red pixel, so a replaced icon has different bytes than `png()`.
+const RED_PNG = Uint8Array.from(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+    "base64",
+  ),
+);
 
 const newDefinition = (extra: Record<string, unknown> = {}) => ({
   title: unique("Verified steward"),
@@ -188,5 +204,139 @@ describe("respondToBadgeAward", () => {
     expect(error).toBeInstanceOf(Error);
     expect(error.message).toMatch(/only the recipient can respond to a badge award/);
     expect(await snapshotCounts(user.client)).toEqual(before);
+  });
+});
+
+describe("updateBadgeDefinition", () => {
+  it("replaces the fields it is given, keeps the rest and issues a new CID under the same URI", async () => {
+    const created = await createBadgeDefinition(
+      user.context,
+      newDefinition({ description: "Checked on site.", icon: png(), allowedIssuers: [user.did] }),
+    );
+    const before = await expectStored(user.client, created);
+    const newIcon = new Blob([RED_PNG], { type: "image/png" });
+
+    const updated = await updateBadgeDefinition(user.context, {
+      definition: created,
+      title: unique("Verified land steward"),
+      allowedIssuers: [other.did],
+      icon: newIcon,
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    expect(updated.cid).not.toBe(created.cid);
+    const stored = await expectStored(user.client, updated);
+    expect(stored).toMatchObject({
+      badgeType: "verification",
+      description: "Checked on site.",
+      createdAt: before.createdAt,
+      allowedIssuers: [{ $type: defs.did.$type, did: other.did }],
+    });
+    expect(stored.title).not.toBe(before.title);
+    await expectBlobServed(user.client, user.did, blobIn(stored, "icon"), RED_PNG);
+  });
+
+  it("removes the fields set to null", async () => {
+    const created = await createBadgeDefinition(
+      user.context,
+      newDefinition({ description: "Checked on site.", icon: png(), allowedIssuers: [user.did] }),
+    );
+
+    const updated = await updateBadgeDefinition(user.context, {
+      definition: created,
+      description: null,
+      icon: null,
+      allowedIssuers: null,
+    });
+
+    const stored = await expectStored(user.client, updated);
+    expect(stored).not.toHaveProperty("description");
+    expect(stored).not.toHaveProperty("icon");
+    expect(stored).not.toHaveProperty("allowedIssuers");
+  });
+
+  it("leaves an existing award pinned to the old version and applies the new issuers to later awards", async () => {
+    const created = await createBadgeDefinition(user.context, newDefinition());
+    const award = await awardBadge(user.context, {
+      definition: { uri: created.uri },
+      subject: { did: other.did },
+    });
+
+    const updated = await updateBadgeDefinition(user.context, {
+      definition: created,
+      allowedIssuers: [other.did],
+    });
+
+    const storedAward = await expectStored(user.client, { uri: award.uri, cid: award.cid });
+    expect(storedAward.badge).toEqual(created);
+    expect(updated.cid).not.toBe(created.cid);
+    const error = await awardBadge(user.context, {
+      definition: { uri: created.uri },
+      subject: { did: other.did },
+    }).catch((e) => e);
+    expect(error.message).toMatch(new RegExp(`lets only ${other.did} award it`));
+  });
+
+  it("refuses a stale cid with InvalidSwap and leaves the definition unchanged", async () => {
+    const created = await createBadgeDefinition(user.context, newDefinition());
+    const updated = await updateBadgeDefinition(user.context, {
+      definition: created,
+      title: unique("Second title"),
+    });
+
+    await expect(
+      updateBadgeDefinition(user.context, { definition: created, title: unique("Third title") }),
+    ).rejects.toMatchObject({ name: "WriteRejectedError", code: "InvalidSwap" });
+
+    await expectStored(user.client, updated);
+  });
+});
+
+describe("deleteBadgeDefinition", () => {
+  it("removes the definition, leaves an award that pins it in place and stops new awards", async () => {
+    const created = await createBadgeDefinition(user.context, newDefinition());
+    const award = await awardBadge(user.context, {
+      definition: { uri: created.uri },
+      subject: { did: other.did },
+    });
+
+    await deleteBadgeDefinition(user.context, { definition: created });
+
+    await expectMissing(user.client, created.uri);
+    const storedAward = await expectStored(user.client, { uri: award.uri, cid: award.cid });
+    expect(storedAward.badge).toEqual(created);
+    await expect(
+      awardBadge(user.context, { definition: { uri: created.uri }, subject: { did: other.did } }),
+    ).rejects.toMatchObject({ name: "RecordResolutionError", reason: "not_found" });
+    await deleteStored(user.client, award.uri);
+  });
+});
+
+describe("deleteBadgeResponse", () => {
+  it("lets the recipient remove a response, which leaves the award and allows a new response", async () => {
+    const award = await awardBadge(user.context, {
+      definition: newDefinition(),
+      subject: { did: other.did },
+    });
+    const accepted = await respondToBadgeAward(other.context, {
+      award: { uri: award.uri },
+      response: "accepted",
+    });
+
+    await deleteBadgeResponse(other.context, { response: accepted });
+
+    await expectMissing(other.client, accepted.uri);
+    await expect(
+      deleteBadgeResponse(other.context, { response: accepted }),
+    ).resolves.toBeUndefined();
+    await expectStored(user.client, { uri: award.uri, cid: award.cid });
+    // Changing an answer is a delete followed by a new response, which has its own key.
+    const rejected = await respondToBadgeAward(other.context, {
+      award: { uri: award.uri },
+      response: "rejected",
+    });
+    expect(rejected.uri).not.toBe(accepted.uri);
+    await expectStored(other.client, rejected);
+    await deleteStored(other.client, rejected.uri);
   });
 });

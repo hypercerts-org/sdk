@@ -10,7 +10,12 @@ import {
   deleteRights,
 } from "../src/activity/index.js";
 import { deleteProfile, updateProfile } from "../src/actor/index.js";
-import { awardBadge, createBadgeDefinition, deleteBadgeAward } from "../src/badge/index.js";
+import {
+  awardBadge,
+  createBadgeDefinition,
+  deleteBadgeAward,
+  deleteBadgeDefinition,
+} from "../src/badge/index.js";
 import { createCollection, deleteCollection } from "../src/collection/index.js";
 import { createAttachment, deleteAttachment } from "../src/context-records/index.js";
 import { deleteOrganization, updateOrganization } from "../src/organization/index.js";
@@ -109,6 +114,17 @@ describe("deleting records", () => {
         return { uri: res.uri, cid: res.cid };
       },
       del: (ref: DeleteTarget) => deleteBadgeAward(user.context, { award: ref }),
+    },
+    {
+      name: "deleteBadgeDefinition",
+      create: async (): Promise<Ref> => {
+        const res = await createBadgeDefinition(user.context, {
+          title: unique("Badge definition to delete"),
+          badgeType: "endorsement",
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteBadgeDefinition(user.context, { definition: ref }),
     },
     {
       name: "deleteContribution",
