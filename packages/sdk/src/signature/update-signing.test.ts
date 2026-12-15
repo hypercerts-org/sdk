@@ -16,8 +16,11 @@ import {
   updateMeasurement,
 } from "../context-records/index.js";
 import { SignatureError } from "../errors.js";
+import { updateFeature } from "../feature/index.js";
+import { updateLocation } from "../location/index.js";
 import { updateOrganization } from "../organization/index.js";
 import { addActivityToProject, updateProject } from "../project/index.js";
+import { updateVocabularyTag, updateWorkScopeTag } from "../tag/index.js";
 import { CID, DID } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods } from "../test-utils/fake-repo.js";
 import { createdViaSignatures, inlineSignature, uriOf } from "../test-utils/records.js";
@@ -42,6 +45,10 @@ const ACKNOWLEDGEMENT = "org.hypercerts.context.acknowledgement";
 const COLLECTION = "org.hypercerts.collection";
 const PROFILE = "app.certified.actor.profile";
 const ORGANIZATION = "app.certified.actor.organization";
+const LOCATION = "app.certified.location";
+const FEATURE = "org.hypercerts.entity.feature";
+const VOCAB = "org.hypercerts.vocab.tag";
+const WORKSCOPE = "org.hypercerts.workscope.tag";
 const CREATED_AT = "2024-01-01T00:00:00.000Z";
 
 const activityUri = uriOf(ACTIVITY);
@@ -53,6 +60,10 @@ const collectionUri = uriOf(COLLECTION);
 const profileUri = uriOf(PROFILE, "self");
 const organizationUri = uriOf(ORGANIZATION, "self");
 const listedUri = uriOf(ACTIVITY, "3jzfcijpj2z2b");
+const locationUri = uriOf(LOCATION);
+const featureUri = uriOf(FEATURE);
+const vocabularyTagUri = uriOf(VOCAB, "land-cover.mangrove");
+const workScopeTagUri = uriOf(WORKSCOPE);
 
 const collection: LexMap = {
   $type: COLLECTION,
@@ -170,6 +181,51 @@ const paths: UpdatePath[] = [
     stored: { $type: ORGANIZATION, legalName: "Phobjikha Society", createdAt: CREATED_AT },
     uri: organizationUri,
     run: (context) => updateOrganization(context, { legalName: "Phobjikha Conservation Society" }),
+  },
+  {
+    name: "updateLocation",
+    stored: {
+      $type: LOCATION,
+      lpVersion: "1.0",
+      srs: "http://www.opengis.net/def/crs/OGC/1.3/CRS84",
+      locationType: "coordinate-decimal",
+      location: { $type: `${LOCATION}#string`, string: "90.17,27.47" },
+      createdAt: CREATED_AT,
+    },
+    uri: locationUri,
+    run: (context) => updateLocation(context, { location: { uri: locationUri }, name: "Valley" }),
+  },
+  {
+    name: "updateVocabularyTag",
+    stored: {
+      $type: VOCAB,
+      key: "mangrove",
+      category: "land-cover",
+      name: "Mangrove",
+      status: "proposed",
+      createdAt: CREATED_AT,
+    },
+    uri: vocabularyTagUri,
+    run: (context) =>
+      updateVocabularyTag(context, { tag: { uri: vocabularyTagUri }, name: "Mangrove forest" }),
+  },
+  {
+    name: "updateWorkScopeTag",
+    stored: {
+      $type: WORKSCOPE,
+      key: "mangrove_restoration",
+      name: "Mangroves",
+      createdAt: CREATED_AT,
+    },
+    uri: workScopeTagUri,
+    run: (context) =>
+      updateWorkScopeTag(context, { tag: { uri: workScopeTagUri }, name: "Mangrove restoration" }),
+  },
+  {
+    name: "updateFeature",
+    stored: { $type: FEATURE, title: "Phobjikha zone", createdAt: CREATED_AT },
+    uri: featureUri,
+    run: (context) => updateFeature(context, { feature: { uri: featureUri }, title: "North zone" }),
   },
   {
     name: "addCollectionItems",

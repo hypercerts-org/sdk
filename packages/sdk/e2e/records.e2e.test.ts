@@ -9,9 +9,9 @@ import {
   updateRights,
   WriteRejectedError,
 } from "../src/activity/index.js";
-import { createLocation } from "../src/location/index.js";
+import { createLocation, updateLocation } from "../src/location/index.js";
 import { coordinates, PNG, png, rights, unique } from "./fixtures.js";
-import { blobIn, collections, expectBlobServed, expectStored } from "./records.js";
+import { blobIn, collections, expectBlobServed, expectStored, snapshotCounts } from "./records.js";
 import { type Account, loginAs } from "./session.js";
 
 let user: Account;
@@ -195,5 +195,54 @@ describe("updating the standalone records", () => {
     expect(updated.cid).not.toBe(license.cid);
     const stored = await expectStored(user.client, activity);
     expect(stored.rights).toMatchObject({ uri: license.uri, cid: license.cid });
+  });
+});
+
+describe("updateLocation", () => {
+  it("replaces the data with an uploaded file, keeps the rest, and the PDS stores the CID reported", async () => {
+    const created = await createLocation(user.context, {
+      ...coordinates,
+      name: unique("Valley"),
+      description: "Old",
+    });
+    const original = await expectStored(user.client, created);
+    const bytes = new TextEncoder().encode('{"type":"Point","coordinates":[90.17,27.47]}');
+    const before = await snapshotCounts(user.client);
+
+    const updated = await updateLocation(user.context, {
+      location: { uri: created.uri, cid: created.cid },
+      locationType: "geojson-point",
+      data: { blob: new File([bytes], "point.geojson", { type: "application/geo+json" }) },
+      description: null,
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    expect(updated.cid).not.toBe(created.cid);
+    const stored = await expectStored(user.client, updated);
+    expect(stored).toMatchObject({
+      locationType: "geojson-point",
+      name: original.name,
+      createdAt: original.createdAt,
+    });
+    expect("description" in stored).toBe(false);
+    await expectBlobServed(user.client, user.did, blobIn(stored.location, "blob"), bytes);
+    expect(await snapshotCounts(user.client)).toEqual(before);
+  });
+
+  it("refuses a stale cid with InvalidSwap and leaves the record as it is", async () => {
+    const created = await createLocation(user.context, { ...coordinates, name: unique("Valley") });
+    const updated = await updateLocation(user.context, {
+      location: { uri: created.uri },
+      name: unique("Renamed"),
+    });
+
+    const error = await updateLocation(user.context, {
+      location: { uri: created.uri, cid: created.cid },
+      name: "Stale",
+    }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(error).toMatchObject({ code: "InvalidSwap" });
+    await expectStored(user.client, updated);
   });
 });

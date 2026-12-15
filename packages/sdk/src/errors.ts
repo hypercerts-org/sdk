@@ -120,7 +120,8 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * (`deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`,
  * `deleteBadgeDefinition`, `deleteBadgeResponse`, `deleteAttachment`, `deleteContribution`,
  * `deleteContributorInformation`, `deleteRights`, `deleteMeasurement`, `deleteEvaluation`,
- * `deleteAcknowledgement`, `deleteProfile`,
+ * `deleteAcknowledgement`, `deleteLocation`, `deleteVocabularyTag`, `deleteWorkScopeTag`,
+ * `deleteFeature`, `deleteProfile`,
  * `deleteOrganization`, `unlike`, `unrepost`, `unfollowAccount`, `unfollowEntity`) called without
  * `cid`: its `attempted` is empty, because a reference needs a CID, and the message names the
  * record's URI. Calling a delete function again is safe, except `deleteProfile` and
@@ -139,9 +140,10 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  *
  * `updateProfile`, `updateOrganization`, `updateActivity`, `updateProject`, `updateAttachment`,
  * `updateContribution`, `updateContributorInformation`, `updateRights`, `updateBadgeDefinition`,
- * `updateMeasurement`, `updateEvaluation` and `updateAcknowledgement` are not safe to repeat
- * either, for another reason: a repeat reads the stored record again and applies your patch to it,
- * so it applies the change a second time if the first attempt succeeded, and creates any new
+ * `updateMeasurement`, `updateEvaluation`, `updateAcknowledgement`, `updateLocation`,
+ * `updateVocabularyTag`, `updateWorkScopeTag` and `updateFeature` are not safe to repeat either,
+ * for another reason: a repeat reads the stored record again and applies your patch to it, so it
+ * applies the change a second time if the first attempt succeeded, and creates any new
  * supporting records (new locations, tags or Activities) again under new keys. Read the record
  * with `com.atproto.repo.getRecord` first.
  *
@@ -160,7 +162,8 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * - `deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`,
  *   `deleteBadgeDefinition`, `deleteBadgeResponse`, `deleteAttachment`, `deleteContribution`,
  *   `deleteContributorInformation`, `deleteRights`, `deleteMeasurement`, `deleteEvaluation`,
- *   `deleteAcknowledgement`, `unlike`, `unrepost`,
+ *   `deleteAcknowledgement`, `deleteLocation`, `deleteVocabularyTag`, `deleteWorkScopeTag`,
+ *   `deleteFeature`, `unlike`, `unrepost`,
  *   `unfollowAccount` and `unfollowEntity`: they only delete, see their TSDoc.
  * - `removeCollectionItems`: it only removes. A retry reads the Collection again and writes nothing
  *   (`removed: 0`) if the first attempt removed the items, or is refused with `"InvalidSwap"` if

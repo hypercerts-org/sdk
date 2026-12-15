@@ -17,7 +17,7 @@ import type {
   UpdateCollectionResult,
 } from "../collection/update-collection.js";
 import type { SDKContext } from "../context.js";
-import { parseInput } from "../internal/build-context.js";
+import { parseInput, refuseFields } from "../internal/build-context.js";
 import { compact, strictObject } from "../internal/input.js";
 import { collectSlots } from "../internal/patch.js";
 import type { RecordTarget } from "../internal/record-target.js";
@@ -125,13 +125,8 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
     activities: l.optional(l.array(l.unknown(), { maxLength: MAX_COLLECTION_ITEMS })),
   },
   beforeParse: (build, value) => {
-    if (!isInputObject(value)) return;
-    for (const [field, advice] of Object.entries(REFUSED_FIELDS)) {
-      if (field in value) {
-        throw new TypeError(`${build.operation}: input.${field} is not accepted: ${advice}.`);
-      }
-    }
-    if ((value as { activities?: unknown }).activities === null) {
+    refuseFields(build, value, REFUSED_FIELDS);
+    if (isInputObject(value) && (value as { activities?: unknown }).activities === null) {
       throw new TypeError(
         `${build.operation}: input.activities cannot be null: pass [] to remove all Activities, or omit it to keep them.`,
       );

@@ -27,12 +27,20 @@ import {
   deleteEvaluation,
   deleteMeasurement,
 } from "../src/context-records/index.js";
+import { createFeature, deleteFeature } from "../src/feature/index.js";
+import { createLocation, deleteLocation } from "../src/location/index.js";
 import { deleteOrganization, updateOrganization } from "../src/organization/index.js";
 import { createProject, deleteProject } from "../src/project/index.js";
+import {
+  createVocabularyTag,
+  createWorkScopeTag,
+  deleteVocabularyTag,
+  deleteWorkScopeTag,
+} from "../src/tag/index.js";
 import { readE2eEnv } from "./env.js";
-import { unique } from "./fixtures.js";
+import { coordinates, unique } from "./fixtures.js";
 import { redirectPlcDirectory } from "./plc.js";
-import { deleteStored, expectMissing, expectStored, type Ref } from "./records.js";
+import { defined, deleteStored, expectMissing, expectStored, type Ref } from "./records.js";
 import { type Account, loginAs } from "./session.js";
 
 let user: Account;
@@ -214,6 +222,49 @@ describe("deleting records", () => {
       },
       del: (ref: DeleteTarget) => deleteAcknowledgement(user.context, { acknowledgement: ref }),
     },
+    {
+      name: "deleteLocation",
+      create: async (): Promise<Ref> => {
+        const res = await createLocation(user.context, {
+          ...coordinates,
+          name: unique("Location to delete"),
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteLocation(user.context, { location: ref }),
+    },
+    {
+      name: "deleteVocabularyTag",
+      create: async (): Promise<Ref> => {
+        const res = await createVocabularyTag(user.context, {
+          category: "land-cover",
+          key: unique("delete", "-"),
+          name: unique("Tag to delete"),
+          status: "proposed",
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteVocabularyTag(user.context, { tag: ref }),
+    },
+    {
+      name: "deleteWorkScopeTag",
+      create: async (): Promise<Ref> => {
+        const res = await createWorkScopeTag(user.context, {
+          key: "tag_to_delete",
+          name: unique("Work-scope tag to delete"),
+        });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteWorkScopeTag(user.context, { tag: ref }),
+    },
+    {
+      name: "deleteFeature",
+      create: async (): Promise<Ref> => {
+        const res = await createFeature(user.context, { title: unique("Feature to delete") });
+        return { uri: res.uri, cid: res.cid };
+      },
+      del: (ref: DeleteTarget) => deleteFeature(user.context, { feature: ref }),
+    },
     // The profile and organization are singletons at `self`: their delete takes only `{ cid }`.
     {
       name: "deleteProfile",
@@ -280,6 +331,30 @@ describe("deleting records", () => {
     await expectMissing(user.client, license.uri);
     const stored = await expectStored(user.client, activity);
     expect(stored.rights).toMatchObject({ uri: license.uri, cid: license.cid });
+  });
+
+  it("deleteFeature leaves the tags and locations the Feature pointed at", async () => {
+    const feature = await createFeature(user.context, {
+      title: unique("Feature with records"),
+      tags: [
+        {
+          category: "zone-role",
+          key: unique("site", "-"),
+          name: unique("Site"),
+          status: "accepted",
+        },
+      ],
+      locations: [{ ...coordinates, name: unique("Zone") }],
+    });
+    const tag = track(cleanup, user, defined(feature.tags[0]));
+    const location = track(cleanup, user, defined(feature.locations[0]));
+    track(cleanup, user, feature);
+
+    await deleteFeature(user.context, { feature: { uri: feature.uri, cid: feature.cid } });
+
+    await expectMissing(user.client, feature.uri);
+    await expectStored(user.client, tag);
+    await expectStored(user.client, location);
   });
 
   it("deletes an existing record without cid (unguarded)", async () => {

@@ -22,8 +22,11 @@ import {
   WriteOutcomeUnknownError,
   WriteRejectedError,
 } from "../errors.js";
+import { deleteFeature } from "../feature/index.js";
+import { deleteLocation } from "../location/index.js";
 import { deleteOrganization } from "../organization/index.js";
 import { deleteProject } from "../project/index.js";
+import { deleteVocabularyTag, deleteWorkScopeTag } from "../tag/index.js";
 import { fakeCgs, ORG } from "../test-utils/fake-cgs.js";
 import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, methods } from "../test-utils/fake-repo.js";
@@ -156,6 +159,46 @@ const directDeleters = [
       input: object,
       options?: { repo: DidString },
     ) => deleteAcknowledgement(context, input as never, options),
+  },
+  {
+    name: "deleteLocation",
+    collection: "app.certified.location",
+    field: "location",
+    del: (
+      context: Parameters<typeof deleteLocation>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteLocation(context, input as never, options),
+  },
+  {
+    name: "deleteVocabularyTag",
+    collection: "org.hypercerts.vocab.tag",
+    field: "tag",
+    del: (
+      context: Parameters<typeof deleteVocabularyTag>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteVocabularyTag(context, input as never, options),
+  },
+  {
+    name: "deleteWorkScopeTag",
+    collection: "org.hypercerts.workscope.tag",
+    field: "tag",
+    del: (
+      context: Parameters<typeof deleteWorkScopeTag>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteWorkScopeTag(context, input as never, options),
+  },
+  {
+    name: "deleteFeature",
+    collection: "org.hypercerts.entity.feature",
+    field: "feature",
+    del: (
+      context: Parameters<typeof deleteFeature>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteFeature(context, input as never, options),
   },
 ];
 

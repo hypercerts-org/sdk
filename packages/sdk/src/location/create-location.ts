@@ -1,5 +1,6 @@
 import { l } from "@atproto/lex";
 import * as location from "@hypercerts-org/lexicon/app/certified/location";
+import type { BuildContext } from "../internal/build-context.js";
 import { type StandaloneCreator, standaloneCreatorOf } from "../internal/create-record.js";
 import { blob, optionalText } from "../internal/input.js";
 import { mediaValue } from "../internal/media.js";
@@ -40,7 +41,8 @@ export interface LocationInput {
   createdAt?: string | undefined;
 }
 
-const locationValue = l.custom<LocationValue>((value): value is LocationValue => {
+/** The input schema of a location's data: exactly one of `{ uri }`, `{ string }` and `{ blob }`. */
+export const locationValue = l.custom<LocationValue>((value): value is LocationValue => {
   const entries = typeof value === "object" && value !== null ? Object.entries(value) : [];
   const [[key, data] = []] = entries;
   if (entries.length !== 1) return false;
@@ -49,43 +51,65 @@ const locationValue = l.custom<LocationValue>((value): value is LocationValue =>
     : (key === "uri" || key === "string") && typeof data === "string";
 }, "must be { uri: string } for external data, { string: string } for inline data, or { blob: Blob } to upload a file");
 
+/**
+ * Turns a location's data into the value the record stores: `{ string }` inline, `{ uri }` as a URL
+ * that is never fetched, `{ blob }` as an uploaded file.
+ */
+export function storedLocationValue(build: BuildContext, field: string, value: LocationValue) {
+  if ("string" in value) return Promise.resolve(location.string.build({ string: value.string }));
+  return mediaValue(build, field, "uri" in value ? value.uri : value.blob, "blob");
+}
+
+/**
+ * A rule between `locationType` and the data. `inline` is the data when the record holds it as a
+ * string, and `undefined` when it is a URL or a file, which the SDK does not read.
+ */
+export interface LocationDataRule {
+  readonly check: (locationType: string, inline: string | undefined) => boolean;
+  /** Completes "the location's data ...". */
+  readonly message: string;
+}
+
+/**
+ * The rules {@link createLocation} and {@link updateLocation} apply to a location's type and data,
+ * on the values the record would have.
+ */
+export const locationDataRules: readonly LocationDataRule[] = [
+  {
+    check: (locationType, inline) =>
+      locationType !== "country-code" || (inline !== undefined && isCountryCode(inline)),
+    message:
+      'must be { string } with an uppercase ISO 3166-1 alpha-2 code, such as { string: "BT" }, when locationType is "country-code"',
+  },
+  {
+    check: (locationType, inline) =>
+      locationType !== "geojson-point" || inline === undefined || isGeoJsonPoint(inline),
+    message:
+      'must be a GeoJSON Point with [longitude, latitude] coordinates, such as { string: \'{"type":"Point","coordinates":[90.17,27.47]}\' }, when locationType is "geojson-point"',
+  },
+];
+
+/** The input schema of a location's fields, shared by `createLocation` and `updateLocation`. */
+export const locationFields = {
+  lpVersion: l.string(),
+  srs: l.string(),
+  locationType: l.string(),
+  location: locationValue,
+  name: optionalText,
+  description: optionalText,
+};
+
 export const locationKind: RecordKind<LocationInput> = recordKind(
   location.main,
+  locationFields,
+  { location: storedLocationValue },
   {
-    lpVersion: l.string(),
-    srs: l.string(),
-    locationType: l.string(),
-    location: locationValue,
-    name: optionalText,
-    description: optionalText,
-  },
-  {
-    location: (build, field, value: LocationValue) => {
-      if ("string" in value)
-        return Promise.resolve(location.string.build({ string: value.string }));
-      return mediaValue(build, field, "uri" in value ? value.uri : value.blob, "blob");
-    },
-  },
-  {
-    refinements: [
-      {
-        check: (input: LocationInput) =>
-          input.locationType !== "country-code" ||
-          ("string" in input.location && isCountryCode(input.location.string)),
-        message:
-          'must be { string } with an uppercase ISO 3166-1 alpha-2 code, such as { string: "BT" }, when locationType is "country-code"',
-        path: "location",
-      },
-      {
-        check: (input: LocationInput) =>
-          input.locationType !== "geojson-point" ||
-          !("string" in input.location) ||
-          isGeoJsonPoint(input.location.string),
-        message:
-          'must be a GeoJSON Point with [longitude, latitude] coordinates, such as { string: \'{"type":"Point","coordinates":[90.17,27.47]}\' }, when locationType is "geojson-point"',
-        path: "location",
-      },
-    ],
+    refinements: locationDataRules.map(({ check, message }) => ({
+      check: (input: LocationInput) =>
+        check(input.locationType, "string" in input.location ? input.location.string : undefined),
+      message,
+      path: "location",
+    })),
   },
 );
 

@@ -154,6 +154,9 @@ export const nullableText = l.optional(l.nullable(l.string()));
 /** An optional nullable media input (`Blob`, URL string, or `null` to clear). */
 export const nullableMedia = l.optional(l.nullable(blobOrUrl));
 
+/** An optional nullable list of strings (`undefined` keeps existing, `null` clears). */
+export const nullableStringList = l.optional(l.nullable(l.array(l.string())));
+
 /** An optional nullable unknown field (refined later by slot or nested planners). */
 export const nullableUnknown = l.optional(l.nullable(l.unknown()));
 
@@ -165,5 +168,5 @@ export const nullableUnknownArray = (maxLength?: number) =>
 export const nullableRichTextFields = {
   shortDescriptionFacets: nullableUnknownArray(),
   description: nullableUnknown,
-  langs: l.optional(l.nullable(l.array(l.string()))),
+  langs: nullableStringList,
 };

@@ -1,6 +1,6 @@
 # Location domain (`@hypercerts-org/sdk/location`)
 
-`createLocation(context, input)` creates one `app.certified.location` record in the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)) and returns `{ uri, cid }`. The record key is a new TID.
+Three operations on `app.certified.location` records in the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)): `createLocation(context, input)` creates one and returns `{ uri, cid }` (the record key is a new TID), `updateLocation` changes one, `deleteLocation` removes one.
 
 Create a location on its own when several activities share it. For a location used by one activity, pass it inline in `createActivity`'s `locations` instead (see [activity.md](activity.md)).
 
@@ -87,6 +87,53 @@ for (const title of ["Crane habitat restoration", "Wetland monitoring"]) {
 }
 ```
 
+## updateLocation
+
+Changes an existing location. Omitted fields keep their value, `createdAt` and unknown stored fields included; `null` clears `name` or `description`.
+
+```ts
+import { updateLocation } from "@hypercerts-org/sdk/location";
+
+const updated = await updateLocation(context, {
+  location: { uri: valley.uri, cid: valley.cid }, // the record to update; `cid` optional
+  locationType: "geojson-point",
+  data: { string: JSON.stringify({ type: "Point", coordinates: [90.17, 27.47] }) }, // the new location data
+  description: null, // clears the description
+});
+// updated: { uri, cid }
+```
+
+- `location` is the **record** to update, `{ uri, cid? }`. The new location data goes in **`data`** (`{ string } | { uri } | { blob }`, see [the `location` value](#the-location-value)), not in `location`: `location: { string: "..." }` throws `TypeError` and says so.
+- At least one field besides `location`. `lpVersion`, `srs`, `locationType` and `data` cannot be `null`; `name` and `description` can.
+- `locationType` and `data` are checked as in `createLocation` (`country-code`, inline `geojson-point`), against the type and data the location will have: changing only `locationType` is checked against the stored data. The check runs only when the call sets `locationType` or `data`, so renaming a stored location that already breaks a rule works.
+- A `{ blob }` is uploaded after the location is read and before the write; it is not rolled back if the write fails. A `{ uri }` is a URL stored as given and never fetched.
+- A location points at no other record, so nothing is read or pinned. Records that point at the location (for example activities, attachments, features, collections, measurements, evaluations, organizations) keep the CID of the version they pinned and are not re-pinned.
+- One `putRecord` guarded by `swapRecord`. With `location.cid`, the call fails (`InvalidSwap`) unless the location is that version, even if it changes during a blob upload (the blob stays). A stale `cid` always fails: pass the current one, or none. Not safe to repeat after `WriteOutcomeUnknownError` without reading the record first.
+
+### `UpdateLocationInput`
+
+| Field          | Type                                | Notes                                                           |
+| -------------- | ----------------------------------- | --------------------------------------------------------------- |
+| `location`     | `{ uri, cid? }`                     | Required. The record to update: `at://<did>/app.certified.location/<tid>`. |
+| `lpVersion`    | `string`                            | Optional. Max 10 chars. Cannot be `null`.                       |
+| `srs`          | `string`                            | Optional. Max 100 chars. Cannot be `null`.                      |
+| `locationType` | `string`                            | Optional. Max 20 chars. Cannot be `null`.                       |
+| `data`         | `{ uri } \| { string } \| { blob }` | Optional. Replaces the stored data. Cannot be `null`.           |
+| `name`         | `string \| null`                    | Optional. Max 100 chars, or `null` to clear.                    |
+| `description`  | `string \| null`                    | Optional. Max 500 chars, or `null` to clear.                    |
+
+## deleteLocation
+
+```ts
+import { deleteLocation } from "@hypercerts-org/sdk/location";
+
+await deleteLocation(context, { location: { uri: valley.uri, cid: valley.cid } }); // `cid` optional: guards with swapRecord
+```
+
+- Deletes only the location record. Nothing is checked about who uses it: records that point at it (for example activities, attachments, features, collections, measurements, evaluations, organizations) are left as they are, and their strong references no longer resolve.
+- `createLocation` returns exactly `{ uri, cid }`, so `{ location: valley }` works too.
+- Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
+
 ## Choosing `locationType`
 
 Follow these conventions so indexers and other apps can read the record. The SDK enforces the first two rows and throws `TypeError` otherwise; the rest are not checked. They come from the lexicon's description and the [Location Protocol location types](https://spec.decentralizedgeo.org/specification/location-types/).
@@ -126,6 +173,7 @@ Exactly one key:
 - Passing a bare string or a GeoJSON object as `location` throws `TypeError`. Wrap it: `{ string: "..." }`, or `{ string: JSON.stringify(geojson) }`.
 - Nothing is geocoded. Apart from `country-code` and inline `geojson-point`, `location` is not checked against `locationType`. Values outside the lexicon's known list are accepted.
 - Nothing is deduplicated: calling `createLocation` twice creates two records. Keep the returned `uri` and reuse it.
+- `updateLocation` takes the record in `location` and the new data in `data`. Putting the data in `location` throws `TypeError`.
 - A `{ blob }` needs a MIME type. A `File` the browser could not type (common for `.geojson`) throws `TypeError` ("has no MIME type") before it is uploaded; wrap it as shown in [Upload a file](#upload-a-file).
 - A `{ blob }` is uploaded before the write and is not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
 

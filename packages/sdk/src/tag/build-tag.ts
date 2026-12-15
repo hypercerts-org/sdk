@@ -1,11 +1,19 @@
 import { l, type RecordKeyString } from "@atproto/lex";
 import * as vocabularyTag from "@hypercerts-org/lexicon/org/hypercerts/vocab/tag";
 import * as workScopeTag from "@hypercerts-org/lexicon/org/hypercerts/workscope/tag";
-import { optionalMedia, optionalText } from "../internal/input.js";
-import { mediaTransform } from "../internal/media.js";
+import type { BuildContext } from "../internal/build-context.js";
+import {
+  nullableMedia,
+  nullableStringList,
+  nullableText,
+  optionalMedia,
+  optionalText,
+} from "../internal/input.js";
+import { type MediaPatch, mediaTransform, resolvePatchedMedia } from "../internal/media.js";
+import { applyNullableFields, collectSlots } from "../internal/patch.js";
 import { type RecordKind, recordKind, references } from "../internal/record-kind.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
-import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
+import type { ExistingRecord, Slot, SupportingRecordRef } from "../internal/slots.js";
 
 /**
  * The fields that vocabulary tags and work-scope tags have in common. Documented here once; the
@@ -198,3 +206,84 @@ export const workScopeTagKind: RecordKind<WorkScopeTagInput> = recordKind(
     },
   },
 );
+
+/**
+ * The fields that updates of vocabulary tags and work-scope tags have in common. Documented here
+ * once; the two inputs extend it. An omitted (`undefined`) field keeps the stored value, and `null`
+ * removes an optional one.
+ */
+export interface TagPatchFields {
+  /** A new human-readable name (at most 200 characters). Required on the record, so cannot be `null`. */
+  name?: string | undefined;
+  /** A new definition and notes on scope (at most 10000 characters and 1000 graphemes), or `null` to clear it. */
+  description?: string | null | undefined;
+  /**
+   * Replacement alternative labels (at most 50 of at most 200 characters each), or `null` to clear
+   * them. `[]` stores an empty list; only `null` removes the field.
+   */
+  aliases?: readonly string[] | null | undefined;
+  /**
+   * Replacement URIs of exactly equivalent concepts in external vocabularies (at most 20), or
+   * `null` to clear them. `[]` stores an empty list; only `null` removes the field.
+   */
+  sameAs?: readonly string[] | null | undefined;
+  /**
+   * A new document that defines or explains the tag: a `Blob` or `File` (up to 10 MB) that the SDK
+   * uploads, a URL string stored as it is, or `null` to clear it.
+   */
+  referenceDocument?: MediaPatch;
+}
+
+/** The input schema of the fields in {@link TagPatchFields}, for `createRecordPatchSpec`. */
+export const tagPatchFields = {
+  name: optionalText,
+  description: nullableText,
+  aliases: nullableStringList,
+  sameAs: nullableStringList,
+  referenceDocument: nullableMedia,
+};
+
+const TAG_SCALAR_FIELDS = ["description", "aliases", "sameAs"] as const;
+
+/**
+ * The stored tag with the fields of {@link TagPatchFields} patched: untouched fields, `createdAt`
+ * and unknown fields stay, and a `Blob` in `referenceDocument` is the upload in `media` (`skipBlobs`
+ * is true before the uploads, where the stored document stands in for it).
+ */
+export function patchTagFields<T extends TagPatchFields & Record<string, unknown>>(
+  current: vocabularyTag.Main | workScopeTag.Main,
+  parsed: T,
+  media: { readonly referenceDocument?: unknown },
+  skipBlobs: boolean,
+) {
+  return {
+    ...applyNullableFields(current, parsed, TAG_SCALAR_FIELDS),
+    name: parsed.name ?? current.name,
+    referenceDocument: resolvePatchedMedia(
+      parsed.referenceDocument,
+      current.referenceDocument,
+      media.referenceDocument as vocabularyTag.Main["referenceDocument"] | undefined,
+      skipBlobs,
+    ),
+  };
+}
+
+/**
+ * Fails when an update points a tag at itself: a reference pins the CID of the version it points
+ * at, and the same write replaces that version. `noun` names the tag in the message; `slots` are
+ * the planned `broader`, `parent` and `supersededBy` references. Throws `TypeError`.
+ */
+export function assertNoSelfReference(
+  build: BuildContext,
+  noun: string,
+  uri: string,
+  ...slots: readonly (Slot | readonly Slot[] | undefined)[]
+): void {
+  for (const slot of collectSlots(...slots)) {
+    if (slot.choice.kind === "existing" && slot.choice.uri === uri) {
+      throw new TypeError(
+        `${build.operation}: ${slot.field} is the ${noun} itself (${uri}). A ${noun} cannot point at itself: the reference would pin the version this update replaces. Pass another tag. Nothing was sent.`,
+      );
+    }
+  }
+}
