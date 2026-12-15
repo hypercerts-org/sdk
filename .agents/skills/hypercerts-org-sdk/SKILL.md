@@ -17,7 +17,7 @@ The TSDoc on each export is the full reference. Read it in `node_modules/@hyperc
 ## 1. Install
 
 ```sh
-pnpm add -E @hypercerts-org/sdk @atproto/lex @hypercerts-org/lexicon
+pnpm add -E @hypercerts-org/sdk@beta @atproto/lex @hypercerts-org/lexicon
 ```
 
 `@atproto/lex` and `@hypercerts-org/lexicon` are peer dependencies. On pnpm 11+, installing fails with `ERR_PNPM_IGNORED_BUILDS` for `core-js` until you add this to `pnpm-workspace.yaml`:

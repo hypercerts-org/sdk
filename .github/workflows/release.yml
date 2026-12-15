@@ -1,0 +1,221 @@
+name: Release
+
+# Every push to main runs `select-mode`, which looks at the repository at that
+# commit and picks one of:
+#   - version: changesets are pending, so open or update the release PR (head
+#     branch `changeset-release/main`);
+#   - publish: no changesets are pending but a package version is not on npm
+#     yet, which is what main looks like right after the release PR merges;
+#   - none: nothing to do.
+#
+# This listens on push to main rather than `pull_request: closed`: the jobs
+# below use the `release` environment, whose deployment branch policy only
+# admits `main`, and GitHub evaluates that policy against
+# `refs/pull/<n>/merge` for pull_request events.
+on:
+  push:
+    branches: [main]
+  # Manual fallback: runs the same logic on the tip of main, for example to
+  # retry a publish that failed after the release PR merged.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # Read-only. Uses neither the `release` environment nor the release bot
+  # secrets.
+  select-mode:
+    name: Select Changesets mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.select-mode.outputs.mode }}
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The release workflow can only run on main."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit this run was triggered for, not whatever `main` is when
+          # the job starts, so every job below acts on the state `select-mode`
+          # looked at. On workflow_dispatch this is the tip of main at dispatch
+          # time. Full history so the publish plan can see existing git tags.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Reads the pnpm version from the packageManager field in package.json.
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Needs @changesets/cli v3 in the repo: it runs `changeset publish-plan`,
+      # which asks npm and git which versions are not released yet.
+      - name: Select Changesets mode
+        id: select-mode
+        uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+
+  version:
+    name: Create or update release PR
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'version'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The environment only admits main, so this job cannot run from another
+    # branch. The release bot credentials are organization secrets.
+    environment: release
+    # Run one at a time. A queued run is replaced by a newer one, which is
+    # fine: each run versions the state of its own commit. The group does not
+    # order runs by commit, so the "tip of main" step below keeps an older
+    # commit from overwriting the release PR.
+    concurrency:
+      group: release-version
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Runs can reach this job out of commit order: an older push can finish
+      # `select-mode` after a newer one has already updated the release PR.
+      # Versioning the older commit would replace the PR with older versions
+      # and changelog entries, so only the tip of main versions. The newer push
+      # has its own run, which decides what happens next. A push that lands
+      # after this check queues behind this run and then versions its own
+      # commit.
+      - name: Check this commit is the tip of main
+        id: tip
+        run: |
+          line=$(git ls-remote --exit-code origin refs/heads/main)
+          tip=${line%%[[:space:]]*}
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipped: $GITHUB_SHA is no longer the tip of main ($tip). The run for the newer commit updates the release PR."
+          fi
+
+      # A PR opened with the default GITHUB_TOKEN does not trigger CI, so the
+      # release PR is opened by the release bot app instead. The token is
+      # created after the install so install scripts cannot see it.
+      - name: Generate release bot app token
+        id: generate-token
+        if: steps.tip.outputs.current == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # Runs `pnpm version-packages` on a branch reset to this commit, then
+      # pushes the result to `changeset-release/main` through the GitHub API
+      # (a commit signed by GitHub and attributed to the app) and opens or
+      # updates the PR. No git credentials are persisted in the checkout.
+      #
+      # While .changeset/pre.json is in `pre` mode (tag `beta`), versions are
+      # 3.0.0-beta.N and are published under the npm dist-tag `beta`, so
+      # `latest` does not move. Run `pnpm changeset pre exit` to release a
+      # stable version under `latest`.
+      - name: Version packages and changelogs
+        if: steps.tip.outputs.current == 'true'
+        uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          github-token: ${{ steps.generate-token.outputs.token }}
+          script: pnpm version-packages
+          commit-message: "release: @hypercerts-org/sdk"
+          pr-title: "release: @hypercerts-org/sdk"
+          pr-base-branch: main
+
+  publish:
+    name: Validate and publish
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    # Only one publish at a time. Kept apart from `version` so a release PR
+    # refresh can never replace a queued publish.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # npm Trusted Publishing: npm exchanges the workflow's OIDC token for a
+      # short-lived publish token, so the repository holds no npm token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Publish exactly the commit `select-mode` inspected. The git tags
+          # created below also point at this commit.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      # npm Trusted Publishing needs npm >= 11.5.1; pin it rather than rely on
+      # the version bundled with Node. --ignore-scripts: no install scripts run.
+      - name: Upgrade npm for Trusted Publishing
+        run: npm install -g --ignore-scripts npm@11.21.2
+
+      - run: pnpm install --frozen-lockfile
+
+      # Fail before anything is published.
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm check:package
+
+      # Creates the git tags and GitHub Releases, which need write access to
+      # the repository contents; created last so earlier steps cannot see it.
+      - name: Generate release bot app token
+        id: generate-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      # Runs `pnpm release` (build, then `changeset publish`), which publishes
+      # to npm with provenance. Then creates the git tag and GitHub Release for
+      # each published version, through the GitHub API with the app token.
+      #
+      # `script` must run `changeset publish` with the environment inherited:
+      # the action reads the released tags from the CHANGESETS_OUTPUT file that
+      # `changeset publish` writes.
+      - name: Publish to npm, create tags and GitHub Releases
+        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          github-token: ${{ steps.generate-token.outputs.token }}
+          script: pnpm release
+          create-github-releases: true
+          push-git-tags: true
+        env:
+          NPM_CONFIG_PROVENANCE: true

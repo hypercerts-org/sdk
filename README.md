@@ -14,10 +14,10 @@ The SDK takes an already-authenticated AT Protocol client. Authentication is the
 
 ## Install
 
-Once published:
+Once published. The SDK is in prerelease, so install the `beta` tag; `latest` is still the deprecated v1 SDK:
 
 ```sh
-pnpm add @hypercerts-org/sdk @atproto/lex
+pnpm add @hypercerts-org/sdk@beta @atproto/lex
 ```
 
 The package is ESM-only and requires Node.js 24 or later.
@@ -46,6 +46,4 @@ pnpm build
 | `pnpm check:package` | Build, pack and install each package in an isolated project, then check it in Node, TypeScript and a Vite browser build |
 | `pnpm changeset`     | Record a change for the next release                                                                                    |
 
-## Releasing
-
-Changes that affect a published package need a changeset (`pnpm changeset`). Packages are versioned independently. Publishing is not automated yet.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for changesets and releasing.
