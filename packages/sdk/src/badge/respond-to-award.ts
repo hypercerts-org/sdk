@@ -108,9 +108,10 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * in the SDK. `createdAt` defaults to the time of the call.
  *
  * Nothing is deduplicated or overwritten: every call creates a response under a new record key, so
- * responding twice, even with a different answer, leaves two responses. The SDK has no operation
- * that changes or removes one, and does not check for an earlier response; how to read several
- * responses to one award is up to the consumer.
+ * responding twice, even with a different answer, leaves two responses. The SDK does not check for
+ * an earlier response; how to read several responses to one award is up to the consumer. To undo a
+ * response, delete it with {@link deleteBadgeResponse}. To change one, delete it and respond again:
+ * the SDK has no operation that edits a response in place.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated as the recipient.
