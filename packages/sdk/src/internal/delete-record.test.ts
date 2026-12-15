@@ -1,6 +1,11 @@
 import { Client, type DidString } from "@atproto/lex";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deleteActivity } from "../activity/index.js";
+import {
+  deleteActivity,
+  deleteContribution,
+  deleteContributorInformation,
+  deleteRights,
+} from "../activity/index.js";
 import { deleteProfile } from "../actor/index.js";
 import { deleteBadgeAward } from "../badge/index.js";
 import { deleteCollection } from "../collection/index.js";
@@ -56,6 +61,36 @@ const directDeleters = [
       input: object,
       options?: { repo: DidString },
     ) => deleteBadgeAward(context, input as never, options),
+  },
+  {
+    name: "deleteContribution",
+    collection: "org.hypercerts.claim.contribution",
+    field: "contribution",
+    del: (
+      context: Parameters<typeof deleteContribution>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteContribution(context, input as never, options),
+  },
+  {
+    name: "deleteContributorInformation",
+    collection: "org.hypercerts.claim.contributorInformation",
+    field: "contributorInformation",
+    del: (
+      context: Parameters<typeof deleteContributorInformation>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteContributorInformation(context, input as never, options),
+  },
+  {
+    name: "deleteRights",
+    collection: "org.hypercerts.claim.rights",
+    field: "rights",
+    del: (
+      context: Parameters<typeof deleteRights>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteRights(context, input as never, options),
   },
   {
     name: "deleteAttachment",

@@ -118,10 +118,11 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * record that may now exist or have changed; check them (for example with
  * `com.atproto.repo.getRecord`) before deciding what to do. The one exception is a delete function
  * (`deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`, `deleteAttachment`,
- * `deleteProfile`, `deleteOrganization`, `unlike`, `unrepost`, `unfollowAccount`,
- * `unfollowEntity`) called without `cid`: its `attempted` is empty, because a reference needs a
- * CID, and the message names the record's URI. Calling a delete function again is safe, except
- * `deleteProfile` and `deleteOrganization` without `cid` (see below).
+ * `deleteContribution`, `deleteContributorInformation`, `deleteRights`, `deleteProfile`,
+ * `deleteOrganization`, `unlike`, `unrepost`, `unfollowAccount`, `unfollowEntity`) called without
+ * `cid`: its `attempted` is empty, because a reference needs a CID, and the message names the
+ * record's URI. Calling a delete function again is safe, except `deleteProfile` and
+ * `deleteOrganization` without `cid` (see below).
  *
  * @remarks
  * The SDK does not retry, and by default calling again is not safe: every record gets a new key,
@@ -134,11 +135,12 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * `respondToBadgeAward`, `followAccount`, `followEntity`, `like` and `repost`. Check `attempted`
  * first.
  *
- * `updateProfile`, `updateOrganization`, `updateActivity`, `updateProject` and `updateAttachment`
- * are not safe to repeat either, for another reason: a repeat reads the stored record again and
- * applies your patch to it, so it applies the change a second time if the first attempt succeeded,
- * and creates any new supporting records (new locations, tags or Activities) again under new keys.
- * Read the record with `com.atproto.repo.getRecord` first.
+ * `updateProfile`, `updateOrganization`, `updateActivity`, `updateProject`, `updateAttachment`,
+ * `updateContribution`, `updateContributorInformation` and `updateRights` are not safe to repeat
+ * either, for another reason: a repeat reads the stored record again and applies your patch to it,
+ * so it applies the change a second time if the first attempt succeeded, and creates any new
+ * supporting records (new locations, tags or Activities) again under new keys. Read the record
+ * with `com.atproto.repo.getRecord` first.
  *
  * `deleteProfile` and `deleteOrganization` are safe to repeat only when called with `cid`. Without
  * it, if the first attempt deleted the record and another writer has since created a new one at
@@ -153,7 +155,8 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * - `createOrganization`: it reads its organization, which has a fixed key, before every attempt,
  *   so a retry either creates everything or is refused because the organization exists.
  * - `deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`, `deleteAttachment`,
- *   `unlike`, `unrepost`, `unfollowAccount` and `unfollowEntity`: they only delete, see their TSDoc.
+ *   `deleteContribution`, `deleteContributorInformation`, `deleteRights`, `unlike`, `unrepost`,
+ *   `unfollowAccount` and `unfollowEntity`: they only delete, see their TSDoc.
  * - `removeCollectionItems`: it only removes. A retry reads the Collection again and writes nothing
  *   (`removed: 0`) if the first attempt removed the items, or is refused with `"InvalidSwap"` if
  *   you passed `collection.cid` and the first attempt changed the Collection.

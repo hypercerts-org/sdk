@@ -4,7 +4,8 @@ import { tryParseRecordUri } from "./resolve-record-ref.js";
 
 /**
  * The record a call changes or removes in the repository written to, as `{ uri, cid? }`: the
- * `activity`, `project`, `attachment`, `collection` or `award` field of an update operation, of
+ * `activity`, `project`, `attachment`, `collection`, `award`, `contribution`,
+ * `contributorInformation` or `rights` field of an update operation, of
  * `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection` and
  * `addActivityToProject`, and of a delete operation, and the record a social undo operation
  * deletes.

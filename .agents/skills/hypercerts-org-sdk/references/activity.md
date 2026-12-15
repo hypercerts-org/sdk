@@ -131,7 +131,7 @@ const createdLocations = result.locations.filter((ref) => ref.created);
 
 ## Supporting records on their own
 
-`createRights`, `createContribution` and `createContributorInformation` take `(context, input)` and return `{ uri, cid }`. A location is created on its own with `createLocation`; see [location.md](location.md).
+`createRights`, `createContribution` and `createContributorInformation` take `(context, input)` and return `{ uri, cid }`. A location is created on its own with `createLocation`; see [location.md](location.md). To edit or delete one of the three later, see [Updating and deleting supporting records](#updating-and-deleting-supporting-records).
 
 ```ts
 import { createContribution } from "@hypercerts-org/sdk/activity";
@@ -260,6 +260,7 @@ const updated = await updateActivity(context, {
 - `contributors`: `{ identity, details?, weight? }[]` | null. Replaces the list, like `locations`. `identity`, `details`: new data | `{ uri }` | `{ inline }`. Each entry is stored **as given**, `weight` included: an entry without `weight` has none, even if the Activity stored one for that contributor, and `weight` cannot be `null`. Pass every weight you want to keep. This differs from `updateCollection` `items` and `updateProject` `activities`, where an omitted `weight` keeps the stored one.
 - `{ uri }` values (`description`, `rights`, `locations`, `usedTags`, `contributors`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `image` are stored as given.
 - Doesn't touch `createdAt`, unknown fields, or Projects and Collections that point at the old version.
+- A `{ uri }` record (`rights`, a contributor's `identity` or `details`) is pinned, never edited. To change that record itself, see [Updating and deleting supporting records](#updating-and-deleting-supporting-records).
 - With `activity.cid`: fails (`InvalidSwap`) unless the Activity is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
 - Without `cid`: builds on the latest read; the Activity itself conflicts only if it changes right before the write.
 - New supporting records (a new location, rights, contributor or work-scope tag) are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Activity is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
@@ -298,3 +299,77 @@ await deleteActivity(context, { activity: { uri, cid } }); // `cid` optional: gu
 - Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createActivity`: `{ activity: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
 - Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
 - Passing a URI of another collection or another repository throws `TypeError` before anything is sent.
+
+## Updating and deleting supporting records
+
+A rights, contribution or contributor-information record you created with `createRights`, `createContribution` or `createContributorInformation` can be edited or deleted on its own. `updateActivity` does not do this: a `{ uri }` it is given is read and pinned, never changed.
+
+| Record                                                  | Update                         | Delete                         | Key in the input         |
+| ------------------------------------------------------- | ------------------------------ | ------------------------------ | ------------------------ |
+| `org.hypercerts.claim.rights`                           | `updateRights`                 | `deleteRights`                 | `rights`                 |
+| `org.hypercerts.claim.contribution`                     | `updateContribution`           | `deleteContribution`           | `contribution`           |
+| `org.hypercerts.claim.contributorInformation`           | `updateContributorInformation` | `deleteContributorInformation` | `contributorInformation` |
+
+Updates take `(context, { <key>: { uri, cid? }, ...fields }, options?)` and deletes `(context, { <key>: { uri, cid? } }, options?)`, like `updateActivity` and `deleteActivity` ([above](#updateactivity)); an update returns `{ uri, cid }`, the new version at the same URI, and the delete returns `void`.
+
+```ts
+import {
+  deleteContribution,
+  updateContributorInformation,
+  updateRights,
+} from "@hypercerts-org/sdk/activity";
+
+// `license`, `alice` and `details` came from createRights, createContributorInformation and createContribution.
+const revised = await updateRights(context, {
+  rights: { uri: license.uri, cid: license.cid }, // `cid` optional: a stale one fails with InvalidSwap
+  rightsDescription: "Free to share and adapt with attribution, including commercially.",
+  attachment: null, // `null` clears an optional field; leave it out to keep it
+});
+
+await updateContributorInformation(context, {
+  contributorInformation: alice,
+  displayName: "Alice Smith",
+  image: avatarFile, // a File or Blob that carries its type is uploaded; a URL string is stored as given
+});
+
+await deleteContribution(context, { contribution: { uri: details.uri } });
+```
+
+- Updates are partial, like `updateActivity`: omitted fields keep their value, `null` clears an optional field, and `createdAt` and unknown stored fields are never changed. At least one field besides the target is required.
+- `updateRights`: `rightsName`, `rightsType` and `rightsDescription` are required on the record, so `null` throws `TypeError`; only `attachment` can be `null`.
+- `updateContribution`: the resulting `endDate` cannot be before the resulting `startDate`, the stored one included. Moving only one date past the stored other one throws `TypeError`: pass both, or `null` for the one in the way.
+- `{ uri, cid }`, not a whole create result with other fields (`TypeError`). `createRights`, `createContribution` and `createContributorInformation` return exactly `{ uri, cid }`, so they can be passed as they are.
+- A URI of another collection or another repository throws `TypeError` before anything is sent. With `{ repo: orgDid }` (through CGS) the URI must be in that organization's repository.
+- None of the three records holds a strong reference, so the SDK reads and writes nothing but the record: one read, then one `putRecord` guarded by `swapRecord`. `identifier` (a DID or profile URI) is a plain value, stored as given and never looked up. A URL in `image` or `attachment` is stored as given and never fetched.
+- **Activities that point at the record are not touched.** An Activity stores the CID it pinned, so after an update it still holds the old version's CID, and after a delete it points at a record that is gone. The SDK does not look for Activities that use the record. Editing a shared rights record changes it for every Activity that uses it. To point one Activity at other records, or to drop the reference, call `updateActivity` (`rights: null`, or the `contributors` it should have).
+- A file in `image` or `attachment` is uploaded before the write and not rolled back if the write fails; a delete does not remove it, and a PDS usually drops blobs that no record uses.
+- Deleting is idempotent: a record that is already gone succeeds, so calling again after `WriteOutcomeUnknownError` is safe. With `cid`, a record that changed is not deleted (`InvalidSwap`).
+- Updating or deleting someone else's record in an organization needs the `admin` role ([org-writes.md](org-writes.md)).
+
+### `UpdateRightsInput`
+
+| Field               | Type             | Notes                                                                   |
+| ------------------- | ---------------- | ----------------------------------------------------------------------- |
+| `rights`            | `{ uri, cid? }`  | Required. `at://<did>/org.hypercerts.claim.rights/<rkey>` in the written repo. |
+| `rightsName`        | `string`         | Optional. Max 100 chars; cannot be `null`.                              |
+| `rightsType`        | `string`         | Optional. Max 10 chars; cannot be `null`.                               |
+| `rightsDescription` | `string`         | Optional. Max 1000 chars; cannot be `null`.                             |
+| `attachment`        | `Blob \| string \| null` | Optional. File up to 10 MB (uploaded), a URL stored as given, or `null` to clear. |
+
+### `UpdateContributorInformationInput`
+
+| Field                    | Type                       | Notes                                                                 |
+| ------------------------ | -------------------------- | --------------------------------------------------------------------- |
+| `contributorInformation` | `{ uri, cid? }`            | Required. `at://<did>/org.hypercerts.claim.contributorInformation/<rkey>` in the written repo. |
+| `identifier`             | `string \| null`           | Optional. DID or profile URI, max 2048 chars, stored as given; `null` clears. |
+| `displayName`            | `string \| null`           | Optional. Max 100 chars; `null` clears.                               |
+| `image`                  | `Blob \| string \| null`   | Optional. JPEG/PNG/WebP up to 5 MB (uploaded), a URL stored as given, or `null` to clear. |
+
+### `UpdateContributionInput`
+
+| Field                     | Type             | Notes                                                                                     |
+| ------------------------- | ---------------- | ----------------------------------------------------------------------------------------- |
+| `contribution`            | `{ uri, cid? }`  | Required. `at://<did>/org.hypercerts.claim.contribution/<rkey>` in the written repo.      |
+| `role`                    | `string \| null` | Optional. Max 100 chars; `null` clears.                                                   |
+| `contributionDescription` | `string \| null` | Optional. Max 1000 chars; `null` clears.                                                  |
+| `startDate`, `endDate`    | `string \| null` | Optional. ISO 8601 date-times; the resulting `endDate` must not be before the resulting `startDate`. Not compared with any Activity's dates. `null` clears. |
