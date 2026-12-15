@@ -1,7 +1,12 @@
-import { l } from "@atproto/lex";
 import * as profile from "@hypercerts-org/lexicon/app/certified/actor/profile";
 import type { SDKContext } from "../context.js";
-import { compact, nullableMedia, nullableText, strictObject } from "../internal/input.js";
+import {
+  compact,
+  nullableMedia,
+  nullableStringList,
+  nullableText,
+  strictObject,
+} from "../internal/input.js";
 import { type MediaPatch, resolvePatchedMedia } from "../internal/media.js";
 import { applyNullableFields } from "../internal/patch.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
@@ -62,7 +67,7 @@ const updateProfileInput = strictObject({
   displayName: nullableText,
   description: nullableText,
   pronouns: nullableText,
-  langs: l.optional(l.nullable(l.array(l.string()))),
+  langs: nullableStringList,
   website: nullableText,
   avatar: nullableMedia,
   banner: nullableMedia,

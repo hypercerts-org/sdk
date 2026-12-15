@@ -14,7 +14,7 @@ import {
   type CreateCollectionResult,
   planCollection,
 } from "../collection/build-collection.js";
-import { type BuildContext, parseInput } from "../internal/build-context.js";
+import { type BuildContext, parseInput, refuseFields } from "../internal/build-context.js";
 import { describeError } from "../internal/describe.js";
 import { compact, optionalMedia, strictObject } from "../internal/input.js";
 import type { LeafletDocument } from "../internal/long-description.js";
@@ -24,7 +24,6 @@ import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {
   type ExistingRecord,
   isExistingRecord,
-  isInputObject,
   prepareSlots,
   type SupportingRecordRef,
 } from "../internal/slots.js";
@@ -176,12 +175,7 @@ function readProject(build: BuildContext, value: unknown) {
 }
 
 function parseProjectInput(build: BuildContext, value: unknown) {
-  if (isInputObject(value)) {
-    for (const [field, advice] of Object.entries(REFUSED_FIELDS)) {
-      if (field in value)
-        throw new TypeError(`${build.operation}: input.${field} is not accepted: ${advice}.`);
-    }
-  }
+  refuseFields(build, value, REFUSED_FIELDS);
   return parseInput(build, "input", projectInput, value);
 }
 

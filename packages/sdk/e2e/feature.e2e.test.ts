@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createRights } from "../src/activity/index.js";
-import { createFeature } from "../src/feature/index.js";
+import { createFeature, updateFeature } from "../src/feature/index.js";
 import { createLocation } from "../src/location/index.js";
 import { createVocabularyTag, RecordAlreadyExistsError } from "../src/tag/index.js";
 import { coordinates, rights, unique } from "./fixtures.js";
@@ -143,5 +143,55 @@ describe("createFeature", () => {
     });
 
     expect(await snapshotCounts(user.client)).toEqual(before);
+  });
+});
+
+describe("updateFeature", () => {
+  it("replaces its tags and locations, creating new ones and leaving the dropped location in place, and every reference resolves", async () => {
+    const kept = await createVocabularyTag(user.context, tag("land-cover", unique("wetland", "-")));
+    const created = await createFeature(user.context, {
+      title: unique("Zone"),
+      description: "The valley floor.",
+      tags: [{ uri: kept.uri }],
+      locations: [{ ...coordinates, name: unique("Coarse") }],
+    });
+    const dropped = defined(created.locations[0]);
+    const site = new TextEncoder().encode('{"type":"Point","coordinates":[90.17,27.47]}');
+    const before = await snapshotCounts(user.client);
+
+    const updated = await updateFeature(user.context, {
+      feature: { uri: created.uri, cid: created.cid },
+      title: unique("Zone (north)"),
+      type: "zone",
+      tags: [{ uri: kept.uri }, tag("zone-role", unique("buffer", "-"))],
+      locations: [
+        {
+          ...coordinates,
+          locationType: "geojson-point",
+          location: { blob: new File([site], "site.geojson", { type: "application/geo+json" }) },
+        },
+      ],
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    const stored = await expectStored(user.client, updated);
+    expect(stored).toMatchObject({
+      type: "zone",
+      description: { value: "The valley floor." },
+      tags: [{ uri: kept.uri, cid: kept.cid }, { uri: defined(updated.tags?.[1]).uri }],
+      locations: [{ uri: defined(updated.locations?.[0]).uri }],
+    });
+    await expectReferencesResolve(user.client, stored);
+    expect(updated.tags?.map((entry) => entry.created)).toEqual([false, true]);
+    const newLocation = await expectStored(user.client, defined(updated.locations?.[0]));
+    await expectBlobServed(user.client, user.did, blobIn(newLocation.location, "blob"), site);
+    // The Feature was updated, a tag and a location were created, and nothing was deleted: the
+    // location the Feature no longer lists is still stored.
+    await expectStored(user.client, dropped);
+    expect(await snapshotCounts(user.client)).toEqual({
+      ...before,
+      vocabularyTag: before.vocabularyTag + 1,
+      location: before.location + 1,
+    });
   });
 });

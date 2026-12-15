@@ -165,6 +165,25 @@ export function parseInput<T>(
 }
 
 /**
+ * Refuses the fields of `refused` in a caller's `input`, with advice, because the input schema's
+ * "unknown field" message would not say why a field is not accepted or what to use instead.
+ * `refused` maps each field to the advice that completes "input.<field> is not accepted: ...".
+ * Call it before `parseInput`. Throws TypeError; nothing was sent.
+ */
+export function refuseFields(
+  build: BuildContext,
+  input: unknown,
+  refused: Readonly<Record<string, string>>,
+): void {
+  if (typeof input !== "object" || input === null) return;
+  for (const [field, advice] of Object.entries(refused)) {
+    if (field in input) {
+      throw new TypeError(`${build.operation}: input.${field} is not accepted: ${advice}.`);
+    }
+  }
+}
+
+/**
  * Names the repository a call writes to, for error messages that print `build.did`: "the
  * signed-in account" for the client's own repo, the organization repo when `{ repo }` chose it.
  */

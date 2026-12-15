@@ -3,6 +3,8 @@ import {
   createVocabularyTag,
   createWorkScopeTag,
   RecordAlreadyExistsError,
+  updateVocabularyTag,
+  updateWorkScopeTag,
   WriteRejectedError,
 } from "../src/tag/index.js";
 import { unique } from "./fixtures.js";
@@ -145,6 +147,83 @@ describe("createWorkScopeTag", () => {
     expect(await snapshotCounts(user.client)).toEqual({
       ...before,
       workScopeTag: before.workScopeTag + 2,
+    });
+  });
+});
+
+describe("updateVocabularyTag", () => {
+  it("changes the tag at its own record key, pins an existing superseding tag and creates a new broader tag, and every reference resolves", async () => {
+    const created = await createVocabularyTag(user.context, {
+      ...tag(unique("mangrove", "-")),
+      description: "Tidal forest.",
+      aliases: ["mangal"],
+    });
+    const replacement = await createVocabularyTag(user.context, tag(unique("red-mangrove", "-")));
+    const before = await snapshotCounts(user.client);
+
+    const updated = await updateVocabularyTag(user.context, {
+      tag: { uri: created.uri, cid: created.cid },
+      status: "deprecated",
+      description: null,
+      supersededBy: { uri: replacement.uri },
+      broader: [tag(unique("forest", "-"))],
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    expect(updated.cid).not.toBe(created.cid);
+    const stored = await expectStored(user.client, updated);
+    expect(stored).toMatchObject({
+      status: "deprecated",
+      aliases: ["mangal"],
+      supersededBy: { uri: replacement.uri, cid: replacement.cid },
+    });
+    expect("description" in stored).toBe(false);
+    await expectReferencesResolve(user.client, stored);
+    expect(updated.supersededBy).toEqual({ ...replacement, created: false });
+    expect(defined(updated.broader?.[0]).created).toBe(true);
+    // The tag was updated and the new broader tag was created, in one write.
+    expect(await snapshotCounts(user.client)).toEqual({
+      ...before,
+      vocabularyTag: before.vocabularyTag + 1,
+    });
+  });
+});
+
+describe("updateWorkScopeTag", () => {
+  it("changes the tag at its own record key, pins an existing parent and creates a new superseding tag, and every reference resolves", async () => {
+    const parent = await createWorkScopeTag(user.context, {
+      key: "ecosystem_restoration",
+      name: unique("Ecosystem restoration"),
+    });
+    const created = await createWorkScopeTag(user.context, {
+      key: "mangrove_restoration",
+      name: unique("Mangrove restoration"),
+      category: "topic",
+    });
+    const before = await snapshotCounts(user.client);
+
+    const updated = await updateWorkScopeTag(user.context, {
+      tag: { uri: created.uri, cid: created.cid },
+      status: "deprecated",
+      category: null,
+      parent: { uri: parent.uri },
+      supersededBy: { key: "mangrove_care", name: unique("Mangrove care") },
+    });
+
+    expect(updated.uri).toBe(created.uri);
+    const stored = await expectStored(user.client, updated);
+    expect(stored).toMatchObject({
+      key: "mangrove_restoration",
+      status: "deprecated",
+      parent: { uri: parent.uri, cid: parent.cid },
+    });
+    expect("category" in stored).toBe(false);
+    await expectReferencesResolve(user.client, stored);
+    expect(updated.parent).toEqual({ ...parent, created: false });
+    expect(defined(updated.supersededBy).created).toBe(true);
+    expect(await snapshotCounts(user.client)).toEqual({
+      ...before,
+      workScopeTag: before.workScopeTag + 1,
     });
   });
 });

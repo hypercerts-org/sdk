@@ -1,7 +1,13 @@
 import { l } from "@atproto/lex";
 import * as organization from "@hypercerts-org/lexicon/app/certified/actor/organization";
 import type { SDKContext } from "../context.js";
-import { compact, nullableMedia, nullableText, strictObject } from "../internal/input.js";
+import {
+  compact,
+  nullableMedia,
+  nullableStringList,
+  nullableText,
+  strictObject,
+} from "../internal/input.js";
 import {
   type LeafletDocument,
   patchedLongDescription,
@@ -111,7 +117,7 @@ const updateOrganizationInput = strictObject({
   organization: singletonTargetSchema,
   legalName: nullableText,
   publicEmail: nullableText,
-  organizationType: l.optional(l.nullable(l.array(l.string()))),
+  organizationType: nullableStringList,
   urls: l.optional(l.nullable(l.array(urlItem))),
   logo: nullableMedia,
   location: l.optional(l.nullable(l.unknown())),
@@ -120,7 +126,7 @@ const updateOrganizationInput = strictObject({
   ),
   foundedDate: nullableText,
   longDescription: l.optional(l.nullable(l.unknown())),
-  langs: l.optional(l.nullable(l.array(l.string()))),
+  langs: nullableStringList,
   visibility: nullableText,
 });
 
