@@ -253,11 +253,13 @@ jobs:
       - run: node docs/check-publication.mjs
       - name: Deploy the static reference
         env:
+          # Link by ID: resolving --scope by name requires user access the project token lacks.
+          VERCEL_ORG_ID: team_oP8QBAJHALubHa9xnME7lbYw
+          VERCEL_PROJECT_ID: prj_GJTnOUesat4NVG9J5pnEERErrvhM
           VERCEL_TOKEN: ${{ secrets.SDK_REFERENCE_VERCEL_TOKEN }}
         run: |
           : "${VERCEL_TOKEN:?Set SDK_REFERENCE_VERCEL_TOKEN in the release environment}"
-          npx --yes vercel@68.6.0 deploy docs/dist --prod --yes --non-interactive \
-            --project hypercerts-sdk-reference --scope hypercerts-foundation --token "$VERCEL_TOKEN"
+          npx --yes vercel@68.6.0 deploy docs/dist --prod --yes --non-interactive --token "$VERCEL_TOKEN"
       - name: Check the published version and content on the public domain
         run: |
           curl --fail --silent --show-error --retry 3 https://sdk.hypercerts.dev/reference.json -o "$RUNNER_TEMP/reference.json"
