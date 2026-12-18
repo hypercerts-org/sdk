@@ -2,7 +2,7 @@
 
 TypeScript SDK for reading and writing [Hypercerts](https://hypercerts.org) records on the AT Protocol.
 
-> Work in progress. The package is not published yet.
+The AT Protocol SDK is in beta. Browse the [TypeScript reference](https://hypercerts-sdk-reference.vercel.app/) for functions, types and examples.
 
 ## Packages
 
@@ -18,10 +18,10 @@ A [consumer skill](./.agents/skills/hypercerts-org-sdk/SKILL.md) teaches coding 
 
 ## Install
 
-Once published. The SDK is in prerelease, so install the `beta` tag; `latest` is still the deprecated v1 SDK:
+Install the `beta` tag. The `latest` tag still points to the deprecated SDK:
 
 ```sh
-pnpm add @hypercerts-org/sdk@beta @atproto/lex
+pnpm add @hypercerts-org/sdk@beta @atproto/lex @hypercerts-org/lexicon
 ```
 
 The package is ESM-only and requires Node.js 24 or later.
@@ -41,6 +41,7 @@ pnpm build
 | Command              | What it does                                                                                                            |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `pnpm build`         | Build all packages                                                                                                      |
+| `pnpm docs:build`    | Generate the TypeDoc reference in `docs/dist` from the SDK's public exports and TSDoc comments                          |
 | `pnpm typecheck`     | Type-check all packages                                                                                                 |
 | `pnpm test`          | Run the tests with Vitest                                                                                               |
 | `pnpm test:e2e`      | Run the end-to-end tests against a PDS in a local sandbox (needs setup, see [End-to-end tests](./docs/e2e-testing.md))  |

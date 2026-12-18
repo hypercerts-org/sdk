@@ -17,6 +17,12 @@ To release, merge the release PR. To retry a failed run, run the workflow from t
 
 The npm trusted publisher (`release.yml`, environment `release`), the `release` environment (limited to `main`) and the org release bot app are already set up.
 
+### SDK reference
+
+Run `pnpm docs:build` to generate the [SDK reference](https://hypercerts-sdk-reference.vercel.app/) in `docs/dist`. Edit the public TSDoc comments in `packages/sdk/src`. The generator reads the package export map, and CI checks the build on every pull request. The private `docs` workspace pins the TypeScript compiler API supported by TypeDoc independently of the SDK compiler.
+
+After npm publication, the `reference` job deploys only the generated site to Vercel, including for beta releases. Set `SDK_REFERENCE_VERCEL_TOKEN` in GitHub's `release` environment to a token scoped to the Foundation's `hypercerts-sdk-reference` project. Without it, the job warns and skips deployment. To retry a failed deployment, rerun the `reference` job for the latest release.
+
 ### Beta
 
 The SDK is in prerelease mode (`.changeset/pre.json`): releases are `3.0.0-beta.N` under the npm dist-tag `beta`, installed with `@hypercerts-org/sdk@beta`. It starts at 3.0.0 because the deprecated v1 SDK used versions up to 2.9.1.

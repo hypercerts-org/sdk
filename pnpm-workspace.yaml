@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - docs
 allowBuilds:
   lefthook: false
   core-js: false

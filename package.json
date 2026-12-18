@@ -9,6 +9,7 @@
   "scripts": {
     "prepare": "lefthook install",
     "build": "turbo run build",
+    "docs:build": "pnpm --filter sdk-reference generate",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
