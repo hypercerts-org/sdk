@@ -19,7 +19,7 @@ The npm trusted publisher (`release.yml`, environment `release`), the `release` 
 
 ### SDK reference
 
-Run `pnpm docs:build` to generate the [SDK reference](https://hypercerts-sdk-reference.vercel.app/) in `docs/dist`. Edit the public TSDoc comments in `packages/sdk/src`. The generator reads the package export map, and CI checks the build on every pull request. The private `docs` workspace pins the TypeScript compiler API supported by TypeDoc independently of the SDK compiler.
+Run `pnpm docs:build` to generate the [SDK reference](https://sdk.hypercerts.dev/) in `docs/dist`. Edit the public TSDoc comments in `packages/sdk/src`. The generator reads the package export map, and CI checks the build on every pull request. The private `docs` workspace pins the TypeScript compiler API supported by TypeDoc independently of the SDK compiler.
 
 After npm publication, the `reference` job deploys only the generated site to Vercel, including for beta releases. Set `SDK_REFERENCE_VERCEL_TOKEN` in GitHub's `release` environment to a token scoped to the Foundation's `hypercerts-sdk-reference` project. Without it, the job warns and skips deployment. To retry a failed deployment, rerun the `reference` job for the latest release.
 

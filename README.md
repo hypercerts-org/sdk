@@ -2,7 +2,7 @@
 
 TypeScript SDK for reading and writing [Hypercerts](https://hypercerts.org) records on the AT Protocol.
 
-The AT Protocol SDK is in beta. Browse the [TypeScript reference](https://hypercerts-sdk-reference.vercel.app/) for functions, types and examples.
+The AT Protocol SDK is in beta. Browse the [TypeScript reference](https://sdk.hypercerts.dev/) for functions, types and examples.
 
 ## Packages
 
