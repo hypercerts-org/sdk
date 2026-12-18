@@ -3,6 +3,7 @@ import { resolve, sep } from "node:path";
 import { Application, Converter, DefaultTheme, ReflectionKind } from "typedoc";
 import ts from "typescript";
 import sdk from "../packages/sdk/package.json" with { type: "json" };
+import { checkReference } from "./check-reference.mjs";
 
 // Keep the public import path even when it differs from the source directory.
 const entries = new Map();
@@ -22,6 +23,8 @@ const guide = "https://docs.hypercerts.org/reference/sdk";
 const app = await Application.bootstrap({
   name: `SDK reference · ${sdk.version}`,
   entryPoints: [...entries.keys()],
+  validation: { notDocumented: true },
+  requiredToBeDocumented: ["Function"],
   theme: "hypercerts",
   navigation: { includeFolders: false, excludeReferences: true },
   headings: { readme: false },
@@ -126,11 +129,19 @@ project.readme = [
 for (const mod of project.children) {
   project.readme.push(text("\n## "), link(mod), text("\n\n"));
   for (const child of mod.children ?? []) {
-    if (child.kindOf(ReflectionKind.Variable) && child.comment?.getTag("@returns")) {
-      throw new Error(`Expected a function signature for ${child.getFullName()}`);
+    if (child.kindOf(ReflectionKind.Variable)) {
+      // Without @returns a factory export can silently disappear from the function index.
+      const symbol = project.getSymbolFromReflection(child);
+      if (symbol && program.getTypeChecker().getTypeOfSymbol(symbol).getCallSignatures().length) {
+        throw new Error(`Expected a documented function signature for ${child.getFullName()}`);
+      }
     }
-    if (child.kindOf(ReflectionKind.Function))
+    if (child.kindOf(ReflectionKind.Function)) {
+      if (!child.signatures?.some((signature) => signature.comment?.getTag("@example"))) {
+        throw new Error(`Missing @example for ${child.getFullName()}`);
+      }
       project.readme.push(text("- "), link(child), text("\n"));
+    }
   }
 }
 app.validate(project);
@@ -143,3 +154,4 @@ for (const family of ["instrument-sans", "geist-mono"]) {
   copyFileSync(`${dir}/files/${family}-latin-wght-normal.woff2`, `dist/assets/${family}.woff2`);
   copyFileSync(`${dir}/LICENSE`, `dist/assets/${family}-LICENSE.txt`);
 }
+checkReference("dist", sdk.version);
