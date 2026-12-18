@@ -18,6 +18,11 @@ on:
   # Manual fallback: runs the same logic on the tip of main, for example to
   # retry a publish that failed after the release PR merged.
   workflow_dispatch:
+    inputs:
+      reference_only:
+        description: Rebuild documentation for the published SDK without running Changesets
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -26,6 +31,7 @@ jobs:
   # secrets.
   select-mode:
     name: Select Changesets mode
+    if: inputs.reference_only != true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -223,6 +229,10 @@ jobs:
   reference:
     name: Publish SDK reference
     needs: publish
+    if: |
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.publish.result == 'success' || inputs.reference_only == true)
+    concurrency: sdk-reference-production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -231,6 +241,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -239,13 +250,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm docs:build
+      - run: node docs/check-publication.mjs
       - name: Deploy the static reference
         env:
           VERCEL_TOKEN: ${{ secrets.SDK_REFERENCE_VERCEL_TOKEN }}
         run: |
-          if [ -z "$VERCEL_TOKEN" ]; then
-            echo "::warning::Set SDK_REFERENCE_VERCEL_TOKEN in the release environment to publish the reference."
-            exit 0
-          fi
+          : "${VERCEL_TOKEN:?Set SDK_REFERENCE_VERCEL_TOKEN in the release environment}"
           npx --yes vercel@68.6.0 deploy docs/dist --prod --yes --non-interactive \
             --project hypercerts-sdk-reference --scope hypercerts-foundation --token "$VERCEL_TOKEN"
+      - name: Check the published version and content on the public domain
+        run: |
+          curl --fail --silent --show-error --retry 3 https://sdk.hypercerts.dev/reference.json -o "$RUNNER_TEMP/reference.json"
+          cmp docs/dist/reference.json "$RUNNER_TEMP/reference.json"
