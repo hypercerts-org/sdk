@@ -29,6 +29,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm build
+      - run: pnpm docs:build
 
   test:
     name: Test
