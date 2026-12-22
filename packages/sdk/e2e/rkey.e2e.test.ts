@@ -27,7 +27,7 @@ beforeEach(() => redirectPlcDirectory(readE2eEnv().plcUrl));
 afterEach(() => vi.unstubAllGlobals());
 
 async function newGroup(): Promise<DidString> {
-  const groupDid = await registerGroup(owner, unique("sdk-e2e-rkey", "-"));
+  const groupDid = await registerGroup(owner, unique("sdk-rkey", "-"));
   await addMember(owner, groupDid, member, "member");
   return groupDid;
 }
