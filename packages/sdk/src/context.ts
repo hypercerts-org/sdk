@@ -106,6 +106,7 @@ export type CgsAuth =
  * it asked for, so the resolver is trusted to do that.
  */
 export interface DidDocumentResolver {
+  /** Resolve a DID to its document, directly or wrapped in the resolver's `didDoc` field. */
   resolve(did: AtprotoDid): Promise<AtprotoDidDocument | { readonly didDoc: AtprotoDidDocument }>;
 }
 

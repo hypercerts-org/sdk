@@ -2,7 +2,7 @@
 
 TypeScript SDK for reading and writing [Hypercerts](https://hypercerts.org) records on the AT Protocol.
 
-> Work in progress. The package is not published yet.
+The Hypercerts SDK is in beta. Browse the [TypeScript reference](https://sdk.hypercerts.dev/) for functions, types and examples.
 
 ## Packages
 
@@ -12,12 +12,16 @@ TypeScript SDK for reading and writing [Hypercerts](https://hypercerts.org) reco
 
 The SDK takes an already-authenticated AT Protocol client. Authentication is the application's responsibility; an optional `@hypercerts-org/auth` package is planned. See the [package README](./packages/sdk/README.md) for setup.
 
+## Agent skill
+
+A [consumer skill](./.agents/skills/hypercerts-org-sdk/SKILL.md) teaches coding agents to use the SDK. Copy `.agents/skills/hypercerts-org-sdk` into your project's `.agents/skills/` directory, or point your agent at it.
+
 ## Install
 
-Once published. The SDK is in prerelease, so install the `beta` tag; `latest` is still the deprecated v1 SDK:
+Install the `beta` tag. The `latest` tag still points to the deprecated SDK:
 
 ```sh
-pnpm add @hypercerts-org/sdk@beta @atproto/lex
+pnpm add @hypercerts-org/sdk@beta @atproto/lex @hypercerts-org/lexicon
 ```
 
 The package is ESM-only and requires Node.js 24 or later.
@@ -37,6 +41,7 @@ pnpm build
 | Command              | What it does                                                                                                                                         |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm build`         | Build all packages                                                                                                                                   |
+| `pnpm docs:build`    | Generate the TypeDoc reference in `docs/dist` from the SDK's public exports and TSDoc comments                                                       |
 | `pnpm typecheck`     | Type-check all packages                                                                                                                              |
 | `pnpm test`          | Run the tests with Vitest                                                                                                                            |
 | `pnpm test:e2e`      | Run the end-to-end tests against a PDS in a local sandbox (needs setup, see [End-to-end tests](./docs/e2e-testing.md))                               |

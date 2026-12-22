@@ -1,0 +1,143 @@
+/* Same typefaces and surface colors as docs.hypercerts.org. */
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("instrument-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("geist-mono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --light-color-background: #fff;
+  --light-color-background-secondary: #f6f5f1;
+  --light-color-background-active: #dcefe6;
+  --light-color-active-menu-item: #dcefe6;
+  --light-color-accent: #e1dfd8;
+  --light-color-text: #2b2a27;
+  --light-color-text-aside: #686762;
+  --light-color-link: #0a6e55;
+  --light-color-focus-outline: #0a6e55;
+  --dark-color-background: #121815;
+  --dark-color-background-secondary: #1a221e;
+  --dark-color-background-active: #14302a;
+  --dark-color-active-menu-item: #14302a;
+  --dark-color-accent: #29332e;
+  --dark-color-text: #cdd5d0;
+  --dark-color-text-aside: #a7b0ab;
+  --dark-color-link: #7fd6b0;
+  --dark-color-focus-outline: #7fd6b0;
+  --dim-toolbar-contents-height: 3.75rem;
+  --color-ts-module: var(--color-link);
+  --color-ts-interface: var(--color-link);
+  --color-ts-function: var(--color-link);
+  --color-ts-class: var(--color-link);
+  --color-ts-type-alias: var(--color-link);
+  --color-ts-call-signature: var(--color-link);
+  --color-ts-parameter: var(--color-text);
+  --color-ts-property: var(--color-text);
+  --color-ts-keyword: var(--color-text-aside);
+  --mono: "Geist Mono", ui-monospace, monospace;
+}
+
+body,
+button,
+input,
+select {
+  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-size-adjust: from-font;
+}
+
+pre,
+code,
+.tsd-signature,
+.tsd-member-summary-name,
+.tsd-typography li > a:only-child {
+  font-family: var(--mono);
+}
+
+.tsd-typography {
+  line-height: 1.6;
+}
+
+.tsd-typography li > a:only-child,
+.tsd-member-summary-name {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.col-sidebar {
+  font-size: 0.9rem;
+}
+
+.tsd-kind-icon {
+  display: none;
+}
+
+.tsd-signatures .tsd-signature {
+  padding: 1rem;
+  background: var(--color-background-secondary);
+  border: 1px solid var(--color-accent);
+  border-radius: 0.5rem;
+  line-height: 1.6;
+}
+
+.tsd-signature-type {
+  font-style: normal;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 550;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.tsd-page-toolbar {
+  background: var(--color-background);
+}
+
+.tsd-toolbar-contents > .title {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font: 500 0.875rem var(--mono);
+}
+
+.tsd-toolbar-contents > .title::before {
+  content: "";
+  width: 7rem;
+  aspect-ratio: 1929 / 340;
+  background-color: var(--color-text);
+  mask: url("logo-horizontal.svg") center / contain no-repeat;
+}
+
+.tsd-navigation a.current {
+  color: var(--color-link);
+  font-weight: 600;
+  border-inline-start: 2px solid currentColor;
+}
+
+@media (width < 36rem) {
+  .tsd-toolbar-contents.container {
+    padding-inline: 1rem;
+  }
+
+  .tsd-toolbar-contents > .title {
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    text-wrap: balance;
+  }
+
+  .tsd-toolbar-contents > .title::before {
+    width: 5rem;
+    flex-shrink: 0;
+  }
+}
