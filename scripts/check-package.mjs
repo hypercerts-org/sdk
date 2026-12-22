@@ -197,7 +197,7 @@ async function checkSizeBudgets(tarballs, consumer, totalBrowserGzipBytes) {
     );
     writeFileSync(
       probeFile,
-      `import { ${probe} } from ${JSON.stringify(specifier)};\nconsole.log(${probe});\n`,
+      `import { ${probe} as probeExport } from ${JSON.stringify(specifier)};\nconsole.log(probeExport);\n`,
     );
     const bundle = await viteBuild({
       root: consumer,

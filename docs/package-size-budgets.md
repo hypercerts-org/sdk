@@ -8,7 +8,7 @@ Sizes are reported in KiB (1 KiB = 1024 bytes). Browser bundle sizes are gzip le
 
 | Budget                | What it limits                                                                                                                                                                                |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tarballKiB`          | Size of the `.tgz` produced by `pnpm pack`. The `.tgz` is already gzip-compressed.                                                                                                            |
+| `tarballKiB`          | Size of the `.tgz` produced by `pnpm --dir packages/sdk pack`. The `.tgz` is already gzip-compressed.                                                                                         |
 | `totalBrowserGzipKiB` | The existing Vite production build of a consumer that imports every public entry point, as the sum of gzipped `.js` chunks.                                                                   |
 | `subpathGzipKiB`      | Every public subpath probe: a minimal Vite production build that imports one named operation from that subpath, as the sum of gzipped `.js` chunks. This is one cap applied to every subpath. |
 
@@ -20,4 +20,4 @@ The subpath probes check that importing one operation does not drag in most of t
 
 The budgets are fixed numbers with modest headroom over the measured baseline, not a percentage formula, so growth is a review decision.
 
-When `pnpm check:package` fails, read the measured value and budget in the output. Find what grew: for a subpath, check for a new dependency or a module from another domain; for the tarball, run `pnpm pack` and inspect what is included. Fix unintentional growth, or raise the relevant number in `scripts/size-budgets.json` and explain why in the pull request.
+When `pnpm check:package` fails, read the measured value and budget in the output. Find what grew: for a subpath, check for a new dependency or a module from another domain; for the tarball, run `pnpm --dir packages/sdk pack` and inspect what is included. Fix unintentional growth, or raise the relevant number in `scripts/size-budgets.json` and explain why in the pull request.
