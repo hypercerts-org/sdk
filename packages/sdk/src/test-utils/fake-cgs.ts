@@ -144,6 +144,19 @@ interface GroupRequestContext {
   readonly payload: GroupPayload;
 }
 
+function parseGroupPayload(
+  body: Record<string, unknown> | undefined,
+  repo: string,
+): { value: GroupPayload } | { error: Response } {
+  const payload = (body ?? {}) as GroupPayload & { repo?: string };
+  if (payload.repo !== repo) {
+    return {
+      error: json(400, { error: "InvalidRequest", message: "repo in body must match the query" }),
+    };
+  }
+  return { value: { memberDid: payload.memberDid, role: payload.role } };
+}
+
 function paginate<T>(field: string, items: readonly T[], params: Record<string, string>): Response {
   const limit = params.limit === undefined ? 50 : Number(params.limit);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -384,19 +397,6 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
       addedAt: "2024-01-01T00:00:00.000Z",
     }));
     return paginate("members", items, params);
-  }
-
-  function parseGroupPayload(
-    body: Record<string, unknown> | undefined,
-    repo: string,
-  ): { value: GroupPayload } | { error: Response } {
-    const payload = (body ?? {}) as GroupPayload & { repo?: string };
-    if (payload.repo !== repo) {
-      return {
-        error: json(400, { error: "InvalidRequest", message: "repo in body must match the query" }),
-      };
-    }
-    return { value: { memberDid: payload.memberDid, role: payload.role } };
   }
 
   function addMember({ caller, callerRole, members, payload }: GroupRequestContext): Response {
