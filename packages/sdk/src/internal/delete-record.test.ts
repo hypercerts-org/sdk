@@ -23,6 +23,7 @@ import {
   WriteRejectedError,
 } from "../errors.js";
 import { deleteFeature } from "../feature/index.js";
+import { deleteFundingReceipt } from "../funding/index.js";
 import { deleteLocation } from "../location/index.js";
 import { deleteOrganization } from "../organization/index.js";
 import { deleteProject } from "../project/index.js";
@@ -199,6 +200,16 @@ const directDeleters = [
       input: object,
       options?: { repo: DidString },
     ) => deleteFeature(context, input as never, options),
+  },
+  {
+    name: "deleteFundingReceipt",
+    collection: "org.hypercerts.funding.receipt",
+    field: "receipt",
+    del: (
+      context: Parameters<typeof deleteFundingReceipt>[0],
+      input: object,
+      options?: { repo: DidString },
+    ) => deleteFundingReceipt(context, input as never, options),
   },
 ];
 

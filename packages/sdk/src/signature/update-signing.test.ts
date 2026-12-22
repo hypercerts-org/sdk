@@ -17,6 +17,7 @@ import {
 } from "../context-records/index.js";
 import { SignatureError } from "../errors.js";
 import { updateFeature } from "../feature/index.js";
+import { updateFundingReceipt } from "../funding/index.js";
 import { updateLocation } from "../location/index.js";
 import { updateOrganization } from "../organization/index.js";
 import { addActivityToProject, updateProject } from "../project/index.js";
@@ -47,6 +48,7 @@ const PROFILE = "app.certified.actor.profile";
 const ORGANIZATION = "app.certified.actor.organization";
 const LOCATION = "app.certified.location";
 const FEATURE = "org.hypercerts.entity.feature";
+const FUNDING_RECEIPT = "org.hypercerts.funding.receipt";
 const VOCAB = "org.hypercerts.vocab.tag";
 const WORKSCOPE = "org.hypercerts.workscope.tag";
 const CREATED_AT = "2024-01-01T00:00:00.000Z";
@@ -62,6 +64,7 @@ const organizationUri = uriOf(ORGANIZATION, "self");
 const listedUri = uriOf(ACTIVITY, "3jzfcijpj2z2b");
 const locationUri = uriOf(LOCATION);
 const featureUri = uriOf(FEATURE);
+const fundingReceiptUri = uriOf(FUNDING_RECEIPT);
 const vocabularyTagUri = uriOf(VOCAB, "land-cover.mangrove");
 const workScopeTagUri = uriOf(WORKSCOPE);
 
@@ -226,6 +229,20 @@ const paths: UpdatePath[] = [
     stored: { $type: FEATURE, title: "Phobjikha zone", createdAt: CREATED_AT },
     uri: featureUri,
     run: (context) => updateFeature(context, { feature: { uri: featureUri }, title: "North zone" }),
+  },
+  {
+    name: "updateFundingReceipt",
+    stored: {
+      $type: FUNDING_RECEIPT,
+      to: { $type: "app.certified.defs#did", did: DID },
+      createdAt: CREATED_AT,
+    },
+    uri: fundingReceiptUri,
+    run: (context) =>
+      updateFundingReceipt(context, {
+        receipt: { uri: fundingReceiptUri },
+        notes: "Final payout received",
+      }),
   },
   {
     name: "addCollectionItems",

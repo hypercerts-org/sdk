@@ -26,6 +26,7 @@ import * as contributorInformation from "@hypercerts-org/lexicon/org/hypercerts/
 import * as rights from "@hypercerts-org/lexicon/org/hypercerts/claim/rights";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import * as feature from "@hypercerts-org/lexicon/org/hypercerts/entity/feature";
+import * as fundingReceipt from "@hypercerts-org/lexicon/org/hypercerts/funding/receipt";
 import * as vocabularyTag from "@hypercerts-org/lexicon/org/hypercerts/vocab/tag";
 import * as workScopeTag from "@hypercerts-org/lexicon/org/hypercerts/workscope/tag";
 import { expect } from "vitest";
@@ -116,6 +117,7 @@ export const collections = {
   vocabularyTag: vocabularyTag.main.$type,
   workScopeTag: workScopeTag.main.$type,
   feature: feature.main.$type,
+  fundingReceipt: fundingReceipt.main.$type,
   collection: collection.main.$type,
   follow: follow.main.$type,
   entityFollow: entityFollow.main.$type,

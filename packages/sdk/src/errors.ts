@@ -121,7 +121,7 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * `deleteBadgeDefinition`, `deleteBadgeResponse`, `deleteAttachment`, `deleteContribution`,
  * `deleteContributorInformation`, `deleteRights`, `deleteMeasurement`, `deleteEvaluation`,
  * `deleteAcknowledgement`, `deleteLocation`, `deleteVocabularyTag`, `deleteWorkScopeTag`,
- * `deleteFeature`, `deleteProfile`,
+ * `deleteFeature`, `deleteFundingReceipt`, `deleteProfile`,
  * `deleteOrganization`, `unlike`, `unrepost`, `unfollowAccount`, `unfollowEntity`) called without
  * `cid`: its `attempted` is empty, because a reference needs a CID, and the message names the
  * record's URI. Calling a delete function again is safe, except `deleteProfile` and
@@ -134,14 +134,15 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * `createLocation`, `createWorkScopeTag`, `createFeature`, `createCollection`, `createProject`,
  * `updateCollection`, `addCollectionItems`,
  * `addActivityToCollection`, `addActivityToProject`, `createAttachment`, `createMeasurement`,
- * `createEvaluation`, `createAcknowledgement`, `createBadgeDefinition`, `awardBadge`,
- * `respondToBadgeAward`, `followAccount`, `followEntity`, `like` and `repost`. Check `attempted`
+ * `createEvaluation`, `createAcknowledgement`, `createFundingReceipt`, `createBadgeDefinition`,
+ * `awardBadge`, `respondToBadgeAward`, `followAccount`, `followEntity`, `like` and `repost`. Check
+ * `attempted`
  * first.
  *
  * `updateProfile`, `updateOrganization`, `updateActivity`, `updateProject`, `updateAttachment`,
  * `updateContribution`, `updateContributorInformation`, `updateRights`, `updateBadgeDefinition`,
  * `updateMeasurement`, `updateEvaluation`, `updateAcknowledgement`, `updateLocation`,
- * `updateVocabularyTag`, `updateWorkScopeTag` and `updateFeature` are not safe to repeat either,
+ * `updateVocabularyTag`, `updateWorkScopeTag`, `updateFeature` and `updateFundingReceipt` are not safe to repeat either,
  * for another reason: a repeat reads the stored record again and applies your patch to it, so it
  * applies the change a second time if the first attempt succeeded, and creates any new
  * supporting records (new locations, tags or Activities) again under new keys. Read the record
@@ -163,7 +164,7 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  *   `deleteBadgeDefinition`, `deleteBadgeResponse`, `deleteAttachment`, `deleteContribution`,
  *   `deleteContributorInformation`, `deleteRights`, `deleteMeasurement`, `deleteEvaluation`,
  *   `deleteAcknowledgement`, `deleteLocation`, `deleteVocabularyTag`, `deleteWorkScopeTag`,
- *   `deleteFeature`, `unlike`, `unrepost`,
+ *   `deleteFeature`, `deleteFundingReceipt`, `unlike`, `unrepost`,
  *   `unfollowAccount` and `unfollowEntity`: they only delete, see their TSDoc.
  * - `removeCollectionItems`: it only removes. A retry reads the Collection again and writes nothing
  *   (`removed: 0`) if the first attempt removed the items, or is refused with `"InvalidSwap"` if
