@@ -151,9 +151,16 @@ export function recordKind<const TShape extends Record<string, l.Validator>>(
   } satisfies RecordKind<unknown>;
 }
 
-/** The record key `input` decides, or the one the lexicon fixes, or `undefined` for a new TID. */
-export function recordKeyOf<T>(kind: RecordKind<T>, input: T): RecordKeyString | undefined {
-  return kind.recordKey?.(input as never) ?? fixedRecordKey(kind.schema);
+/**
+ * The record key `rkey` overrides, or the one `input` decides, or the one the lexicon fixes, or
+ * `undefined` for a new TID.
+ */
+export function recordKeyOf<T>(
+  kind: RecordKind<T>,
+  input: T,
+  rkey?: RecordKeyString,
+): RecordKeyString | undefined {
+  return rkey ?? kind.recordKey?.(input as never) ?? fixedRecordKey(kind.schema);
 }
 
 /**
@@ -168,6 +175,7 @@ export async function buildRecord<T extends { createdAt?: string | undefined }>(
   build: BuildContext,
   input: T,
   field: string,
+  rkey?: RecordKeyString,
 ): Promise<PreparedRecord> {
   const fields = await Promise.all(
     Object.entries(input).map(async ([name, value]) => {
@@ -183,5 +191,5 @@ export async function buildRecord<T extends { createdAt?: string | undefined }>(
     ...Object.fromEntries(fields),
     createdAt: input.createdAt ?? build.createdAt,
   });
-  return prepareChecked(build, field, kind.schema, record as never, recordKeyOf(kind, input));
+  return prepareChecked(build, field, kind.schema, record as never, recordKeyOf(kind, input, rkey));
 }

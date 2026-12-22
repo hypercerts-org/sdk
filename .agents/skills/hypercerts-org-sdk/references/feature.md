@@ -2,7 +2,9 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
-`createFeature` creates an `org.hypercerts.entity.feature` (TID key) together with its new vocabulary tags and locations; `updateFeature` changes one and `deleteFeature` removes one. For the tag fields see [tag.md](tag.md); for location fields see [location.md](location.md).
+`createFeature` accepts `{ rkey }`, any valid AT Protocol record key; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey).
+
+`createFeature` creates an `org.hypercerts.entity.feature` (an `any` key, normally a fresh TID) together with its new vocabulary tags and locations; `updateFeature` changes one and `deleteFeature` removes one. For the tag fields see [tag.md](tag.md); for location fields see [location.md](location.md).
 
 ## createFeature
 
@@ -95,5 +97,5 @@ New records nest to any depth, and the result mirrors the input (`feature.tags[0
 
 - Passing a work-scope tag URI to `tags` throws; it holds vocabulary tags.
 - A Leaflet document passed as `description` must carry its `$type`.
-- `createFeature` is not safe to repeat after `WriteOutcomeUnknownError`: check the attempted URIs first.
+- Without `rkey`, `createFeature` is not safe to repeat after `WriteOutcomeUnknownError`: check the attempted URIs first. With a supplied `rkey`, a retry either creates everything or fails with `RecordAlreadyExistsError` at that key; check that URI first.
 - `updateFeature`'s `tags` and `locations` replace the stored lists: passing only the new entry drops the others.

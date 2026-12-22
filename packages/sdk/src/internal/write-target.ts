@@ -371,6 +371,7 @@ async function submitCreateOnly(
         return [response.body];
       },
       plan.retrySafe ?? true,
+      plan.retrySafeReason,
     );
   } catch (error) {
     if (!(error instanceof WriteRejectedError && error.code === "InvalidSwap")) throw error;

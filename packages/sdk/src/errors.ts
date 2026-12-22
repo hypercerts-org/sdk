@@ -128,8 +128,9 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * `deleteOrganization` without `cid` (see below).
  *
  * @remarks
- * The SDK does not retry, and by default calling again is not safe: every record gets a new key,
- * so a second call duplicates every record if the first attempt had succeeded. This covers
+ * The SDK does not retry, and without a supplied `rkey` calling again is not safe: every record
+ * gets a new key, so a second call duplicates every record if the first attempt had succeeded. This
+ * covers
  * `createActivity`, `createRights`, `createContribution`, `createContributorInformation`,
  * `createLocation`, `createWorkScopeTag`, `createFeature`, `createCollection`, `createProject`,
  * `updateCollection`, `addCollectionItems`,
@@ -148,16 +149,22 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * supporting records (new locations, tags or Activities) again under new keys. Read the record
  * with `com.atproto.repo.getRecord` first.
  *
+ * Every create operation called with a supplied `rkey` is safe to repeat too: an atomic create
+ * either creates all its records or fails with {@link RecordAlreadyExistsError} because the record
+ * at that key exists, most likely from the first attempt. Check that URI before relying on the
+ * records (see {@link CreateOptions}).
+ *
  * `deleteProfile` and `deleteOrganization` are safe to repeat only when called with `cid`. Without
  * it, if the first attempt deleted the record and another writer has since created a new one at
  * `self`, a repeat deletes that one too. Read the record with `com.atproto.repo.getRecord` first and
  * pass its `cid` only if you intend to delete that version.
  *
  * Calling again is safe for these, because they only create what is absent:
- * - `createProfile` and `createVocabularyTag`: their keys are fixed or decided by their data. A
- *   retry either creates the record or is refused because it exists, most likely from the first
- *   attempt. For `createVocabularyTag`, such a refusal only shows that one key is taken, so check
- *   each URI in `attempted`; a retry that races the first write can throw this error again.
+ * - `createProfile` and `createVocabularyTag`: their keys are fixed or chosen by the call (a
+ *   vocabulary tag's `<category>.<key>`, or a supplied `rkey`). A retry either creates the record
+ *   or is refused because it exists, most likely from the first attempt. For `createVocabularyTag`,
+ *   such a refusal only shows that one key is taken, so check each URI in `attempted`; a retry that
+ *   races the first write can throw this error again.
  * - `createOrganization`: it reads its organization, which has a fixed key, before every attempt,
  *   so a retry either creates everything or is refused because the organization exists.
  * - `deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`,

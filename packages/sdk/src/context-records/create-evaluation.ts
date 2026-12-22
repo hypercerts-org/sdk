@@ -100,7 +100,10 @@ const evaluationKind: RecordKind<EvaluationInput> = recordKind(
  * an Activity, together with the measurements and location it needs, in one atomic write.
  *
  * @remarks
- * The record key is a new TID chosen by the SDK, and `createdAt` defaults to the time of the call.
+ * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
+ * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
+ * record), and `createdAt` defaults to the time of the call.
  *
  * Each `measurements` entry is either a new measurement's fields (see {@link MeasurementInput}),
  * created in the same write together with its own new locations, or `{ uri }` of an existing
@@ -139,14 +142,17 @@ const evaluationKind: RecordKind<EvaluationInput> = recordKind(
  * @param input - The evaluation and the records it needs. See {@link EvaluationInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Evaluation's URI and CID, and the references of its
  * measurements (with their locations) and location. See {@link CreateEvaluationResult}.
- * @throws {@link TypeError} If `input` has an unknown field, an `evaluators` entry that is not
+ * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, an `evaluators` entry that is not
  * `{ did }` with a DID, a `score` that is not decimal strings or has a `value` outside `min` to `max`, a mixed or
  * wrongly typed entry (a `measurements` URI that points at another record type, `{ uri }` combined
  * with record fields), more new records than one write holds, or any value the lexicons do not
  * allow. The message names the field. Nothing was written. Blobs may already have been uploaded
  * when a lexicon rule rejects a record.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
+ * written and the existing record is unchanged.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
  * can help (`"unavailable"`) or not. Nothing was written.
@@ -157,8 +163,10 @@ const evaluationKind: RecordKind<EvaluationInput> = recordKind(
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
+ * record at that key exists; check that URI first.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

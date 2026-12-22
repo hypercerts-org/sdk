@@ -2,10 +2,12 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
+Create functions accept `{ rkey }`: `createVocabularyTag` accepts any valid record key (overriding `<category>.<key>`), and `createWorkScopeTag` requires a TID; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey).
+
 | Kind           | Collection                    | Record key              | Create                | Update                | Delete                |
 | -------------- | ----------------------------- | ----------------------- | --------------------- | --------------------- | --------------------- |
-| Vocabulary tag | `org.hypercerts.vocab.tag`    | `<category>.<key>`      | `createVocabularyTag` | `updateVocabularyTag` | `deleteVocabularyTag` |
-| Work-scope tag | `org.hypercerts.workscope.tag` | TID                     | `createWorkScopeTag`  | `updateWorkScopeTag`  | `deleteWorkScopeTag`  |
+| Vocabulary tag | `org.hypercerts.vocab.tag`    | `<category>.<key>` by default; `rkey` overrides | `createVocabularyTag` | `updateVocabularyTag` | `deleteVocabularyTag` |
+| Work-scope tag | `org.hypercerts.workscope.tag` | TID by default; `rkey` must be a TID | `createWorkScopeTag`  | `updateWorkScopeTag`  | `deleteWorkScopeTag`  |
 
 Features use vocabulary tags ([feature.md](feature.md)); CEL work scopes of an Activity use work-scope tags ([activity.md](activity.md#cel-work-scope)).
 
@@ -29,11 +31,11 @@ try {
 }
 ```
 
-- The record key is `<category>.<key>` exactly as given. No lowercasing or trimming. Both parts must be record keys **without dots** (a dot is a `TypeError`).
+- Without `rkey`, the record key is `<category>.<key>` exactly as given; a supplied `rkey` replaces the record key while the tag's `category` and `key` fields stay unchanged. No lowercasing or trimming. Both parts must be record keys **without dots** (a dot is a `TypeError`).
 - It only creates. A taken key throws `RecordAlreadyExistsError` and changes nothing; to change a tag, use [`updateVocabularyTag`](#updatevocabularytag).
 - Only this tag (no new nested tags): `putRecord` with `swapRecord: null`, race-safe, checked against the reference PDS only. An OAuth session needs **both** `create` and `update` on `org.hypercerts.vocab.tag` (for example `repo:org.hypercerts.vocab.tag?action=create&action=update`); with only `create` the PDS answers 403 and you get `WriteRejectedError`.
 - With new nested tags: one `applyWrites`, after the SDK has read each new key and found none taken. Only `create` is needed.
-- After `WriteOutcomeUnknownError` calling again cannot create duplicates, but `RecordAlreadyExistsError` only means one key is taken, and a retry racing the first write can throw `WriteOutcomeUnknownError` again. Check each attempted URI before treating the tags as created.
+- After `WriteOutcomeUnknownError`, calling again with the same input (and the same supplied `rkey`, if any) cannot create duplicates, because every tag it creates has a chosen key; `RecordAlreadyExistsError` only means one key is taken, and a retry racing the first write can throw `WriteOutcomeUnknownError` again. Check each attempted URI before treating the tags as created.
 - Fields: `description`, `aliases` (≤ 50), `sameAs` (URIs, ≤ 20), `referenceDocument` (`Blob` up to 10 MB uploaded, `TypedBlobRef` reused in the same repo, or a URL), `broader[]` (≤ 20), `supersededBy`, `createdAt`.
 
 ## Work-scope tags
@@ -49,7 +51,7 @@ const tag = await createWorkScopeTag(context, {
 });
 ```
 
-TID key, so two calls create two tags, also with the same `key`. Optional fields: `category`, `parent`, `status`, `supersededBy`, `description`, `aliases` (≤ 50), `sameAs` (URIs, ≤ 20), `referenceDocument` (`Blob` up to 10 MB uploaded, `TypedBlobRef` reused in the same repo, or a URL) and `createdAt`. There is no `broader`; use `parent` for hierarchy.
+The key is a new TID by default (or a supplied TID `rkey`), so two calls create two tags, also with the same `key`; a taken supplied `rkey` throws `RecordAlreadyExistsError`. Optional fields: `category`, `parent`, `status`, `supersededBy`, `description`, `aliases` (≤ 50), `sameAs` (URIs, ≤ 20), `referenceDocument` (`Blob` up to 10 MB uploaded, `TypedBlobRef` reused in the same repo, or a URL) and `createdAt`. There is no `broader`; use `parent` for hierarchy.
 
 ## updateVocabularyTag
 
@@ -68,7 +70,7 @@ const updated = await updateVocabularyTag(context, {
 ```
 
 - At least one field besides `tag`. `name` and `status` cannot be `null`; `description`, `aliases`, `sameAs`, `referenceDocument`, `broader` and `supersededBy` can.
-- `category` and `key` cannot change: the record key is `<category>.<key>`, so another category or key is another tag. Passing them throws `TypeError`. To rename a term, create the tag under its new key and set `supersededBy` on the old one.
+- `category` and `key` cannot change on an existing tag: passing them throws `TypeError` (its record key is fixed at update time; by default it is `<category>.<key>`, or the `rkey` supplied when it was created). To rename a term, create the tag under its new key with `createVocabularyTag` and set `supersededBy` on the old one.
 - `broader` replaces the whole list (at most 20): pass the tags to keep too. `[]` stores an empty list; only `null` removes the field.
 - `broader` and `supersededBy` are **strong references**: an existing `{ uri }` is read and its CID pinned (an unreadable one stops the call), and a new tag is created in the same write. A tag cannot point at itself (`TypeError`). `sameAs` URIs and a `referenceDocument` URL are plain strings, stored as given and never looked up.
 - `referenceDocument`: a `Blob`/`File` (up to 10 MB, uploaded before the write, not rolled back if it fails), a `TypedBlobRef` reused in the same repo without uploading (validated against the field's limits; pass the inner ref; no cross-repo fetch/copy), a URL string, or `null`.
@@ -79,7 +81,7 @@ const updated = await updateVocabularyTag(context, {
 
 | Field               | Type                                        | Notes                                                                 |
 | ------------------- | ------------------------------------------- | --------------------------------------------------------------------- |
-| `tag`               | `{ uri, cid? }`                             | Required. `at://<did>/org.hypercerts.vocab.tag/<category>.<key>`.     |
+| `tag`               | `{ uri, cid? }`                             | Required. `at://<did>/org.hypercerts.vocab.tag/<rkey>` (default `<category>.<key>`). |
 | `name`              | `string`                                    | Max 200 chars. Cannot be `null`.                                      |
 | `status`            | `string`                                    | `proposed`, `accepted`, `deprecated` or another value. Max 20 chars. Cannot be `null`. |
 | `description`       | `string \| null`                            | Max 10000 chars and 1000 graphemes.                                   |
@@ -129,7 +131,7 @@ await deleteWorkScopeTag(context, { tag: { uri: scope.uri, cid: scope.cid } });
 
 - Both take `{ tag: { uri, cid? } }`; each accepts only its own collection, so a work-scope URI passed to `deleteVocabularyTag` throws `TypeError`.
 - Deletes only the tag record. Nothing is checked about who uses it: features, attachments, collections, activities and other tags that point at it are left as they are, and their strong references no longer resolve. To retire a tag but keep references working, set `status: "deprecated"` with `updateVocabularyTag` or `updateWorkScopeTag` instead.
-- A deleted vocabulary tag's `<category>.<key>` is free again.
+- A deleted vocabulary tag's record key (by default `<category>.<key>`, or the supplied `rkey`) is free again.
 - Pass `{ uri: created.uri, cid: created.cid }`, not the whole create result: `{ tag: created }` throws `TypeError` when the result has `broader`, `parent` or `supersededBy` (it has them when the input had them).
 - Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
@@ -146,7 +148,7 @@ The result is `{ uri, cid }` of the new tag, with no `created` (the tag is alway
 
 ## Pitfalls
 
-- A dot in a vocabulary tag's `category` or `key` throws; the key is `<category>.<key>`.
+- A dot in a vocabulary tag's `category` or `key` throws. Without `rkey`, the key is `<category>.<key>`; a supplied `rkey` overrides it while the fields stay unchanged.
 - Passing a work-scope tag URI to `broader` (or a vocabulary tag URI to `parent`) throws.
 - `createVocabularyTag` on an existing key is `RecordAlreadyExistsError`, not an update: use `updateVocabularyTag`.
 - `updateVocabularyTag` and `updateWorkScopeTag` do not accept `category` or `key` (`key` for a work-scope tag): create a new tag and set `supersededBy`.

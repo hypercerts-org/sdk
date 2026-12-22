@@ -1,4 +1,4 @@
-import { type CidString, l } from "@atproto/lex";
+import { type CidString, l, type RecordKeyString } from "@atproto/lex";
 import * as organization from "@hypercerts-org/lexicon/app/certified/actor/organization";
 import * as profile from "@hypercerts-org/lexicon/app/certified/actor/profile";
 import { type ProfileInput, profileKind } from "../actor/create-profile.js";
@@ -21,7 +21,7 @@ import {
   type SupportingRecordRef,
 } from "../internal/slots.js";
 import { readHeadGuard, submitWrites } from "../internal/submit-writes.js";
-import type { WriteOptions } from "../write-options.js";
+import type { CreateOptions } from "../write-options.js";
 import { type OrganizationInput, organizationKind } from "./build-organization.js";
 
 const OPERATION = "createOrganization";
@@ -145,6 +145,10 @@ const inputSchema = strictObject({
  * the repository written to, is validated against the field's limits, and skips the upload;
  * same-repository reuse only, with no cross-repository fetch or copy.
  *
+ * The organization record has the fixed key `self` (lexicon key rule `literal:self`), so
+ * `options.rkey` is not accepted: supplying any `rkey` throws `TypeError` before any request is
+ * sent. The profile, when created, is also at `self`.
+ *
  * The OAuth session needs `create` on `app.certified.actor.organization`, and on
  * `app.certified.actor.profile` and `app.certified.location` when this call creates them. Unlike
  * {@link createProfile}, no `update` permission is needed.
@@ -172,14 +176,16 @@ const inputSchema = strictObject({
  * @param input - The organization and the fallback profile. See {@link CreateOrganizationInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: not accepted; the organization's key is fixed to `self`.
  * @returns The organization's URI and CID, the profile's with whether it was created or reused,
  * and the locations. See {@link CreateOrganizationResult}.
  * @throws {@link TypeError} If `input` has an unknown field, a `TypedBlobRef` whose MIME type or
  * size the target field does not allow, or a value the lexicons do not allow, a
  * location that is a bare string or a `{ uri }` of another record type, `{ uri }` combined with
- * record fields, more new records than one write holds, or the account has no profile and
- * `profileIfMissing` is not set. The message names the field. Nothing was written. Blobs may already
- * have been uploaded when a lexicon rule rejects a record.
+ * record fields, `rkey` is supplied (the organization's key is fixed to `self`), more new records
+ * than one write holds, or the account has no profile and `profileIfMissing` is not set. The
+ * message names the field. Nothing was written. Blobs may already have been uploaded when a lexicon
+ * rule rejects a record.
  * @throws {@link RecordResolutionError} If the latest commit, the profile, the organization or an
  * existing record the input points at cannot be read, or the organization's PDS cannot be found.
  * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written.
@@ -255,6 +261,18 @@ const inputSchema = strictObject({
  * }
  * ```
  *
+ * @example A fixed-key record rejects `rkey`
+ * ```ts
+ * import { createOrganization } from "@hypercerts-org/sdk/organization";
+ *
+ * // TypeError: the organization's lexicon fixes its key to self.
+ * await createOrganization(
+ *   context,
+ *   { organization: { legalName: "Acme" }, profileIfMissing: { displayName: "Acme" } },
+ *   { rkey: "acme" },
+ * );
+ * ```
+ *
  * @example A missing profile needs `profileIfMissing`
  * ```ts
  * import { createOrganization } from "@hypercerts-org/sdk/organization";
@@ -303,10 +321,10 @@ const inputSchema = strictObject({
 export async function createOrganization(
   context: SDKContext,
   input: CreateOrganizationInput,
-  options?: WriteOptions,
+  options?: CreateOptions,
 ): Promise<CreateOrganizationResult> {
   const build = createBuildContext(context, OPERATION, options);
-  const { organization: organizationSlot, fallback } = planInput(build, input);
+  const { organization: organizationSlot, fallback } = planInput(build, input, options?.rkey);
 
   const start = await readStartingPoint(build);
   if (start.organization !== undefined) throw organizationExists(start.organization.ref.uri);
@@ -349,10 +367,11 @@ export async function createOrganization(
 function planInput(
   build: BuildContext,
   input: unknown,
+  rkey?: RecordKeyString,
 ): { organization: NewSlot; fallback: NewSlot | undefined } {
   const parsed = parseInput(build, "input", inputSchema, input);
   return {
-    organization: planNew(build, "organization", organizationKind, parsed.organization),
+    organization: planNew(build, "organization", organizationKind, parsed.organization, rkey),
     fallback:
       parsed.profileIfMissing === undefined
         ? undefined

@@ -2,6 +2,8 @@
 
 Three operations on `app.certified.actor.profile` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
 
+`createProfile` does not accept `rkey`: the profile record's key is fixed to `self` (see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey)).
+
 - `createProfile(context, input)` creates the profile only if absent; throws `ProfileAlreadyExistsError` if one already exists.
 - `updateProfile(context, input)` partially updates the profile (or creates it at `self` if absent); an optional `profile: { cid }` writes only if the stored profile has that CID.
 - `deleteProfile(context, input?)` deletes the profile at `self` ([below](#deleteprofile)); it returns nothing.

@@ -2,11 +2,17 @@ import { type DatetimeString, l, type UriString } from "@atproto/lex";
 import * as award from "@hypercerts-org/lexicon/app/certified/badge/award";
 import type { SDKContext } from "../context.js";
 import { type BuildContext, prepareChecked, startCall } from "../internal/build-context.js";
+import { RKEY_RETRY_SAFE_REASON } from "../internal/create-record.js";
 import { compact, endsBeforeStart, optionalText, strictObject } from "../internal/input.js";
+import { validateCreateRkey } from "../internal/prepare-record.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
-import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
-import { submitWrites } from "../internal/submit-writes.js";
-import type { WriteOptions } from "../write-options.js";
+import {
+  assertCreateKeyFree,
+  type ExistingRecord,
+  type SupportingRecordRef,
+} from "../internal/slots.js";
+import { submitCreateOnly, submitWrites } from "../internal/submit-writes.js";
+import type { CreateOptions } from "../write-options.js";
 import {
   parseSubject,
   planDefinition,
@@ -129,6 +135,13 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * {@link deleteBadgeAward}; the SDK has no operation that changes an award. The recipient accepts
  * or rejects the award with {@link respondToBadgeAward}; awarding does not do it for them.
  *
+ * The award's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. An
+ * award's lexicon key rule is `tid`, so a supplied key must be a valid TID; a new definition created
+ * in the same call keeps its own key. An invalid key throws `TypeError` before any request; a taken
+ * key throws {@link RecordAlreadyExistsError} without overwriting the existing award. With a
+ * supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe (see
+ * {@link CreateOptions}).
+ *
  * Nothing is deduplicated: awarding the same badge to the same subject twice creates two awards.
  * The order is: validate the input, read the subject record, read an existing definition or upload
  * a new definition's icon, validate the records against their lexicons, write. Invalid input, a
@@ -146,13 +159,16 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * {@link AwardBadgeInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the award's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The award's URI and CID at the top, and the definition's beside them, with whether this call created it. See
  * {@link AwardBadgeResult}.
  * @throws {@link TypeError} If `input` has an unknown field; `subject` is neither `{ did }` nor
  * `{ uri }` of a record; `definition` mixes `{ uri }` with other fields, points at another type of
- * record, or is invalid as a new definition; `validUntil` is before its start; or a value is not
- * allowed by the lexicons. Nothing was written. An icon may already have been uploaded when a
- * lexicon rule rejects the award or the new definition.
+ * record, or is invalid as a new definition; `validUntil` is before its start; `rkey` is invalid;
+ * or a value is not allowed by the lexicons. Nothing was written. An icon may already have been
+ * uploaded when a lexicon rule rejects the award or the new definition.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
+ * written and the existing record is unchanged.
  * @throws {@link PermissionError} If the repository written to is not allowed to award the badge
  * definition (`allowedIssuers`). Nothing was written.
  * @throws {@link RecordResolutionError} If the subject or existing definition cannot be read, or
@@ -165,8 +181,11 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * @throws {@link Error} If the client is not authenticated or the icon upload fails. Nothing was
  * written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys. `attempted` lists a new definition, if any, then the award.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
+ * record at that key exists; check that URI first. `attempted` lists a new definition, if any, then
+ * the award.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *
@@ -184,6 +203,17 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * console.log(uri, definition.created); // uri is the award's; definition.created is false
  * ```
  *
+ * @example Choosing the award's record key
+ * ```ts
+ * import { awardBadge } from "@hypercerts-org/sdk/badge";
+ *
+ * const award = await awardBadge(
+ *   context,
+ *   { definition: { uri: "at://did:plc:abc123/app.certified.badge.definition/3k2a4b5c6d7e8" }, subject: { did: "did:plc:xyz789" } },
+ *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws TypeError
+ * );
+ * ```
+ *
  * @example Defining a new badge and awarding it to a record in one commit
  * ```ts
  * import { awardBadge } from "@hypercerts-org/sdk/badge";
@@ -198,12 +228,14 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
 export async function awardBadge(
   context: SDKContext,
   input: AwardBadgeInput,
-  options?: WriteOptions,
+  options?: CreateOptions,
 ): Promise<AwardBadgeResult> {
   const { build, parsed } = startCall(context, OPERATION, awardInput, input, options);
+  const rkey = validateCreateRkey(OPERATION, award.main, options?.rkey);
   assertValidityRange(build, parsed);
   const subject = parseSubject(build, parsed.subject);
   const plan = planDefinition(build, parsed.definition);
+  if (rkey !== undefined) await assertCreateKeyFree(build, award.main.$type, rkey);
 
   // The subject is read before the definition's icon is uploaded, so an unreadable subject fails first.
   const subjectValue = await resolveSubject(build, subject);
@@ -221,10 +253,23 @@ export async function awardBadge(
       validUntil: parsed.validUntil as DatetimeString | undefined,
       createdAt: (parsed.createdAt ?? build.createdAt) as DatetimeString,
     }),
+    rkey,
   );
 
   const writes = badge.created === undefined ? [record] : [badge.created, record];
-  await submitWrites(build, writes);
+  const [only] = writes;
+  if (rkey !== undefined && only !== undefined && writes.length === 1) {
+    await submitCreateOnly(build, only, {
+      retrySafe: true,
+      retrySafeReason: RKEY_RETRY_SAFE_REASON,
+    });
+  } else {
+    await submitWrites(
+      build,
+      writes,
+      rkey === undefined ? undefined : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON },
+    );
+  }
   return {
     ...record.ref,
     definition: { ...badge.ref, created: badge.created !== undefined },

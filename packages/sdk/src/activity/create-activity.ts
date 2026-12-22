@@ -1,4 +1,4 @@
-import { l } from "@atproto/lex";
+import { l, type RecordKeyString } from "@atproto/lex";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import type * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
@@ -10,6 +10,7 @@ import {
   parseInput,
   prepareChecked,
 } from "../internal/build-context.js";
+import { RKEY_RETRY_SAFE_REASON } from "../internal/create-record.js";
 import { describeValue } from "../internal/describe.js";
 import {
   blobOrUrl,
@@ -30,7 +31,7 @@ import {
   type MediaInputValue,
   mediaValue,
 } from "../internal/media.js";
-import type { PreparedRecord } from "../internal/prepare-record.js";
+import { type PreparedRecord, validateCreateRkey } from "../internal/prepare-record.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {
   type ExistingRecord,
@@ -45,14 +46,14 @@ import {
   type SupportingRecordRef,
   toSlot,
 } from "../internal/slots.js";
-import { submitWrites } from "../internal/submit-writes.js";
+import { submitCreateOnly, submitWrites } from "../internal/submit-writes.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
 import {
   type WorkScopeTagEntryResult,
   type WorkScopeTagInput,
   workScopeTagKind,
 } from "../tag/build-tag.js";
-import type { WriteOptions } from "../write-options.js";
+import type { CreateOptions } from "../write-options.js";
 import { type ContributionInput, contributionKind } from "./create-contribution.js";
 import {
   type ContributorInformationInput,
@@ -354,6 +355,13 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * Everything is created in one write: all the records exist afterwards, or none do. One write holds
  * at most 200 records, the Activity included. `createdAt` defaults to the time of the call.
  *
+ * The Activity's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. An
+ * Activity's lexicon key rule is `any`, so a supplied key may be any valid AT Protocol record key;
+ * supporting records keep their own keys. An invalid key throws `TypeError` before any request; a
+ * taken key throws {@link RecordAlreadyExistsError} without overwriting the existing record. With
+ * a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe (see
+ * {@link CreateOptions}).
+ *
  * `description` is a string, a Leaflet document or `{ uri }` of an existing record of any type,
  * stored as a strong reference (read once for its CID, never rewritten).
  *
@@ -374,15 +382,19 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * @param input - The Activity and its supporting records. See {@link ActivityInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the Activity's record key; must be a valid AT Protocol record key (`any` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Activity's URI and CID, and the references of the supporting records that
  * were created. See {@link CreateActivityResult}.
  * @throws {@link TypeError} If `input` has an unknown field, a `TypedBlobRef` whose MIME type or
  * size the target field does not allow, a mixed or wrongly typed choice (a
  * rights URI that points at another record type, `{ uri }` combined with record fields, a
  * `workScope.usedTags` URI that is not a work-scope tag), an invalid weight, an `endDate` before
- * its `startDate`, more new records than one write holds, or any value the lexicons do not allow.
- * The message names the field. Nothing was written. Blobs may already have been uploaded when a
- * lexicon rule rejects a record.
+ * its `startDate`, an invalid `rkey`, more new records than one write holds, or any value the
+ * lexicons do not allow. The message names the field. Nothing was written. Blobs may already have
+ * been uploaded when a lexicon rule rejects a record.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
+ * written and the existing record is unchanged; choose another key or pass its `{ uri }` where the
+ * input accepts an existing record.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
  * can help (`"unavailable"`) or not. Nothing was written.
@@ -393,8 +405,10 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
+ * record at that key exists; check that URI first.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *
@@ -474,6 +488,18 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * }
  * ```
  *
+ * @example Choosing the Activity's record key
+ * ```ts
+ * import { createActivity } from "@hypercerts-org/sdk/activity";
+ *
+ * const activity = await createActivity(
+ *   context,
+ *   { title: "Reforestation", shortDescription: "Planting native trees." },
+ *   { rkey: "maearth-12345" },
+ * );
+ * console.log(activity.uri); // at://<did>/org.hypercerts.claim.activity/maearth-12345
+ * ```
+ *
  * @example A wrong record type fails before anything is sent
  * ```ts
  * await createActivity(context, {
@@ -499,11 +525,28 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
 export async function createActivity(
   context: SDKContext,
   input: ActivityInput,
-  options?: WriteOptions,
+  options?: CreateOptions,
 ): Promise<CreateActivityResult> {
   const build = createBuildContext(context, "createActivity", options);
-  const { writes, result } = await prepareActivity(build, input);
-  await submitWrites(build, writes);
+  const { writes, result, createOnly } = await prepareActivity(build, input, options?.rkey);
+  const [only] = writes;
+  if (createOnly && only !== undefined && writes.length === 1) {
+    await submitCreateOnly(
+      build,
+      only,
+      options?.rkey === undefined
+        ? undefined
+        : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON },
+    );
+  } else {
+    await submitWrites(
+      build,
+      writes,
+      options?.rkey === undefined
+        ? undefined
+        : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON },
+    );
+  }
   return result;
 }
 
@@ -513,6 +556,8 @@ interface PreparedActivity {
   readonly writes: readonly PreparedRecord[];
   /** What the caller gets back once the writes are committed. */
   readonly result: CreateActivityResult;
+  /** Whether the only new record has a chosen key and must be written with `putRecord` if absent. */
+  readonly createOnly: boolean;
 }
 
 /**
@@ -537,7 +582,9 @@ export function planActivitySlot(
   input: unknown,
   path?: string,
   imageField?: string,
+  rkey?: RecordKeyString,
 ): Planned<CreateActivityResult> {
+  const key = validateCreateRkey(build.operation, activity.main, rkey);
   const field = path ?? "input";
   const at = path === undefined ? "" : `${path}.`;
   const parsed = parseInput(build, field, activityInput, input);
@@ -550,7 +597,7 @@ export function planActivitySlot(
     field,
     choice: {
       kind: "new",
-      key: undefined,
+      key,
       references: { supporting: supportingSlots(plan) },
       prepare: async (refOf) => {
         const image =
@@ -562,6 +609,7 @@ export function planActivitySlot(
           path ?? "the Activity",
           activity.main,
           activityRecord(build, parsed, plan, image, refOf),
+          key,
         );
       },
     },
@@ -581,11 +629,23 @@ export function planActivitySlot(
  * Throws what `createActivity` throws before its write: TypeError for invalid input and Error for
  * a failed read or upload.
  */
-async function prepareActivity(build: BuildContext, input: unknown): Promise<PreparedActivity> {
-  const planned = planActivitySlot(build, input);
-  // Reads first, then uploads: a URI that cannot be resolved fails before anything is uploaded.
-  const { created, refOf } = await prepareSlots(build, [planned.slot], { checkKeys: true });
-  return { writes: [...created.values()], result: planned.result(created, refOf) };
+async function prepareActivity(
+  build: BuildContext,
+  input: unknown,
+  rkey?: RecordKeyString,
+): Promise<PreparedActivity> {
+  const planned = planActivitySlot(build, input, undefined, undefined, rkey);
+  // Reads and key checks first, then uploads: a URI that cannot be resolved or a taken key fails
+  // before anything is uploaded.
+  const { created, refOf, createOnly } = await prepareSlots(build, [planned.slot], {
+    checkKeys: true,
+    createOnly: true,
+  });
+  return {
+    writes: [...created.values()],
+    result: planned.result(created, refOf),
+    createOnly,
+  };
 }
 
 function activityRecord(

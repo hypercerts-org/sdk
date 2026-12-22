@@ -1,4 +1,4 @@
-import type { CidString, DidString } from "@atproto/lex";
+import type { CidString, DidString, RecordKeyString } from "@atproto/lex";
 
 /**
  * The optional last argument of every operation that writes: which repository to write to, and
@@ -107,4 +107,81 @@ export interface WriteOptions {
    * request is sent.
    */
   readonly swapCommit?: CidString | undefined;
+}
+
+/**
+ * The optional last argument of every operation that creates records: the repository to write to,
+ * optionally the commit it must still be at, and the record key (`rkey`) of the call's top-level
+ * record.
+ *
+ * @remarks
+ * `repo` and `swapCommit` work as in {@link WriteOptions}. `rkey` chooses the key of the record the
+ * call is named after: the Activity in `createActivity`, the Project in `createProject`, the
+ * Collection in `createCollection`, the award in `awardBadge`, the like in `like`. Supporting
+ * records that the call creates for the top-level record (a new rights record, tag, location,
+ * Activity or badge definition) keep their own keys; one `rkey` cannot name several records.
+ *
+ * Omit `rkey` and keys are chosen as before: a fixed key such as `self` stays, an input-decided key
+ * such as a vocabulary tag's `<category>.<key>` stays, and every other new record gets a fresh TID.
+ *
+ * A supplied `rkey` is checked against the record's lexicon key rule before any request is sent
+ * (before any record is read, uploaded or written):
+ * - `any` (Activities, Features, vocabulary tags): any valid AT Protocol record key, 1 to 512
+ *   characters from `a-z`, `A-Z`, `0-9`, `.`, `_`, `~`, `:`, `-`, and not `.` or `..`.
+ * - `tid` (Projects, Collections, most other records): a valid canonical TID, 13 base32-sortable
+ *   characters whose first character has its leading bit zero, for example `3k2a4b5c6d7ef`.
+ * - `literal:...` (profiles and organizations at `self`): no override is possible; supplying `rkey`
+ *   throws `TypeError`.
+ * An invalid or fixed-key `rkey` throws `TypeError` naming the key rule and what a valid key looks
+ * like, and sends no request.
+ *
+ * A taken key is never overwritten. If a record already exists at the supplied `rkey`, the call
+ * throws {@link RecordAlreadyExistsError} and leaves it unchanged; for a call that creates only
+ * the top-level record, the PDS checks the key as part of the write (`putRecord` with `swapRecord:
+ * null`).
+ *
+ * Calling a create operation again after {@link WriteOutcomeUnknownError} is usually unsafe because
+ * a retry can duplicate supporting records under new TIDs. With a supplied `rkey`, calling again is
+ * safe: an atomic create either creates everything or fails with {@link RecordAlreadyExistsError}
+ * because the record at that `rkey` exists, most likely from the first attempt. Check that URI
+ * (for example with `com.atproto.repo.getRecord`) before treating the records as created. To create
+ * a second, distinct record, omit `rkey` or pass a fresh one.
+ *
+ * @example Choosing an Activity's key
+ * ```ts
+ * import { createActivity } from "@hypercerts-org/sdk/activity";
+ *
+ * // `context` comes from createSDKContext.
+ * const activity = await createActivity(context, input, { rkey: "maearth-12345" });
+ * console.log(activity.uri); // at://<did>/org.hypercerts.claim.activity/maearth-12345
+ * ```
+ *
+ * @example Choosing a Project's key requires a TID
+ * ```ts
+ * import { createProject } from "@hypercerts-org/sdk/project";
+ *
+ * const project = await createProject(context, input, { rkey: "3k2a4b5c6d7ef" });
+ * // A non-TID key such as "maearth-12345" throws TypeError before any request.
+ * ```
+ *
+ * @example A fixed-key record rejects `rkey`
+ * ```ts
+ * import { createProfile } from "@hypercerts-org/sdk/actor";
+ *
+ * // TypeError: app.certified.actor.profile has the fixed key "self".
+ * await createProfile(context, { displayName: "Alice" }, { rkey: "alice" });
+ * ```
+ */
+export interface CreateOptions extends WriteOptions {
+  /**
+   * The record key of the top-level record the call creates. Omitted: the SDK chooses the key as
+   * before (a fixed key, an input-decided key, or a fresh TID).
+   *
+   * @remarks
+   * Checked against the record's lexicon key rule before any request is sent. Fixed-key records
+   * reject it with `TypeError`; a valid key that is already taken throws
+   * {@link RecordAlreadyExistsError} without overwriting the existing record. Supporting records
+   * created by the same call keep their own keys. See {@link CreateOptions}.
+   */
+  readonly rkey?: RecordKeyString | undefined;
 }

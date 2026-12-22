@@ -2,6 +2,8 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup and error handling. This applies to every write operation in every domain; the operation's own reference describes its input.
 
+Create calls accept `{ rkey }` alongside `{ repo }` for group writes; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey).
+
 An organization's repository is written through the Certified Group Service (CGS). The signed-in account must be a **member** of the group, with the role the operation needs (CGS decides, the SDK does not check it). `createProfile`, `updateProfile`, `deleteProfile`, `createOrganization`, `updateOrganization` and `deleteOrganization` write `app.certified.actor.profile` and `app.certified.actor.organization`, which need the `admin` role whatever the record key and whoever wrote the record, so they throw `WriteRejectedError` (`status` 403) for a member, and nothing of the call is written (new locations included). A member's delete is refused even when the record is already gone; deleting the profile or organization record does not delete the group or its account. CGS also restricts `app.bsky.actor.profile` to admins; no SDK operation writes it.
 
 ## Setup

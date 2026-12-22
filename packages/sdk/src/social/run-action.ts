@@ -1,8 +1,11 @@
 import { prepareChecked, startCall } from "../internal/build-context.js";
 import type { StandaloneCreator } from "../internal/create-record.js";
+import { RKEY_RETRY_SAFE_REASON } from "../internal/create-record.js";
 import { compact } from "../internal/input.js";
+import { validateCreateRkey } from "../internal/prepare-record.js";
 import { resolveRecordRef } from "../internal/resolve-record-ref.js";
-import { submitWrites } from "../internal/submit-writes.js";
+import { assertCreateKeyFree } from "../internal/slots.js";
+import { submitCreateOnly, submitWrites } from "../internal/submit-writes.js";
 import type { ActionOptions, SocialAction } from "./action.js";
 
 /**
@@ -30,6 +33,8 @@ export function createAction<TCreate extends ActionOptions>(
       input,
       options,
     );
+    const rkey = validateCreateRkey(action.names.create, action.schema, options?.rkey);
+    if (rkey !== undefined) await assertCreateKeyFree(build, action.schema.$type, rkey);
     const [subject, via] = await Promise.all([
       action.subject(context, parsed),
       parsed.via === undefined
@@ -41,9 +46,17 @@ export function createAction<TCreate extends ActionOptions>(
       "input",
       action.schema,
       compact({ subject, createdAt: parsed.createdAt ?? build.createdAt, via }) as never,
+      rkey,
     );
-    // No retry: a second request would create a second record under a new key.
-    await submitWrites(build, [record]);
+    if (rkey !== undefined) {
+      await submitCreateOnly(build, record, {
+        retrySafe: true,
+        retrySafeReason: RKEY_RETRY_SAFE_REASON,
+      });
+    } else {
+      // No retry: a second request would create a second record under a new key.
+      await submitWrites(build, [record]);
+    }
     return record.ref;
   };
 }

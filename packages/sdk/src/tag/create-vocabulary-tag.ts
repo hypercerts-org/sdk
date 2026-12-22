@@ -10,10 +10,13 @@ import {
  * records, in the authenticated account's repo, if it does not exist yet.
  *
  * @remarks
- * The record key is `<category>.<key>`, for example `zone-role.site`, used exactly as given. So an
- * account has one tag per category and key. This function only creates; if the key is taken it
+ * The record key is `<category>.<key>`, for example `zone-role.site`, used exactly as given, unless
+ * `options.rkey` is supplied. A vocabulary tag's lexicon key rule is `any`, so a supplied key may be
+ * any valid AT Protocol record key and overrides `<category>.<key>` (the tag's `category` and `key`
+ * fields are stored as given). Omitted, an account has one tag per category and key. An invalid
+ * `rkey` throws `TypeError` before any request. This function only creates; if the key is taken it
  * throws {@link RecordAlreadyExistsError} with the existing tag's URI, which you can pass as
- * `{ uri }` instead.
+ * `{ uri }` instead; a taken `rkey` is never overwritten.
  *
  * `broader` and `supersededBy` take a new vocabulary tag's fields or `{ uri }` of an existing one,
  * nested to any depth. Two new tags in one call cannot have the same key.
@@ -34,9 +37,10 @@ import {
  * @param input - The tag's data. See {@link VocabularyTagInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the record key of the new record; any valid AT Protocol record key (`any` rule), overriding `<category>.<key>` when supplied. Omitted, the key is `<category>.<key>`. See {@link CreateOptions}.
  * @returns The new tag's URI and CID, and the results for the tags it points
  * at. See {@link CreateVocabularyTagResult}.
- * @throws {@link TypeError} If `input` has an unknown field, a `category` or `key` that is not a
+ * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `category` or `key` that is not a
  * valid record key or contains a dot, a `broader` or `supersededBy` entry that is not a tag's data
  * or `{ uri }` (or combines `uri` with other fields, or points at another type of record), two new
  * tags with the same key, more new records than one write holds, or a value the lexicon does not
@@ -54,14 +58,15 @@ import {
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
- * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written and the
- * existing tag is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken.
+ * Nothing was written and the existing tag is unchanged.
  * @throws {@link WriteRejectedError} If the PDS rejected the write for another reason (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If there was no usable answer from the PDS. Calling
- * again cannot create duplicates, because every tag it creates has a fixed key, but a
- * {@link RecordAlreadyExistsError} from the retry only means one key is taken, and a retry that
- * races the first write can throw {@link WriteOutcomeUnknownError} again. Check each attempted URI
- * before treating the tags as created.
+ * again cannot create duplicates, because every tag it creates has a chosen key (`<category>.<key>`
+ * from its input, or the supplied `rkey`), but a {@link RecordAlreadyExistsError} from the retry
+ * only means one key is taken, and a retry that races the first write can throw
+ * {@link WriteOutcomeUnknownError} again. Check each attempted URI before treating the tags as
+ * created.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

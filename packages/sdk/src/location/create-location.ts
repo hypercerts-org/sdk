@@ -156,7 +156,10 @@ function isGeoJsonPoint(value: string): boolean {
  * Creates a location record (`app.certified.location`) in the authenticated account's repo.
  *
  * @remarks
- * The record key is a new TID chosen by the SDK, and `createdAt` defaults to the time of the call.
+ * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
+ * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
+ * record), and `createdAt` defaults to the time of the call.
  * `location` says where the data is: `{ string }` stores it in the record, `{ uri }` points at
  * external data that is stored as a URL and never fetched, and `{ blob }` uploads a file (any type,
  * up to 10 MB) before the record is written. Blobs are uploaded before the write and are not
@@ -179,13 +182,16 @@ function isGeoJsonPoint(value: string): boolean {
  * @param input - The location's data. See {@link LocationInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, a `location` that is not exactly one
- * of `{ uri }`, `{ string }` and `{ blob }`, a `{ blob }` whose `TypedBlobRef` the field does not
- * allow, a `location` that does not match a `country-code` or
+ * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `location` that
+ * is not exactly one of `{ uri }`, `{ string }` and `{ blob }`, a `{ blob }` whose `TypedBlobRef`
+ * the field does not allow, a `location` that does not match a `country-code` or
  * `geojson-point` `locationType` (see remarks), or a value the lexicon does not allow, for example a
  * `srs` that is not a URI. Nothing was written. Blobs may already have been uploaded when a
  * lexicon rule rejects the record.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
+ * written and the existing record is unchanged.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
@@ -193,8 +199,10 @@ function isGeoJsonPoint(value: string): boolean {
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or the blob upload fails.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
+ * record at that key exists; check that URI first.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *

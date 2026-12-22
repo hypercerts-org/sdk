@@ -3,7 +3,7 @@ import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import { RecordAlreadyExistsError } from "../errors.js";
 import { type BuildContext, parseInput } from "./build-context.js";
 import { describeError, describeValue } from "./describe.js";
-import type { PreparedRecord } from "./prepare-record.js";
+import { type PreparedRecord, validateCreateRkey } from "./prepare-record.js";
 import {
   assertRecordMedia,
   buildRecord,
@@ -212,7 +212,11 @@ export function planNew<T extends { createdAt?: string | undefined }>(
   field: string,
   kind: RecordKind<T>,
   value: unknown,
+  rkey?: RecordKeyString,
 ): NewSlot {
+  // Validate the override before parsing the input or reading anything: an invalid key is a
+  // request-free error.
+  const key = validateCreateRkey(build.operation, kind.schema, rkey);
   const input = parseInput(build, field, kind.input, value);
   assertRecordMedia(build, field, kind, input);
   const targets = planReferences(build, field, kind, input);
@@ -221,10 +225,10 @@ export function planNew<T extends { createdAt?: string | undefined }>(
     field,
     choice: {
       kind: "new",
-      key: recordKeyOf(kind, input),
+      key: key ?? recordKeyOf(kind, input),
       references: targets,
       prepare: (refOf) =>
-        buildRecord(kind, build, withReferences(input, kind, targets, refOf), field),
+        buildRecord(kind, build, withReferences(input, kind, targets, refOf), field, key),
     },
   };
 }
@@ -412,23 +416,44 @@ async function assertKeysFree(build: BuildContext, slots: readonly NewSlot[]): P
   await Promise.all(
     slots.map(async ({ collection, field, choice: { key } }) => {
       if (key === undefined) return;
-      const uri = `at://${build.did}/${collection}/${key}`;
-      let taken: boolean;
-      try {
-        taken = (await build.target.recordExists(collection, key)) !== undefined;
-      } catch (error) {
-        const message = `${build.operation}: cannot check whether ${uri} already exists (${describeError(error)}), so nothing was written.`;
-        throw resolutionFailure(message, error, uri);
-      }
-      if (taken) {
-        throw new RecordAlreadyExistsError(
-          `${build.operation}: ${field} is a new ${collection} record with the key ${key}, but ${uri} already exists, so nothing was written and the existing record is unchanged. Pass { uri: "${uri}" } where the input accepts an existing record, or choose another key.`,
-          uri,
-          [],
-        );
-      }
+      await assertKeyFree(build, collection, key, field);
     }),
   );
+}
+
+/**
+ * Fails with RecordAlreadyExistsError when a record already exists at `collection`/`key` in the
+ * repo written to. Used for a key the caller supplied before reading or uploading anything.
+ */
+export async function assertCreateKeyFree(
+  build: BuildContext,
+  collection: NsidString,
+  key: RecordKeyString,
+): Promise<void> {
+  await assertKeyFree(build, collection, key, "the record selected by `rkey`");
+}
+
+async function assertKeyFree(
+  build: BuildContext,
+  collection: NsidString,
+  key: RecordKeyString,
+  field: string,
+): Promise<void> {
+  const uri = `at://${build.did}/${collection}/${key}`;
+  let taken: boolean;
+  try {
+    taken = (await build.target.recordExists(collection, key)) !== undefined;
+  } catch (error) {
+    const message = `${build.operation}: cannot check whether ${uri} already exists (${describeError(error)}), so nothing was written.`;
+    throw resolutionFailure(message, error, uri);
+  }
+  if (taken) {
+    throw new RecordAlreadyExistsError(
+      `${build.operation}: ${field} is a new ${collection} record with the key ${key}, but ${uri} already exists, so nothing was written and the existing record is unchanged. Pass { uri: "${uri}" } where the input accepts an existing record, or choose another key.`,
+      uri,
+      [],
+    );
+  }
 }
 
 /**

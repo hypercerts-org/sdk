@@ -25,9 +25,10 @@ import {
  * Omitted (`undefined`) fields keep their existing values, `createdAt` and any extra fields on the
  * stored record included; `null` removes an optional field.
  *
- * `category` and `key` cannot be changed, and passing them throws `TypeError`: the record key is
- * `<category>.<key>`, so another category or key is another tag. To rename a term, create the
- * tag under its new key with {@link createVocabularyTag} and set `supersededBy` on this one.
+ * `category` and `key` cannot be changed, and passing them throws `TypeError`: a tag's record key
+ * is fixed at update time (by default `<category>.<key>`, or the `rkey` supplied when it was
+ * created), so another category or key is another tag. To rename a term, create the tag under its
+ * new key with {@link createVocabularyTag} and set `supersededBy` on this one.
  */
 export interface UpdateVocabularyTagInput extends TagPatchFields {
   /**
@@ -69,8 +70,8 @@ const MAX_BROADER = 20;
 
 const REFUSED_FIELDS = {
   category:
-    "the record key is <category>.<key>, so another category is another tag. Create the tag under its new category and key with createVocabularyTag, and set supersededBy on this one",
-  key: "the record key is <category>.<key>, so another key is another tag. Create the tag under its new key with createVocabularyTag, and set supersededBy on this one",
+    "the record key is <category>.<key> by default (or the rkey supplied when the tag was created), and cannot change at update time, so another category is another tag. Create the tag under its new category and key with createVocabularyTag, and set supersededBy on this one",
+  key: "the record key is <category>.<key> by default (or the rkey supplied when the tag was created), and cannot change at update time, so another key is another tag. Create the tag under its new key with createVocabularyTag, and set supersededBy on this one",
 } as const;
 
 const VOCABULARY_TAG_PATCH_SPEC = createRecordPatchSpec({
@@ -185,7 +186,7 @@ const VOCABULARY_TAG_PATCH_SPEC = createRecordPatchSpec({
  * ```ts
  * import { createVocabularyTag, updateVocabularyTag } from "@hypercerts-org/sdk/tag";
  *
- * // Wrong: the record key is <category>.<key>, so this throws TypeError.
+ * // Wrong: category cannot change on an existing tag, so this throws TypeError.
  * await updateVocabularyTag(context, { tag: { uri: created.uri }, key: "red-mangrove" });
  *
  * // Right: create the tag under the new key, then point the old one at it.

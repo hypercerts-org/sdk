@@ -2,6 +2,8 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup and error handling, [activity.md](activity.md) for an `activity` item, [feature.md](feature.md) for a `feature` item and [tag.md](tag.md) / [location.md](location.md) for tags and locations. Every example assumes `context` from `createSDKContext`.
 
+`createCollection` accepts `{ rkey }`, which must be a TID; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey).
+
 Six operations: `createCollection` creates a **new** Collection with its items; `updateCollection` updates the metadata of an existing Collection and, with `items`, replaces its whole list of items; `addCollectionItems` appends a batch of items (new or existing, deduplicated by default); `removeCollectionItems` removes items by URI; `addActivityToCollection` adds a single Activity (new or existing) to an existing Collection; `deleteCollection` deletes an existing Collection.
 
 For `type: "project"`, prefer `createProject` ([project.md](project.md)): `createCollection` can create a Project with Activities (and Features or child Collections) but also one with no Activity at all, while `createProject` guarantees it has at least one Activity at creation (`updateProject`, `updateCollection` and `removeCollectionItems` can empty it later). Use `createCollection` when a Project needs Features or child Collections. To publish work, create a project with `createProject`: an Activity on its own may not show up or work in other apps in the ecosystem, and apps expect a project that holds its activities.
@@ -46,7 +48,7 @@ collection.items[3]; // { uri, cid, type: "activity", created: false }
 
 Validate all input and media limits and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad item, a wrong record type, too many records, or a Blob/`TypedBlobRef` the image limits reject fails with `TypeError` before any read or upload; an unreadable `{ uri }` fails with `RecordResolutionError` before any upload. A record the lexicon rejects (a title that is too long) is only found when that record is built, so files may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
 
-Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteOutcomeUnknownError`, `attempted` lists every new record, children before the records that point at them, the Collection **last**. The write is all-or-nothing, so check the Collection with `getRecord`; if it exists, everything does. **Do not retry blindly**: it would create every record again under new keys.
+Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteOutcomeUnknownError`, `attempted` lists every new record, children before the records that point at them, the Collection **last**. The write is all-or-nothing, so check the Collection with `getRecord`; if it exists, everything does. Without `rkey`, **do not retry blindly**: it would create every record again under new keys. With a supplied `rkey`, a retry either creates everything or fails with `RecordAlreadyExistsError` at that key; check that URI first.
 
 ### `CollectionInput`
 
