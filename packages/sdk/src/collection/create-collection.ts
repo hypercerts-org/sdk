@@ -41,7 +41,9 @@ const OPERATION = "createCollection";
  * whole: all the records exist afterwards, or none do. One write holds at most 200 records, the
  * Collection and every record nested in it included; the SDK never splits a call, so a larger one
  * throws before anything is read or uploaded. Create some records first and pass them as `{ uri }`.
- * The session needs `create` on every collection it writes to.
+ * The session needs `create` on every collection it writes to. On your own repository, a call with
+ * `rkey` that creates only the Collection uses `putRecord`, so the OAuth session also needs `update`
+ * on `org.hypercerts.collection`.
  *
  * A new tag's record key is `<category>.<key>`, so the SDK checks first that no such tag exists and
  * throws {@link RecordAlreadyExistsError} if one does; use the existing tag's `uri` instead. Two
@@ -59,8 +61,8 @@ const OPERATION = "createCollection";
  * Collection's lexicon key rule is `tid`, so a supplied key must be a valid TID; nested records
  * (items, tags, locations) keep their own keys. An invalid key throws `TypeError` before any
  * request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
- * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe (see
- * {@link CreateOptions}).
+ * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while
+ * the record at that key exists (see {@link CreateOptions}).
  *
  * To change an existing Collection's metadata or items, use {@link updateCollection},
  * {@link addCollectionItems}, {@link removeCollectionItems} or {@link addActivityToCollection}.
@@ -87,14 +89,18 @@ const OPERATION = "createCollection";
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken.
- * Nothing was written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
+ * confirmed refusal writes nothing and leaves the existing record unchanged; an identical keyed
+ * retry on your own repository (same content/CID) is a no-op returning the existing record instead.
+ * After an uncertain CGS answer, this error can be raised after records were written: check
+ * `attempted`.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first. `attempted` lists the new records, Collection
- * last.
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records. `attempted` lists the new records, Collection last.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

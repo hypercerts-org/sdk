@@ -113,7 +113,9 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * response's lexicon key rule is `tid`, so a supplied key must be a valid TID. An invalid key throws
  * `TypeError` before any request; a taken key throws {@link RecordAlreadyExistsError} without
  * overwriting the existing response. With a supplied `rkey`, calling again after
- * {@link WriteOutcomeUnknownError} is safe (see {@link CreateOptions}).
+ * {@link WriteOutcomeUnknownError} is safe while the record at that key exists (see
+ * {@link CreateOptions}). On your own repository, a keyed response writes one record with
+ * `putRecord`, so the OAuth session also needs `update` on `app.certified.badge.response`.
  *
  * Nothing is deduplicated or overwritten: every call creates a response under a new record key, so
  * responding twice, even with a different answer, leaves two responses. The SDK does not check for
@@ -132,8 +134,10 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * `response` is not `"accepted"` or `"rejected"`, if `weight` is given with a rejected response or
  * is not a positive decimal number of at most 50 characters, if `rkey` is invalid, if `input` has
  * an unknown field, or if a value is not allowed by the lexicon. Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
- * written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link PermissionError} If the repository written to is not the award's recipient.
  * Nothing was written.
  * @throws {@link RecordResolutionError} If the award cannot be read, is not a valid
@@ -146,8 +150,9 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first.
+ * is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *

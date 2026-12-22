@@ -118,8 +118,10 @@ const acknowledgementKind: RecordKind<AcknowledgementInput> = recordKind(
  * `acknowledged` that is not a boolean, a `context` that is neither a string nor `{ uri }` (or
  * combines `uri` with other fields), or any value the lexicon does not allow, for example a
  * `context` string that is not a URI. The message names the field. Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
- * written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If the `subject` or `context` record cannot be read.
  * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -130,8 +132,9 @@ const acknowledgementKind: RecordKind<AcknowledgementInput> = recordKind(
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first.
+ * is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *

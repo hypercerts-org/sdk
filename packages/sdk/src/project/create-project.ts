@@ -43,8 +43,10 @@ const OPERATION = "createProject";
  * Project's lexicon key rule is `tid`, so a supplied key must be a valid TID; the Activities and
  * other records it creates keep their own keys. An invalid key throws `TypeError` before any
  * request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
- * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe (see
- * {@link CreateOptions}).
+ * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while
+ * the record at that key exists (see {@link CreateOptions}). On your own repository, a call with
+ * `rkey` that creates only the Project uses `putRecord`, so the OAuth session also needs `update` on
+ * `org.hypercerts.collection`.
  *
  * Order: validate input, count records, read existing records and tag keys, upload blobs, build,
  * write. Input, media-limit and read errors stop before any upload; a lexicon rule that rejects a
@@ -61,8 +63,11 @@ const OPERATION = "createProject";
  * @throws {@link TypeError} If the input is not valid (the message names the field), including an
  * empty `activities`, a `TypedBlobRef` whose MIME type or size the target field does not allow,
  * or an invalid `rkey`. Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken.
- * Nothing was written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
+ * confirmed refusal writes nothing and leaves the existing record unchanged; an identical keyed
+ * retry on your own repository (same content/CID) is a no-op returning the existing record instead.
+ * After an uncertain CGS answer, this error can be raised after records were written: check
+ * `attempted`.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
  * can help (`"unavailable"`) or not. Nothing was written.
@@ -74,8 +79,10 @@ const OPERATION = "createProject";
  * @throws {@link WriteRejectedError} If the PDS rejected the write. Nothing was created.
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first. `attempted` lists the new records, Project last.
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records. `attempted` lists the new records, Project last.
  *
  * @example A Project with the default Activity
  * ```ts

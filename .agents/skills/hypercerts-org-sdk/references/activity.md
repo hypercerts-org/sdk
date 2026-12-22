@@ -2,7 +2,7 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
-Create functions accept `{ rkey }` to choose the top-level record's key; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). Activities use `any`; most other records use `tid`.
+Create functions accept `{ rkey }` to choose the top-level record's key; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). Activities use `any`; most other records use `tid`. On your own repository, a single-record keyed create uses `putRecord` and needs both `create` and `update` OAuth permission on that collection; calls that create supporting records in one batch use `applyWrites` and need only `create`.
 
 To publish work, prefer `createProject` ([project.md](project.md)). An Activity on its own may not show up or work in other apps in the ecosystem; apps expect a project (a collection with type `project` that holds its activities). Use `createActivity` when you need the Activity record by itself.
 

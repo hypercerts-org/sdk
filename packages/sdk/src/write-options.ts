@@ -138,14 +138,28 @@ export interface WriteOptions {
  * A taken key is never overwritten. If a record already exists at the supplied `rkey`, the call
  * throws {@link RecordAlreadyExistsError} and leaves it unchanged; for a call that creates only
  * the top-level record, the PDS checks the key as part of the write (`putRecord` with `swapRecord:
- * null`).
+ * null`). One exception on the reference PDS: an identical keyed retry (same content, including
+ * `createdAt`, so the same CID) is a harmless no-op that returns the existing URI and CID instead
+ * of throwing. After an uncertain organization write through CGS, the read-back can find another
+ * record at the key and throw `RecordAlreadyExistsError` even if this call wrote records first:
+ * inspect `attempted` before reusing the key or retrying.
+ *
+ * On your own repository, a call that creates only the top-level record is written with
+ * `putRecord`. The PDS requires both `create` and `update` OAuth permission on that collection for
+ * `putRecord`, even though the call never overwrites: a session with only `create` is refused with
+ * `WriteRejectedError` (403) once `rkey` is supplied. Calls that create supporting records in the
+ * same batch use `applyWrites` and need only `create`.
  *
  * Calling a create operation again after {@link WriteOutcomeUnknownError} is usually unsafe because
  * a retry can duplicate supporting records under new TIDs. With a supplied `rkey`, calling again is
- * safe: an atomic create either creates everything or fails with {@link RecordAlreadyExistsError}
- * because the record at that `rkey` exists, most likely from the first attempt. Check that URI
- * (for example with `com.atproto.repo.getRecord`) before treating the records as created. To create
- * a second, distinct record, omit `rkey` or pass a fresh one.
+ * safe while the record at that `rkey` exists: an atomic create either creates everything or fails
+ * with {@link RecordAlreadyExistsError} because the record at that `rkey` exists, most likely from
+ * the first attempt. If that record was deleted after the first attempt, a retry creates new
+ * supporting records next to those the first attempt wrote. Check the URI (for example with
+ * `com.atproto.repo.getRecord`) and compare its CID and the entries of `attempted`, supporting
+ * records included, before treating the records as created; mere existence at the key is not proof
+ * that this call wrote it when another writer may have used the same `rkey`. To create a second,
+ * distinct record, omit `rkey` or pass a fresh one.
  *
  * @example Choosing an Activity's key
  * ```ts

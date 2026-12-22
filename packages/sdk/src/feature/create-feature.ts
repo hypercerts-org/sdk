@@ -115,15 +115,17 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  * Feature's lexicon key rule is `any`, so a supplied key may be any valid AT Protocol record key;
  * new tags and locations keep their own keys. An invalid key throws `TypeError` before any request;
  * a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing record. With
- * a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe (see
- * {@link CreateOptions}).
+ * a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while the record
+ * at that key exists (see {@link CreateOptions}).
  *
  * A new tag's record key is `<category>.<key>`, so the SDK checks first that no such tag exists and
  * throws {@link RecordAlreadyExistsError} if one does. To use an existing tag, pass its `uri`.
  *
  * Everything is created in one write: all the records exist afterwards, or none do. One write holds
  * at most 200 records. The OAuth session needs `create` on the Feature, tag and location
- * collections it writes to.
+ * collections it writes to. On your own repository, a call with `rkey` that creates only the Feature
+ * (no new tags or locations) uses `putRecord`, so the session also needs `update` on
+ * `org.hypercerts.entity.feature`.
  *
  * Files (`Blob` values) are uploaded: a new tag's `referenceDocument` and a new location's
  * `{ blob }`. Blobs are uploaded before the write and are not rolled back if it fails; see
@@ -156,13 +158,18 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken.
- * Nothing was written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
+ * confirmed refusal writes nothing and leaves the existing record unchanged; an identical keyed
+ * retry on your own repository (same content/CID) is a no-op returning the existing record instead.
+ * After an uncertain CGS answer, this error can be raised after records were written: check
+ * `attempted`.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first.
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

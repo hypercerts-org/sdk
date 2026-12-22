@@ -139,8 +139,10 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * award's lexicon key rule is `tid`, so a supplied key must be a valid TID; a new definition created
  * in the same call keeps its own key. An invalid key throws `TypeError` before any request; a taken
  * key throws {@link RecordAlreadyExistsError} without overwriting the existing award. With a
- * supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe (see
- * {@link CreateOptions}).
+ * supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while the record at
+ * that key exists (see {@link CreateOptions}). On your own repository, an `awardBadge` call with
+ * `rkey` and an existing definition uses `putRecord`, so the OAuth session also needs `update` on
+ * `app.certified.badge.award`.
  *
  * Nothing is deduplicated: awarding the same badge to the same subject twice creates two awards.
  * The order is: validate the input, read the subject record, read an existing definition or upload
@@ -167,8 +169,10 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * record, or is invalid as a new definition; `validUntil` is before its start; `rkey` is invalid;
  * or a value is not allowed by the lexicons. Nothing was written. An icon may already have been
  * uploaded when a lexicon rule rejects the award or the new definition.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
- * written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link PermissionError} If the repository written to is not allowed to award the badge
  * definition (`allowedIssuers`). Nothing was written.
  * @throws {@link RecordResolutionError} If the subject or existing definition cannot be read, or
@@ -183,9 +187,10 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first. `attempted` lists a new definition, if any, then
- * the award.
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records. `attempted` lists a new definition, if any, then the award.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

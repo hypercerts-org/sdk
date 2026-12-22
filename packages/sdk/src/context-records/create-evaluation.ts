@@ -125,7 +125,8 @@ const evaluationKind: RecordKind<EvaluationInput> = recordKind(
  * Everything is created in one write: all the records exist afterwards, or none do. An evaluation
  * with no new measurement or location is a write of one record. One write holds at most 200
  * records. The OAuth session needs `create` on the evaluation, measurement and location collections
- * it writes to.
+ * it writes to. On your own repository, a call with `rkey` that creates only the Evaluation uses
+ * `putRecord`, so the session also needs `update` on `org.hypercerts.context.evaluation`.
  *
  * Files (`Blob` or `File` values) are uploaded: the `content` entries and a `{ blob }` in a new
  * location, whether it is the evaluation's or a new measurement's. Blobs are uploaded before the
@@ -151,8 +152,10 @@ const evaluationKind: RecordKind<EvaluationInput> = recordKind(
  * with record fields), more new records than one write holds, or any value the lexicons do not
  * allow. The message names the field. Nothing was written. Blobs may already have been uploaded
  * when a lexicon rule rejects a record.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
- * written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
  * can help (`"unavailable"`) or not. Nothing was written.
@@ -165,8 +168,10 @@ const evaluationKind: RecordKind<EvaluationInput> = recordKind(
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first.
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

@@ -58,15 +58,17 @@ import {
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken.
- * Nothing was written and the existing tag is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
+ * confirmed refusal writes nothing and leaves the existing tag unchanged; an identical keyed retry
+ * on your own repository (same content/CID) is a no-op returning the existing tag instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link WriteRejectedError} If the PDS rejected the write for another reason (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If there was no usable answer from the PDS. Calling
  * again cannot create duplicates, because every tag it creates has a chosen key (`<category>.<key>`
  * from its input, or the supplied `rkey`), but a {@link RecordAlreadyExistsError} from the retry
  * only means one key is taken, and a retry that races the first write can throw
- * {@link WriteOutcomeUnknownError} again. Check each attempted URI before treating the tags as
- * created.
+ * {@link WriteOutcomeUnknownError} again. Check each attempted URI and compare its stored CID with
+ * `attempted` before treating the tags as created.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

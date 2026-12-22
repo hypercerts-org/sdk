@@ -2,7 +2,7 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup and error handling. Every example assumes `context` from `createSDKContext`.
 
-Create functions accept `{ rkey }`, a TID; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey).
+Create functions accept `{ rkey }`, a TID; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). On your own repository, a single-record keyed create uses `putRecord` and needs both `create` and `update` OAuth permission on that collection; without `rkey` (or on `{ repo }` CGS writes) it uses `applyWrites` and needs only `create`.
 
 The subpath covers `app.certified.graph.*` (follows) and `app.certified.feed.*` (likes, reposts). Each action has a create function and an undo function; all of them act on the signed-in account's own repo (or `{ repo }`, see [org-writes.md](org-writes.md)). Create functions take the **subject** (what to follow, like or repost); undo functions take **your own record** that the create function made, exactly as it returned it.
 
@@ -90,7 +90,7 @@ await unfollowAccount(context, { follow: { uri: "did:plc:abc123" } }); // TypeEr
 - `cid` (inside the record object) is optional. With it, the PDS deletes the record only if it still has that CID; a record that was replaced throws `WriteRejectedError` with `code === "InvalidSwap"` and stays. Without it, the record is deleted whatever its version.
 - A missing record is not an error: the PDS treats deleting it as nothing to do and answers success. A stale URI is harmless, and the call does not say whether it removed anything.
 - Each undo deletes only the URI it is given. Duplicates (see above) are separate records: undo each with its own URI.
-- `WriteOutcomeUnknownError` from an undo: calling again is safe. `attempted` is the record with the `cid` you passed, and empty when you passed none. Create functions are not safe to repeat without `rkey`: with a supplied `rkey`, a retry either creates the record or fails with `RecordAlreadyExistsError` at that key (check that URI first); without it, check the attempted URIs first. See [Handle failures](../SKILL.md#6-handle-failures).
+- `WriteOutcomeUnknownError` from an undo: calling again is safe. `attempted` is the record with the `cid` you passed, and empty when you passed none. Create functions are not safe to repeat without `rkey`: with a supplied `rkey`, a retry is safe while the record exists at that key: it either creates the record or fails with `RecordAlreadyExistsError`; compare the stored CID with `attempted` before treating it as created. Without `rkey`, check the attempted URIs first. See [Handle failures](../SKILL.md#6-handle-failures).
 - The session needs permission to **delete** the collection to undo, and to create it to create.
 
 ## Input fields

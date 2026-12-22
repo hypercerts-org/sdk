@@ -87,12 +87,15 @@ export class WriteRejectedError extends WriteError {
  * answers for a taken key (HTTP `400`, `InvalidSwap`); they have the same values when the SDK finds
  * the record itself before sending anything, in which case `attempted` is empty.
  *
- * The record can be reused instead: pass its `uri` where the input accepts `{ uri }`.
+ * The record can be reused instead: pass its `uri` where the input accepts `{ uri }`. An identical
+ * keyed retry on the reference PDS (same content, including `createdAt`, so the same CID) is a
+ * harmless no-op that returns the existing record instead of throwing this error.
  *
- * Through the Certified Group Service, a request that got no usable answer is read back, and a
- * record at a created key with another CID is reported as this error. Reading cannot prove the
- * request was refused: it may have landed and the record been changed since. The message then says
- * so, and `attempted` lists every record of the request to check.
+ * Through the Certified Group Service, and on the PDS after an unknown outcome from a batch write
+ * at a caller-supplied key, a request that got no usable answer is read back, and a record at a
+ * created key with another CID is reported as this error. Reading cannot prove the request was
+ * refused: it may have landed and the record been changed since. The message then says so, and
+ * `attempted` lists every record of the request to check.
  */
 export class RecordAlreadyExistsError extends WriteRejectedError {
   override readonly name: string = "RecordAlreadyExistsError";
@@ -149,10 +152,12 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * supporting records (new locations, tags or Activities) again under new keys. Read the record
  * with `com.atproto.repo.getRecord` first.
  *
- * Every create operation called with a supplied `rkey` is safe to repeat too: an atomic create
- * either creates all its records or fails with {@link RecordAlreadyExistsError} because the record
- * at that key exists, most likely from the first attempt. Check that URI before relying on the
- * records (see {@link CreateOptions}).
+ * Every create operation called with a supplied `rkey` is safe to repeat while the record at that
+ * key exists: an atomic create either creates all its records or fails with
+ * {@link RecordAlreadyExistsError} because the record at that key exists, most likely from the
+ * first attempt. If that record was deleted in between, a retry creates new supporting records next
+ * to those the first attempt wrote. Check that URI and compare its CID with `attempted` before
+ * relying on the records (see {@link CreateOptions}).
  *
  * `deleteProfile` and `deleteOrganization` are safe to repeat only when called with `cid`. Without
  * it, if the first attempt deleted the record and another writer has since created a new one at

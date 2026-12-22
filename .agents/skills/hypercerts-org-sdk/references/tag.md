@@ -2,7 +2,7 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
-Create functions accept `{ rkey }`: `createVocabularyTag` accepts any valid record key (overriding `<category>.<key>`), and `createWorkScopeTag` requires a TID; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey).
+Create functions accept `{ rkey }`: `createVocabularyTag` accepts any valid record key (overriding `<category>.<key>`), and `createWorkScopeTag` requires a TID; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). On your own repository, a create-only tag write (one record, with or without `rkey`) uses `putRecord` and needs both `create` and `update` OAuth permission on that collection; a create that includes new nested tags uses `applyWrites` and needs only `create`.
 
 | Kind           | Collection                    | Record key              | Create                | Update                | Delete                |
 | -------------- | ----------------------------- | ----------------------- | --------------------- | --------------------- | --------------------- |
@@ -32,10 +32,10 @@ try {
 ```
 
 - Without `rkey`, the record key is `<category>.<key>` exactly as given; a supplied `rkey` replaces the record key while the tag's `category` and `key` fields stay unchanged. No lowercasing or trimming. Both parts must be record keys **without dots** (a dot is a `TypeError`).
-- It only creates. A taken key throws `RecordAlreadyExistsError` and changes nothing; to change a tag, use [`updateVocabularyTag`](#updatevocabularytag).
+- It only creates. A taken key throws `RecordAlreadyExistsError` and changes nothing; an identical keyed retry on the reference PDS (same content/CID) is a harmless no-op returning the existing record instead. To change a tag, use [`updateVocabularyTag`](#updatevocabularytag).
 - Only this tag (no new nested tags): `putRecord` with `swapRecord: null`, race-safe, checked against the reference PDS only. An OAuth session needs **both** `create` and `update` on `org.hypercerts.vocab.tag` (for example `repo:org.hypercerts.vocab.tag?action=create&action=update`); with only `create` the PDS answers 403 and you get `WriteRejectedError`.
 - With new nested tags: one `applyWrites`, after the SDK has read each new key and found none taken. Only `create` is needed.
-- After `WriteOutcomeUnknownError`, calling again with the same input (and the same supplied `rkey`, if any) cannot create duplicates, because every tag it creates has a chosen key; `RecordAlreadyExistsError` only means one key is taken, and a retry racing the first write can throw `WriteOutcomeUnknownError` again. Check each attempted URI before treating the tags as created.
+- After `WriteOutcomeUnknownError`, calling again with the same input (and the same supplied `rkey`, if any) cannot create duplicates, because every tag it creates has a chosen key; `RecordAlreadyExistsError` only means one key is taken, and a retry racing the first write can throw `WriteOutcomeUnknownError` again. Compare each attempted URI's stored CID with `attempted` before treating the tags as created.
 - Fields: `description`, `aliases` (≤ 50), `sameAs` (URIs, ≤ 20), `referenceDocument` (`Blob` up to 10 MB uploaded, `TypedBlobRef` reused in the same repo, or a URL), `broader[]` (≤ 20), `supersededBy`, `createdAt`.
 
 ## Work-scope tags

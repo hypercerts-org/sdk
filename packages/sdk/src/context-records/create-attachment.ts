@@ -152,7 +152,9 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  *
  * Everything is created in one write: all the records exist afterwards, or none do. An attachment
  * with no new location or tag is a write of one record. One write holds at most 200 records. The
- * OAuth session needs `create` on the attachment, tag and location collections it writes to.
+ * OAuth session needs `create` on the attachment, tag and location collections it writes to. On your
+ * own repository, a call with `rkey` that creates only the Attachment uses `putRecord`, so the
+ * session also needs `update` on `org.hypercerts.context.attachment`.
  *
  * Files (`Blob` or `File` values) are uploaded: the `content` entries, a new tag's
  * `referenceDocument` and a new location's `{ blob }`. Blobs are uploaded before the write and are
@@ -192,13 +194,18 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken.
- * Nothing was written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
+ * confirmed refusal writes nothing and leaves the existing record unchanged; an identical keyed
+ * retry on your own repository (same content/CID) is a no-op returning the existing record instead.
+ * After an uncertain CGS answer, this error can be raised after records were written: check
+ * `attempted`.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first.
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

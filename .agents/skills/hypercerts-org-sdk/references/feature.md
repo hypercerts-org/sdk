@@ -30,7 +30,7 @@ feature.locations[0]; // { uri, cid, created: true }
 - `description`: a string is stored as `descriptionString`; a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`) as it is, validated by the lexicon; `{ uri }` becomes a strong reference to that record (any type, CID read first). The SDK never creates a document record.
 - `locations` are alternative representations of one subject, **most preferred first**; order is kept, empty is allowed.
 - Before uploading or writing, the SDK reads each new vocabulary tag's key. A taken key throws `RecordAlreadyExistsError` naming the URI and nothing is written. Two new tags with the same key in one call are a `TypeError`; create the shared tag first and pass its `uri`.
-- One `applyWrites` creates everything. The session needs `create` on the Feature, vocabulary tag and location collections.
+- One `applyWrites` creates everything. The session needs `create` on the Feature, vocabulary tag and location collections. On your own repository, a call with `rkey` that creates only the Feature (no new tags or locations) uses `putRecord`, so the session also needs `update` on `org.hypercerts.entity.feature`.
 
 ## updateFeature
 
@@ -97,5 +97,5 @@ New records nest to any depth, and the result mirrors the input (`feature.tags[0
 
 - Passing a work-scope tag URI to `tags` throws; it holds vocabulary tags.
 - A Leaflet document passed as `description` must carry its `$type`.
-- Without `rkey`, `createFeature` is not safe to repeat after `WriteOutcomeUnknownError`: check the attempted URIs first. With a supplied `rkey`, a retry either creates everything or fails with `RecordAlreadyExistsError` at that key; check that URI first.
+- Without `rkey`, `createFeature` is not safe to repeat after `WriteOutcomeUnknownError`: check the attempted URIs first. With a supplied `rkey`, a retry is safe while the Feature exists at that key: it either creates everything or fails with `RecordAlreadyExistsError`; if that record was deleted in between, a retry writes new supporting records too. Compare the stored CID with the Feature entry of `attempted` (and every other entry of `attempted`) before treating the records as created.
 - `updateFeature`'s `tags` and `locations` replace the stored lists: passing only the new entry drops the others.

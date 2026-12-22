@@ -359,8 +359,10 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * Activity's lexicon key rule is `any`, so a supplied key may be any valid AT Protocol record key;
  * supporting records keep their own keys. An invalid key throws `TypeError` before any request; a
  * taken key throws {@link RecordAlreadyExistsError} without overwriting the existing record. With
- * a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe (see
- * {@link CreateOptions}).
+ * a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while the record
+ * at that key exists (see {@link CreateOptions}). On your own repository, a call with `rkey` that
+ * creates only the Activity uses `putRecord`, so the OAuth session also needs `update` on
+ * `org.hypercerts.claim.activity`.
  *
  * `description` is a string, a Leaflet document or `{ uri }` of an existing record of any type,
  * stored as a strong reference (read once for its CID, never rewritten).
@@ -392,9 +394,11 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * its `startDate`, an invalid `rkey`, more new records than one write holds, or any value the
  * lexicons do not allow. The message names the field. Nothing was written. Blobs may already have
  * been uploaded when a lexicon rule rejects a record.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
- * written and the existing record is unchanged; choose another key or pass its `{ uri }` where the
- * input accepts an existing record.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged (choose another key or pass its
+ * `{ uri }` where the input accepts an existing record); an identical keyed retry on your own
+ * repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
  * can help (`"unavailable"`) or not. Nothing was written.
@@ -407,8 +411,10 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first.
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

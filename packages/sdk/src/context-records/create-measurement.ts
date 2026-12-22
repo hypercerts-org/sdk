@@ -145,7 +145,9 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  *
  * Everything is created in one write: all the records exist afterwards, or none do. A measurement
  * with no new location is a write of one record. One write holds at most 200 records. The OAuth
- * session needs `create` on the measurement and location collections it writes to.
+ * session needs `create` on the measurement and location collections it writes to. On your own
+ * repository, a call with `rkey` that creates only the Measurement uses `putRecord`, so the session
+ * also needs `update` on `org.hypercerts.context.measurement`.
  *
  * A `{ blob }` in a new location is uploaded. Blobs are uploaded before the write and are not
  * rolled back if it fails; see {@link uploadBlob}.
@@ -166,8 +168,10 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * record type, `{ uri }` combined with record fields), more new records than one write holds, or
  * any value the lexicon does not allow. The message names the field. Nothing was written. Blobs
  * may already have been uploaded when a lexicon rule rejects a record.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
- * written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
  * can help (`"unavailable"`) or not. Nothing was written.
@@ -180,8 +184,10 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
  * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
- * is safe: it either creates everything or fails with {@link RecordAlreadyExistsError} because the
- * record at that key exists; check that URI first.
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

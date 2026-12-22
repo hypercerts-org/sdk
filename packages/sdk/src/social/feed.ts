@@ -47,8 +47,10 @@ const repostAction = recordRefAction({ create: "repost" }, repostRecord.main);
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
  * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, an
  * invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
- * written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If the subject or the `via` record cannot be read. `reason`
  * says whether retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -59,8 +61,9 @@ const repostAction = recordRefAction({ create: "repost" }, repostRecord.main);
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not
  * safe to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling
- * again is safe: it either creates the record or fails with {@link RecordAlreadyExistsError}; check
- * that URI first.
+ * again is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *
@@ -187,8 +190,10 @@ export const unlike = deleterOf<UnlikeInput>("unlike", likeRecord.main.$type, "l
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
  * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, an
  * invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. Nothing was
- * written and the existing record is unchanged.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If the subject or the `via` record cannot be read. `reason`
  * says whether retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -199,8 +204,9 @@ export const unlike = deleterOf<UnlikeInput>("unlike", likeRecord.main.$type, "l
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
  * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not
  * safe to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling
- * again is safe: it either creates the record or fails with {@link RecordAlreadyExistsError}; check
- * that URI first.
+ * again is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *
