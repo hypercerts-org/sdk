@@ -96,6 +96,28 @@ export const context = createSDKContext({
 
 A key acts as the member who minted it, limited to its scopes and current role. Store it like a password: `createSDKContext` refuses it in a browser, and the SDK never puts it in an error message. A key needs a scope per collection action (`repo:<collection>?action=create`, `update`, `delete`) and per blob type (`blob:image/*`); a request outside them throws `WriteRejectedError` with status 403 naming the missing scope.
 
+## Manage group members and roles
+
+The `@hypercerts-org/sdk/group` subpath adds membership helpers that reuse the same context and CGS auth (`client` with service auth, or a CGS API key):
+
+```ts
+import {
+  addGroupMember,
+  listGroupMembers,
+  listGroupMemberships,
+  removeGroupMember,
+  setGroupMemberRole,
+} from "@hypercerts-org/sdk/group";
+
+await addGroupMember(context, { repo: groupDid, memberDid, role: "member" }); // or "admin"
+const { items, cursor } = await listGroupMembers(context, { repo: groupDid, limit: 100 });
+const mine = await listGroupMemberships(context, { limit: 100 }); // signed-in account only, no repo
+await setGroupMemberRole(context, { repo: groupDid, memberDid, role: "admin" }); // owner only
+await removeGroupMember(context, { repo: groupDid, memberDid });
+```
+
+Both lists return one page with the next `cursor`; each page is one request with its own service-auth token, and omitting `limit` leaves it to the CGS default of 50. Roles are enforced by CGS: adding a member and removing another member need `admin` or `owner`, a plain member can remove themselves (leave) with `removeGroupMember`, changing a role needs the `owner`, and the owner cannot be removed or modified. Input roles are only `"member"` and `"admin"` and are validated before any request; `repo` and `memberDid` are plain DIDs sent as given and never looked up by the SDK. An API key needs the matching `rpc:<method>` scope (for example `rpc:app.certified.group.member.add`) and its member's role for `listGroupMembers`, `addGroupMember`, `removeGroupMember` and `setGroupMemberRole`; `listGroupMemberships` requires a signed-in session and has no API-key scope. The full guide is in the [group reference](https://github.com/hypercerts-org/sdk/blob/main/.agents/skills/hypercerts-org-sdk/references/group.md).
+
 ## Sign records
 
 Pass a `signer` and every record the SDK writes carries a `createdVia` signature that says your application wrote it. Use one long-lived key, on the server only. To load the key as below, add `@atproto/crypto` to your dependencies. A KMS signer needs it only for `sha256`, in digest mode.
