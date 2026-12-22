@@ -1,6 +1,6 @@
 {
   "name": "@hypercerts-org/sdk",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "TypeScript SDK for reading and writing Hypercerts records on the AT Protocol.",
   "license": "MIT",
   "repository": {
