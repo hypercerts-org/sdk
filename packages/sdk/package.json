@@ -47,6 +47,10 @@
       "types": "./dist/funding/index.d.ts",
       "default": "./dist/funding/index.js"
     },
+    "./group": {
+      "types": "./dist/group/index.d.ts",
+      "default": "./dist/group/index.js"
+    },
     "./location": {
       "types": "./dist/location/index.d.ts",
       "default": "./dist/location/index.js"

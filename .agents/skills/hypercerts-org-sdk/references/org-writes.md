@@ -46,7 +46,7 @@ const context = createSDKContext({
 await createProject(context, input, { repo: groupDid });
 ```
 
-Scopes the key needs: `repo:<collection>?action=create|update|delete` per record type the call writes (`repo:org.hypercerts.claim.activity?action=create`, several actions with `&action=`), and `blob:<mime>` for uploads (`blob:image/*`). Group admin and key creation are not available to a key.
+Scopes the key needs: `repo:<collection>?action=create|update|delete` per record type the call writes (`repo:org.hypercerts.claim.activity?action=create`, several actions with `&action=`), and `blob:<mime>` for uploads (`blob:image/*`). Key creation, registration and ownership transfers are not available to a key. The key-accessible group helpers (`listGroupMembers`, `addGroupMember`, `removeGroupMember`, `setGroupMemberRole`) accept a key with the matching `rpc:<method>` scope and its member's current role; `listGroupMemberships` needs a signed-in account, rejects a key context, and has no API-key scope. See [group.md](group.md).
 
 - `cgs.url` must be `https:` with a key (`TypeError` otherwise); plain `http:` works only for `localhost`, `127.0.0.1` and `[::1]`, for local development.
 - The key is a secret: never in a browser (`createSDKContext` throws a `TypeError`), never logged. Errors name only `cgsk_<ref>`.

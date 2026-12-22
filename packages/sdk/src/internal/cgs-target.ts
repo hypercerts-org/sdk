@@ -22,7 +22,7 @@
 // - A delete keeps `deleteRecord` with `swapRecord`, because `applyWrites` has no way to say "only if
 //   it still has this CID". It also forwards the caller's `swapCommit`.
 // - Reads (`readHead`, `recordExists`) go to the organization's own PDS, never through CGS.
-import { Client, type DidString, type XrpcOptions } from "@atproto/lex";
+import type { Client, DidString, XrpcOptions } from "@atproto/lex";
 import { app } from "@hypercerts-org/certified-group-service";
 import type { BlobData } from "../blob/upload-blob.js";
 import type { ResolvedCgsConfig, SDKContext } from "../context.js";
@@ -33,10 +33,10 @@ import {
   type RequestPurpose,
   type WriteKind,
 } from "./cgs-auth.js";
+import { postCgs } from "./cgs-post.js";
 import { describeError, property } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { resolutionFailure } from "./resolution.js";
-import { invokeFetch } from "./resolve-pds.js";
 import {
   clientForRepo,
   type PdsClients,
@@ -68,8 +68,6 @@ const applyWrites = app.certified.group.repo.applyWrites.main;
 const putRecord = app.certified.group.repo.putRecord.main;
 const deleteRecord = app.certified.group.repo.deleteRecord.main;
 const uploadBlob = app.certified.group.repo.uploadBlob.main;
-
-type Credential = Awaited<ReturnType<CgsRequestAuth["forRequest"]>>;
 
 type CgsMethod = typeof applyWrites | typeof putRecord | typeof deleteRecord | typeof uploadBlob;
 
@@ -176,18 +174,11 @@ export function cgsTarget(
   }
 
   async function post<const M extends CgsMethod>(
-    { headers: credentials }: Credential,
+    credential: Awaited<ReturnType<CgsRequestAuth["forRequest"]>>,
     method: M,
     options: CgsOptions<M>,
   ) {
-    const client = new Client({
-      fetchHandler: (path, init) => {
-        const headers = new Headers(init.headers);
-        for (const [name, value] of Object.entries(credentials)) headers.set(name, value);
-        return invokeFetch(context.fetch, `${cgs.url}${path}`, { ...init, headers });
-      },
-    });
-    return (await client.xrpc(method, options)).body;
+    return postCgs(context, cgs, credential, method, options);
   }
 
   // Words a 401 or 403 the way the credential's kind needs; any other failure is returned as it is.

@@ -54,6 +54,9 @@ export interface IssuedToken {
   jti: string;
 }
 
+/** A group role in the fake's membership/role endpoints. */
+export type FakeGroupRole = "member" | "admin" | "owner";
+
 export interface FakeCgsOptions {
   /** Records that exist in the org repo, by URI, with their full value. */
   records?: Record<string, LexMap>;
@@ -89,10 +92,35 @@ export interface FakeCgsOptions {
    * `InvalidSwap`.
    */
   writtenByOthers?: readonly string[];
+  /**
+   * Group rosters used by the membership and role endpoints, keyed by group DID. Default: ORG has
+   * the caller (DID) as owner, or as member when `member` is true.
+   */
+  groups?: Record<string, Record<string, FakeGroupRole>>;
+  /**
+   * The DID the signed-in account's service-auth token acts as in group membership methods.
+   * Default: DID, the fake account's DID.
+   */
+  callerDid?: string;
+  /** The DID whose membership an API key acts as in group membership methods. Default: callerDid. */
+  apiKeyDid?: string;
+  /**
+   * When given, API-key requests to group membership methods must include `rpc:<method>` or the
+   * fake answers 403 as the real service does. Omit to accept any API key.
+   */
+  apiKeyScopes?: readonly string[];
+  /** When true, role.set includes `updatedAt` (bindings 0.3.1 shape). Default: handler shape. */
+  roleSetReturnsUpdatedAt?: boolean;
 }
 
 /** The most writes CGS accepts in one `applyWrites` request. */
 const MAX_WRITES = 200;
+
+const MEMBERSHIP_LIST = "app.certified.groups.membership.list";
+const MEMBER_LIST = "app.certified.group.member.list";
+const MEMBER_ADD = "app.certified.group.member.add";
+const MEMBER_REMOVE = "app.certified.group.member.remove";
+const ROLE_SET = "app.certified.group.role.set";
 
 const uriOf = (repo: string, { collection, rkey }: CgsWrite) =>
   `at://${repo}/${collection}/${rkey}`;
@@ -117,12 +145,15 @@ const ADMIN_ONLY_COLLECTIONS: ReadonlySet<string> = new Set([
  * `vi.unstubAllGlobals()` after each test.
  *
  * Like the real service it checks that every request carries a token for its own method and
- * audience that was not used before, requires `repo` on the querystring of every request, and stores
- * what is written so later reads see it. `applyWrites` is atomic: CGS checks every write's role
- * first and one refusal (403) applies nothing; a `swapCommit` other than the org PDS's head answers
- * `InvalidSwap`; more than 200 writes answer 400; and a create at a taken key answers HTTP 502, the
- * way CGS turns the PDS's 500, with nothing stored. `putRecord` and `deleteRecord` enforce
- * `swapRecord` (`putRecord` takes `null` for "only if absent") and `swapCommit`.
+ * audience that was not used before, requires `repo` on the querystring of every request except
+ * `app.certified.groups.membership.list`, and stores what is written so later reads see it. It also
+ * answers the group membership and role methods (`member.list`, `member.add`, `member.remove`,
+ * `role.set` and `membership.list`) from the rosters in `options.groups`, enforcing the member
+ * role. `applyWrites` is atomic: CGS checks every write's role first and one refusal (403) applies
+ * nothing; a `swapCommit` other than the org PDS's head answers `InvalidSwap`; more than 200 writes
+ * answer 400; and a create at a taken key answers HTTP 502, the way CGS turns the PDS's 500, with
+ * nothing stored. `putRecord` and `deleteRecord` enforce `swapRecord` (`putRecord` takes `null` for
+ * "only if absent") and `swapCommit`.
  */
 export function fakeCgs(options: FakeCgsOptions = {}) {
   const store = new Map<string, { cid: string; value: LexMap }>();
@@ -140,6 +171,17 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
   const calls: string[] = [];
   let tokenCount = 0;
   let tokenRequests = 0;
+  const callerDid = options.callerDid ?? DID;
+  const apiKeyDid = options.apiKeyDid ?? callerDid;
+  // Mutable rosters for the group membership and role endpoints, by group DID then member DID.
+  const groups = new Map<string, Map<string, FakeGroupRole>>();
+  for (const [groupDid, roster] of Object.entries(
+    options.groups ?? {
+      [ORG]: { [DID]: options.member === true ? "member" : "owner" },
+    },
+  )) {
+    groups.set(groupDid, new Map(Object.entries(roster)));
+  }
 
   const accountPds = (request: RecordedRequest): Response => {
     const url = new URL(request.path, "https://account-pds.test");
@@ -200,10 +242,11 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
   async function cgs(url: URL, headers: Headers, bytes: Uint8Array): Promise<Response> {
     const method = url.pathname.slice("/xrpc/".length);
     const isBlob = method.endsWith("uploadBlob");
+    const text = new TextDecoder().decode(bytes);
     const request: CgsRequest = {
       method,
       params: Object.fromEntries(url.searchParams),
-      body: isBlob ? undefined : (lexParse(new TextDecoder().decode(bytes)) as never),
+      body: isBlob || text.length === 0 ? undefined : (lexParse(text) as never),
       bytes,
       headers,
     };
@@ -231,7 +274,174 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
     return undefined;
   }
 
+  function isGroupMembershipMethod(method: string): boolean {
+    return (
+      method === MEMBERSHIP_LIST ||
+      method === MEMBER_LIST ||
+      method === MEMBER_ADD ||
+      method === MEMBER_REMOVE ||
+      method === ROLE_SET
+    );
+  }
+
+  function handleGroup({
+    method,
+    params,
+    body,
+  }: Pick<CgsRequest, "method" | "params" | "body">): Response {
+    if (options.apiKey !== undefined && options.apiKeyScopes !== undefined) {
+      const required = `rpc:${method}`;
+      if (!options.apiKeyScopes.includes(required)) {
+        return json(403, {
+          error: "Forbidden",
+          message: `API key scopes do not permit '${method}'`,
+        });
+      }
+    }
+    const caller = options.apiKey === undefined ? callerDid : apiKeyDid;
+    if (method === MEMBERSHIP_LIST) {
+      const memberships = [...groups.entries()]
+        .filter(([, members]) => members.has(caller))
+        .map(([groupDid, members]) => ({
+          groupDid,
+          role: members.get(caller) as FakeGroupRole,
+          joinedAt: "2024-01-01T00:00:00.000Z",
+        }));
+      return paginate("groups", memberships, params);
+    }
+    const repo = params.repo;
+    if (repo === undefined) {
+      return options.apiKey === undefined
+        ? json(400, { error: "InvalidRequest", message: "repo is required" })
+        : json(401, { error: "AuthRequired", message: "Missing repo for API-key request" });
+    }
+    const members = groups.get(repo);
+    if (members === undefined) {
+      return json(400, { error: "InvalidRequest", message: `Unknown group ${repo}` });
+    }
+    if (method === MEMBER_LIST) {
+      if (!members.has(caller)) {
+        return json(403, { error: "Forbidden", message: "Not a member of this group" });
+      }
+      const items = [...members.entries()].map(([did, role]) => ({
+        did,
+        role,
+        addedBy: callerDid,
+        addedAt: "2024-01-01T00:00:00.000Z",
+      }));
+      return paginate("members", items, params);
+    }
+    const payload = (body ?? {}) as {
+      repo?: string;
+      memberDid?: string;
+      role?: string;
+    };
+    if (payload.repo !== repo) {
+      return json(400, { error: "InvalidRequest", message: "repo in body must match the query" });
+    }
+    const callerRole = members.get(caller);
+    if (method.endsWith(MEMBER_ADD)) {
+      if (callerRole !== "admin" && callerRole !== "owner") {
+        return json(403, {
+          error: "Forbidden",
+          message: `Role '${callerRole ?? "none"}' cannot perform 'member.add'`,
+        });
+      }
+      const memberDid = payload.memberDid as string;
+      const role = payload.role as string;
+      if (role !== "member" && role !== "admin") {
+        return json(400, { error: "InvalidRole", message: `Invalid role '${role}'` });
+      }
+      if (members.has(memberDid)) {
+        return json(400, {
+          error: "MemberAlreadyExists",
+          message: `${memberDid} is already a member`,
+        });
+      }
+      members.set(memberDid, role);
+      return json(200, {
+        memberDid,
+        role,
+        addedBy: caller,
+        addedAt: new Date().toISOString(),
+      });
+    }
+    if (method.endsWith(MEMBER_REMOVE)) {
+      const memberDid = payload.memberDid as string;
+      const targetRole = members.get(memberDid);
+      if (targetRole === undefined) {
+        return json(400, { error: "MemberNotFound", message: `${memberDid} is not a member` });
+      }
+      if (targetRole === "owner") {
+        return json(400, { error: "CannotRemoveOwner", message: "The owner cannot be removed" });
+      }
+      if (callerRole !== "admin" && callerRole !== "owner" && caller !== memberDid) {
+        return json(403, {
+          error: "Forbidden",
+          message: `Role '${callerRole ?? "none"}' cannot perform 'member.remove'`,
+        });
+      }
+      members.delete(memberDid);
+      return json(200, {});
+    }
+    if (callerRole !== "owner") {
+      return json(403, {
+        error: "Forbidden",
+        message: `Role '${callerRole ?? "none"}' cannot perform 'role.set'`,
+      });
+    }
+    const memberDid = payload.memberDid as string;
+    const role = payload.role as string;
+    const targetRole = members.get(memberDid);
+    if (targetRole === undefined) {
+      return json(400, { error: "MemberNotFound", message: `${memberDid} is not a member` });
+    }
+    if (targetRole === "owner") {
+      return json(400, {
+        error: "CannotModifyOwner",
+        message: "The owner's role cannot be changed",
+      });
+    }
+    if (role === "owner") {
+      return json(400, { error: "CannotPromoteToOwner", message: "Cannot promote to owner" });
+    }
+    if (role !== "member" && role !== "admin") {
+      return json(400, { error: "InvalidRole", message: `Invalid role '${role}'` });
+    }
+    members.set(memberDid, role);
+    return json(200, {
+      memberDid,
+      role,
+      ...(options.roleSetReturnsUpdatedAt === true ? { updatedAt: new Date().toISOString() } : {}),
+    });
+  }
+
+  function paginate<T>(
+    field: string,
+    items: readonly T[],
+    params: Record<string, string>,
+  ): Response {
+    const limit = params.limit === undefined ? 50 : Number(params.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      return json(400, {
+        error: "InvalidRequest",
+        message: "limit must be an integer from 1 to 100",
+      });
+    }
+    const start = params.cursor === undefined ? 0 : Number(params.cursor);
+    if (!Number.isInteger(start) || start < 0) {
+      return json(400, { error: "InvalidRequest", message: "invalid cursor" });
+    }
+    const page = items.slice(start, start + limit);
+    const next = start + page.length;
+    return json(200, {
+      [field]: page,
+      ...(next < items.length ? { cursor: String(next) } : {}),
+    });
+  }
+
   async function handle({ method, params, body, bytes, headers }: CgsRequest): Promise<Response> {
+    if (isGroupMembershipMethod(method)) return handleGroup({ method, params, body });
     if (params.repo !== ORG) {
       return json(400, { error: "InvalidRequest", message: "repo is required" });
     }

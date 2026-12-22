@@ -3,7 +3,7 @@ name: hypercerts-org-sdk
 description: "Write and update Hypercerts and Certified records (org.hypercerts.*, app.certified.*) on a PDS from an app with @hypercerts-org/sdk: setting up the SDK context from an authenticated @atproto/lex Client, choosing the right operation and subpath, uploading blobs, and handling write errors without duplicates. Use when app code imports @hypercerts-org/sdk, or the user wants to create, link, write, update, edit, change or patch hypercert-related records from an app. Not for changing the SDK's own source."
 metadata:
   author: hypercerts-org
-  version: "18"
+  version: "19"
 ---
 
 # @hypercerts-org/sdk
@@ -74,6 +74,7 @@ export const context = createSDKContext({
 | `@hypercerts-org/sdk/signature` | `signerFromKeypair`, `signRecord`, `attestationCid`, `Signer`, `SignatureEntry`, `SignRecordOptions`, `UnsignedSignatureEntry`, `SignatureError` |
 | `@hypercerts-org/sdk/collection` | `createCollection`, `updateCollection`, `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection`, `deleteCollection`, `RecordTarget`, `RecordAlreadyExistsError`, `ServiceAuthError`, `SignatureError`, `RecordResolutionError`, `Write*` errors, input/result types |
 | `@hypercerts-org/sdk/project`  | `createProject`, `updateProject`, `deleteProject`, `addActivityToProject`, `RecordTarget`, `DeleteProjectInput`, `RecordAlreadyExistsError`, `ServiceAuthError`, `SignatureError`, `RecordResolutionError`, `Write*` errors, `ProjectInput`, `ProjectActivityInput`, `CreateProjectResult`, `ProjectActivityResult`, `UpdateProjectInput`, `UpdateProjectActivityInput`, `UpdateProjectResult` |
+| `@hypercerts-org/sdk/group`    | `listGroupMemberships`, `listGroupMembers`, `addGroupMember`, `removeGroupMember`, `setGroupMemberRole`, `ServiceAuthError`, `WriteError`, `WriteRejectedError`, `WriteOutcomeUnknownError`, `GroupRole`, `AssignableGroupRole`, `GroupMember`, `GroupMembership`, input/result types |
 
 The root entry does not re-export operations. `import { createActivity } from "@hypercerts-org/sdk"` fails.
 
@@ -98,6 +99,7 @@ Operations are grouped by domain, each under its own subpath. Read the domain's 
 | Badge (`app.certified.badge.*`: create, update, delete definitions; award to an account or record, revoke an award; respond to an award, delete a response) | `@hypercerts-org/sdk/badge` | [references/badge.md](references/badge.md) |
 | Context (create, update, delete attachments, measurements, evaluations, acknowledgements) | `@hypercerts-org/sdk/context` | [references/context.md](references/context.md) |
 | Organization writes (any write operation with `{ repo: orgDid }`, through the Certified Group Service) | the operation's own subpath | [references/org-writes.md](references/org-writes.md) |
+| Group (list the signed-in account's group memberships, list a group's members, add, remove or change the role of a member through the Certified Group Service) | `@hypercerts-org/sdk/group` | [references/group.md](references/group.md) |
 | Signing (a `signer` on the context makes every written record carry a `createdVia` signature; sign a record yourself) | `@hypercerts-org/sdk/signature` | [references/signature.md](references/signature.md) |
 
 Things to know before opening a reference:
@@ -112,6 +114,7 @@ Things to know before opening a reference:
 - `createAttachment`, `createMeasurement`, `createEvaluation` and `createAcknowledgement` take a subject as `{ uri }`, never a bare string, and a measured value or score as a decimal string, never a number.
 - `updateMeasurement`, `updateEvaluation` and `updateAcknowledgement` cannot change a record's `subjects`, `subject` or an acknowledgement's `context`: passing one throws `TypeError`. Create a new record to point at something else.
 - `createFundingReceipt` and `updateFundingReceipt` take `from`, `to` and `via` as `{ text }`, `{ did }` or `{ uri }` of an existing record, never a bare string; each amount needs its currency (`currency` for `amount`, `netCurrency` for `netAmount`).
+- Group helpers use DID `repo`/`memberDid` and only `role: "member" | "admin"`; `listGroupMemberships` needs a signed-in account (no `repo`), a plain member can remove themselves, and CGS enforces roles. See [references/group.md](references/group.md).
 
 ## 5. Images and files
 
@@ -264,6 +267,6 @@ try {
 
 ## Verify
 
-1. Imports come only from `@hypercerts-org/sdk`, `@hypercerts-org/sdk/activity`, `@hypercerts-org/sdk/actor`, `@hypercerts-org/sdk/badge`, `@hypercerts-org/sdk/collection`, `@hypercerts-org/sdk/context`, `@hypercerts-org/sdk/feature`, `@hypercerts-org/sdk/funding`, `@hypercerts-org/sdk/location`, `@hypercerts-org/sdk/organization`, `@hypercerts-org/sdk/project`, `@hypercerts-org/sdk/social`, `@hypercerts-org/sdk/tag`, `@hypercerts-org/sdk/signature` or `@hypercerts-org/sdk/blob`. These are package subpaths, not file paths.
+1. Imports come only from `@hypercerts-org/sdk`, `@hypercerts-org/sdk/activity`, `@hypercerts-org/sdk/actor`, `@hypercerts-org/sdk/badge`, `@hypercerts-org/sdk/collection`, `@hypercerts-org/sdk/context`, `@hypercerts-org/sdk/feature`, `@hypercerts-org/sdk/funding`, `@hypercerts-org/sdk/group`, `@hypercerts-org/sdk/location`, `@hypercerts-org/sdk/organization`, `@hypercerts-org/sdk/project`, `@hypercerts-org/sdk/social`, `@hypercerts-org/sdk/tag`, `@hypercerts-org/sdk/signature` or `@hypercerts-org/sdk/blob`. These are package subpaths, not file paths.
 2. `tsc --noEmit` passes. The input types catch wrong field names and shapes.
 3. `com.atproto.repo.getRecord` on each returned `uri` returns the record, and any references it holds match the URIs and CIDs the SDK returned.

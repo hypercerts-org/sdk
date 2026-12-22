@@ -52,7 +52,8 @@ export interface SDKContext {
 
 /**
  * Where the Certified Group Service (CGS) is, for writes to an organization's repository (see
- * {@link WriteOptions}). The same for every organization the service hosts.
+ * {@link WriteOptions}) and for the group membership helpers in `@hypercerts-org/sdk/group`. The
+ * same for every organization the service hosts.
  */
 export interface CgsConfig {
   /** The service's base URL, for example `https://cgs.example.com`. Requests go to `<url>/xrpc/<method>`. */
@@ -82,7 +83,11 @@ export interface ResolvedCgsConfig extends Omit<CgsConfig, "did"> {
  *   PDS for a single-use token.
  * - `apiKey`: the key acts as the group member who created it, limited to the key's scopes and
  *   that member's current role. Needs no client and no PDS round trip, but every write must pass
- *   `{ repo: groupDid }`: a key belongs to one group and the context has no own repository.
+ *   `{ repo: groupDid }`: a key belongs to one group and the context has no own repository. The
+ *   key-accessible group helpers in `@hypercerts-org/sdk/group` (`listGroupMembers`,
+ *   `addGroupMember`, `removeGroupMember`, `setGroupMemberRole`) accept a key when it holds the
+ *   matching `rpc:<method>` scope and its member has the required role; `listGroupMemberships`
+ *   needs a signed-in account and rejects a key context (no key scope exists for it).
  *   Server-side only: a key is a long-lived secret, so store it like a password. The SDK never
  *   logs it and never puts it in an error; messages name only its `cgsk_<ref>` part. The key is
  *   not enumerable on the stored object, and `JSON.stringify` and `console.log` show it as
@@ -137,8 +142,9 @@ export interface CreateSDKContextOptions {
    */
   didResolver?: DidDocumentResolver;
   /**
-   * The Certified Group Service, needed only to write to an organization's repository with
-   * `{ repo: orgDid }`. Without it such a call throws a TypeError before any request.
+   * The Certified Group Service, needed to write to an organization's repository with
+   * `{ repo: orgDid }` and for the group membership helpers in `@hypercerts-org/sdk/group`. Without
+   * it such calls throw a TypeError before any request.
    *
    * @remarks
    * Each write request to the service carries a service-auth token that the SDK asks the signed-in
@@ -156,7 +162,11 @@ export interface CreateSDKContextOptions {
    * `app.certified.group.repo.applyWrites#createResult` and `#updateResult`. Repeating `lxm` in one
    * scope (`rpc?lxm=...&lxm=...&aud=...`) is equivalent. CGS accepts the token with or without the
    * fragment in `aud`. `cgs.did` defaults to `did:web:<hostname of cgs.url>`, so the scope names
-   * that host unless you set `cgs.did`. To write with an API key instead, see {@link CgsAuth} and
+   * that host unless you set `cgs.did`. The group membership helpers use
+   * `app.certified.groups.membership.list`, `app.certified.group.member.list`,
+   * `app.certified.group.member.add`, `app.certified.group.member.remove` and
+   * `app.certified.group.role.set`, each with its own `rpc:` scope when the context uses a
+   * session. To write with an API key instead, see {@link CgsAuth} and
    * {@link ApiKeyContextOptions}.
    */
   cgs?: CgsConfig;

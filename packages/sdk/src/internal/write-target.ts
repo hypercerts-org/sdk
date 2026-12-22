@@ -518,7 +518,7 @@ interface DeleteRejection extends Pick<DeleteTarget, "cid" | "swapCommit"> {
 // The one rule for telling a refused request from an unknown outcome: the PDS answered with an
 // HTTP 4xx other than 408 (so nothing was applied). Returns its status and XRPC error code, or
 // undefined for everything else, including a 2xx whose body the client could not read.
-function definiteRejection(
+export function definiteRejection(
   error: unknown,
 ): { status: number; code: string | undefined } | undefined {
   const status = property(error, "status");

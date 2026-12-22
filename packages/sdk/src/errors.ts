@@ -193,7 +193,7 @@ export class WriteResultMismatchError extends WriteError {
 
 /**
  * The SDK could not obtain a service-auth token (`com.atproto.server.getServiceAuth`) from the
- * signed-in account's PDS before sending a write to the Certified Group Service.
+ * signed-in account's PDS before sending a request to the Certified Group Service.
  *
  * @remarks
  * The request that needed this token was not sent to CGS, so nothing was written. Blobs uploaded

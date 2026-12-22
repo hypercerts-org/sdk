@@ -14,9 +14,11 @@ import { describeError } from "./describe.js";
 const SERVICE_ID = "certified_group_service";
 
 /**
- * The scope an OAuth session needs for one CGS method (`#` is written `%23` in a scope string). The
- * SDK calls four methods: `applyWrites` (every request with more than one write), `putRecord` (one
- * update), `deleteRecord` (deletes) and `uploadBlob`.
+ * The scope an OAuth session needs for one CGS method (`#` is written `%23` in a scope string).
+ * Record writes use `applyWrites`, `putRecord`, `deleteRecord` and `uploadBlob`; the membership and
+ * role helpers in `@hypercerts-org/sdk/group` use `app.certified.groups.membership.list`,
+ * `app.certified.group.member.list`, `app.certified.group.member.add`,
+ * `app.certified.group.member.remove` and `app.certified.group.role.set`.
  */
 const scopeFor = (cgsDid: string, lxm: string) => `rpc:${lxm}?aud=${cgsDid}%23${SERVICE_ID}`;
 
@@ -33,21 +35,24 @@ export interface WriteKind {
 /**
  * What a CGS request was for, so a refusal can say which scope was missing: the writes of an
  * `applyWrites` batch (CGS refuses the whole batch when it refuses one write, and does not say
- * which), the one write of a delete, or a blob upload.
+ * which), the one write of a delete, a blob upload, or a membership/role method (`rpc` is its NSID).
  */
-export type RequestPurpose = { readonly writes: readonly WriteKind[] } | { readonly mime: string };
+export type RequestPurpose =
+  | { readonly writes: readonly WriteKind[] }
+  | { readonly mime: string }
+  | { readonly rpc: string };
 
 /** A 401 or 403 from CGS: its status and its own message. */
 export interface Refusal {
   readonly status: number;
   readonly cgsMessage: string;
-  readonly repo: DidString;
+  readonly repo?: DidString | undefined;
   readonly purpose: RequestPurpose;
 }
 
 export interface CgsRequestAuth {
   /** The headers that authenticate one request to `lxm`. Throws when none can be made, before anything is sent. */
-  forRequest(lxm: NsidString, repo: DidString): Promise<{ headers: Record<string, string> }>;
+  forRequest(lxm: NsidString, repo?: DidString): Promise<{ headers: Record<string, string> }>;
   /** Plain-language message for a refusal of this kind of credential, or undefined to keep the generic one. */
   explainRefusal(operation: string, refusal: Refusal): string | undefined;
 }
@@ -71,8 +76,11 @@ export function serviceAuth(
         });
         return { headers: { authorization: `Bearer ${body.token}` } };
       } catch (error) {
+        const methodAdvice = lxm.startsWith("app.certified.group.repo.")
+          ? "The SDK uses one such scope per CGS method: applyWrites for creating records and for updates that go with other writes, putRecord for updating one record, deleteRecord for deleting and uploadBlob for blobs. The old createRecord scope is no longer used."
+          : `Add the scope ${scopeFor(cgs.did, lxm)} to the session; each CGS method needs its own scope.`;
         throw new ServiceAuthError(
-          `${operation}: cannot get a service-auth token for ${lxm} from the account's PDS (${describeError(error)}), so the ${lxm} request was not sent to the Certified Group Service (blobs uploaded earlier in this call stay uploaded). With OAuth, the session needs the scope ${scopeFor(cgs.did, lxm)}. The SDK uses one such scope per CGS method: applyWrites for creating records and for updates that go with other writes, putRecord for updating one record, deleteRecord for deleting and uploadBlob for blobs. The old createRecord scope is no longer used.`,
+          `${operation}: cannot get a service-auth token for ${lxm} from the account's PDS (${describeError(error)}), so the ${lxm} request was not sent to the Certified Group Service (blobs uploaded earlier in this call stay uploaded). With OAuth, the session needs the scope ${scopeFor(cgs.did, lxm)}. ${methodAdvice}`,
           lxm,
           { cause: error },
         );
@@ -83,7 +91,7 @@ export function serviceAuth(
         return `${operation}: the Certified Group Service did not accept the service-auth token (${cgsMessage}), so nothing was written. If this CGS uses a custom service DID, pass cgs.did.`;
       }
       if (status === 403 && "writes" in purpose && purpose.writes.length > 1) {
-        return `${operation}: the Certified Group Service refused the request (HTTP 403: ${cgsMessage}). It checks the role for every write in a request and refuses all of them if it refuses one, so nothing was written, not even the writes your role allows (${listOf(purpose.writes.map(describeWrite))}). The signed-in account needs a role in ${repo} that allows all of them: for example only an admin writes profile and organization records or replaces another member's record.`;
+        return `${operation}: the Certified Group Service refused the request (HTTP 403: ${cgsMessage}). It checks the role for every write in a request and refuses all of them if it refuses one, so nothing was written, not even the writes your role allows (${listOf(purpose.writes.map(describeWrite))}). The signed-in account needs a role in ${repo ?? "the group"} that allows all of them: for example only an admin writes profile and organization records or replaces another member's record.`;
       }
       return undefined;
     },
@@ -120,7 +128,23 @@ export function apiKeyAuth(key: string): CgsRequestAuth {
     forRequest: async () => ({ headers: { "x-api-key": key } }),
     explainRefusal(operation, { status, cgsMessage, repo, purpose }) {
       if (status === 401) {
-        return `${operation}: the Certified Group Service did not accept the API key ${ref}: it is unknown, revoked, or belongs to another group than ${repo}. Nothing was written. Check the key and \`repo\`, or create a new key.`;
+        const effect = "rpc" in purpose ? "Nothing was changed." : "Nothing was written.";
+        return `${operation}: the Certified Group Service did not accept the API key ${ref}: it is unknown, revoked, or belongs to another group than ${repo ?? "the group"}. ${effect} Check the key and \`repo\`, or create a new key.`;
+      }
+      if ("rpc" in purpose) {
+        if (status !== 403) return undefined;
+        const rpc = purpose.rpc;
+        if (/not a member/i.test(cgsMessage)) {
+          return `${operation}: the member who created the API key ${ref} is no longer a member of ${repo ?? "the group"}, so the key no longer works and nothing was changed. Create a new key as a current member.`;
+        }
+        const rpcScope = `rpc:${rpc}`;
+        if (/scopes do not permit/i.test(cgsMessage)) {
+          return `${operation}: the API key ${ref} lacks the RPC scope ${rpcScope} needed for ${rpc}, so nothing was changed. Create a key with the scope ${rpcScope}.`;
+        }
+        if (/Role '.*' cannot perform/i.test(cgsMessage)) {
+          return `${operation}: the member who created the API key ${ref} lacks the role in ${repo ?? "the group"} that ${rpc} needs (member.add and member.remove need admin or owner; role.set needs the owner; a key never exceeds its member's current role), so nothing was changed.`;
+        }
+        return `${operation}: the Certified Group Service refused ${rpc} with the API key ${ref}: the key lacks the RPC scope ${rpcScope}, or its member's role in ${repo ?? "the group"} does not allow it. Nothing was changed.`;
       }
       const scopes = "mime" in purpose ? [`blob:${purpose.mime}`] : writeScopes(purpose.writes);
       const missing = `${scopes.length === 1 ? "the scope" : "the scopes"} ${listOf(scopes)}`;
