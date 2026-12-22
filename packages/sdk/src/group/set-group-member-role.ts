@@ -1,6 +1,7 @@
 import { type DidString, l } from "@atproto/lex";
 import { app } from "@hypercerts-org/certified-group-service";
 import type { SDKContext } from "../context.js";
+import { strictObject } from "../internal/input.js";
 import type { AssignableGroupRole } from "./group-types.js";
 import {
   assignableRoleInput,
@@ -10,7 +11,6 @@ import {
   parseGroupInput,
   sendGroup,
   startGroupCall,
-  strictObject,
 } from "./shared.js";
 
 const OPERATION = "setGroupMemberRole";

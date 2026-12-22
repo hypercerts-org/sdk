@@ -122,6 +122,48 @@ const MEMBER_ADD = "app.certified.group.member.add";
 const MEMBER_REMOVE = "app.certified.group.member.remove";
 const ROLE_SET = "app.certified.group.role.set";
 
+function isGroupMembershipMethod(method: string): boolean {
+  return (
+    method === MEMBERSHIP_LIST ||
+    method === MEMBER_LIST ||
+    method === MEMBER_ADD ||
+    method === MEMBER_REMOVE ||
+    method === ROLE_SET
+  );
+}
+
+interface GroupPayload {
+  readonly memberDid?: string | undefined;
+  readonly role?: string | undefined;
+}
+
+interface GroupRequestContext {
+  readonly caller: string;
+  readonly callerRole: FakeGroupRole | undefined;
+  readonly members: Map<string, FakeGroupRole>;
+  readonly payload: GroupPayload;
+}
+
+function paginate<T>(field: string, items: readonly T[], params: Record<string, string>): Response {
+  const limit = params.limit === undefined ? 50 : Number(params.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    return json(400, {
+      error: "InvalidRequest",
+      message: "limit must be an integer from 1 to 100",
+    });
+  }
+  const start = params.cursor === undefined ? 0 : Number(params.cursor);
+  if (!Number.isInteger(start) || start < 0) {
+    return json(400, { error: "InvalidRequest", message: "invalid cursor" });
+  }
+  const page = items.slice(start, start + limit);
+  const next = start + page.length;
+  return json(200, {
+    [field]: page,
+    ...(next < items.length ? { cursor: String(next) } : {}),
+  });
+}
+
 const uriOf = (repo: string, { collection, rkey }: CgsWrite) =>
   `at://${repo}/${collection}/${rkey}`;
 
@@ -274,14 +316,13 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
     return undefined;
   }
 
-  function isGroupMembershipMethod(method: string): boolean {
-    return (
-      method === MEMBERSHIP_LIST ||
-      method === MEMBER_LIST ||
-      method === MEMBER_ADD ||
-      method === MEMBER_REMOVE ||
-      method === ROLE_SET
-    );
+  function refuseGroupScope(method: string): Response | undefined {
+    if (options.apiKey === undefined || options.apiKeyScopes === undefined) return undefined;
+    if (options.apiKeyScopes.includes(`rpc:${method}`)) return undefined;
+    return json(403, {
+      error: "Forbidden",
+      message: `API key scopes do not permit '${method}'`,
+    });
   }
 
   function handleGroup({
@@ -289,26 +330,10 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
     params,
     body,
   }: Pick<CgsRequest, "method" | "params" | "body">): Response {
-    if (options.apiKey !== undefined && options.apiKeyScopes !== undefined) {
-      const required = `rpc:${method}`;
-      if (!options.apiKeyScopes.includes(required)) {
-        return json(403, {
-          error: "Forbidden",
-          message: `API key scopes do not permit '${method}'`,
-        });
-      }
-    }
+    const scopeRefused = refuseGroupScope(method);
+    if (scopeRefused !== undefined) return scopeRefused;
     const caller = options.apiKey === undefined ? callerDid : apiKeyDid;
-    if (method === MEMBERSHIP_LIST) {
-      const memberships = [...groups.entries()]
-        .filter(([, members]) => members.has(caller))
-        .map(([groupDid, members]) => ({
-          groupDid,
-          role: members.get(caller) as FakeGroupRole,
-          joinedAt: "2024-01-01T00:00:00.000Z",
-        }));
-      return paginate("groups", memberships, params);
-    }
+    if (method === MEMBERSHIP_LIST) return listMemberships(caller, params);
     const repo = params.repo;
     if (repo === undefined) {
       return options.apiKey === undefined
@@ -319,76 +344,104 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
     if (members === undefined) {
       return json(400, { error: "InvalidRequest", message: `Unknown group ${repo}` });
     }
-    if (method === MEMBER_LIST) {
-      if (!members.has(caller)) {
-        return json(403, { error: "Forbidden", message: "Not a member of this group" });
-      }
-      const items = [...members.entries()].map(([did, role]) => ({
-        did,
-        role,
-        addedBy: callerDid,
-        addedAt: "2024-01-01T00:00:00.000Z",
-      }));
-      return paginate("members", items, params);
-    }
-    const payload = (body ?? {}) as {
-      repo?: string;
-      memberDid?: string;
-      role?: string;
+    if (method === MEMBER_LIST) return listMembers(members, caller, params);
+    const payload = parseGroupPayload(body, repo);
+    if ("error" in payload) return payload.error;
+    const group: GroupRequestContext = {
+      caller,
+      callerRole: members.get(caller),
+      members,
+      payload: payload.value,
     };
+    if (method.endsWith(MEMBER_ADD)) return addMember(group);
+    if (method.endsWith(MEMBER_REMOVE)) return removeMember(group);
+    return setMemberRole(group);
+  }
+
+  function listMemberships(caller: string, params: Record<string, string>): Response {
+    const memberships = [...groups.entries()]
+      .filter(([, members]) => members.has(caller))
+      .map(([groupDid, members]) => ({
+        groupDid,
+        role: members.get(caller) as FakeGroupRole,
+        joinedAt: "2024-01-01T00:00:00.000Z",
+      }));
+    return paginate("groups", memberships, params);
+  }
+
+  function listMembers(
+    members: Map<string, FakeGroupRole>,
+    caller: string,
+    params: Record<string, string>,
+  ): Response {
+    if (!members.has(caller)) {
+      return json(403, { error: "Forbidden", message: "Not a member of this group" });
+    }
+    const items = [...members.entries()].map(([did, role]) => ({
+      did,
+      role,
+      addedBy: callerDid,
+      addedAt: "2024-01-01T00:00:00.000Z",
+    }));
+    return paginate("members", items, params);
+  }
+
+  function parseGroupPayload(
+    body: Record<string, unknown> | undefined,
+    repo: string,
+  ): { value: GroupPayload } | { error: Response } {
+    const payload = (body ?? {}) as GroupPayload & { repo?: string };
     if (payload.repo !== repo) {
-      return json(400, { error: "InvalidRequest", message: "repo in body must match the query" });
+      return {
+        error: json(400, { error: "InvalidRequest", message: "repo in body must match the query" }),
+      };
     }
-    const callerRole = members.get(caller);
-    if (method.endsWith(MEMBER_ADD)) {
-      if (callerRole !== "admin" && callerRole !== "owner") {
-        return json(403, {
-          error: "Forbidden",
-          message: `Role '${callerRole ?? "none"}' cannot perform 'member.add'`,
-        });
-      }
-      const memberDid = payload.memberDid as string;
-      const role = payload.role as string;
-      if (role !== "member" && role !== "admin") {
-        return json(400, { error: "InvalidRole", message: `Invalid role '${role}'` });
-      }
-      if (members.has(memberDid)) {
-        return json(400, {
-          error: "MemberAlreadyExists",
-          message: `${memberDid} is already a member`,
-        });
-      }
-      members.set(memberDid, role);
-      return json(200, {
-        memberDid,
-        role,
-        addedBy: caller,
-        addedAt: new Date().toISOString(),
+    return { value: { memberDid: payload.memberDid, role: payload.role } };
+  }
+
+  function addMember({ caller, callerRole, members, payload }: GroupRequestContext): Response {
+    if (callerRole !== "admin" && callerRole !== "owner") {
+      return roleForbidden(callerRole, "member.add");
+    }
+    const memberDid = payload.memberDid as string;
+    const role = payload.role as string;
+    if (role !== "member" && role !== "admin") {
+      return json(400, { error: "InvalidRole", message: `Invalid role '${role}'` });
+    }
+    if (members.has(memberDid)) {
+      return json(400, {
+        error: "MemberAlreadyExists",
+        message: `${memberDid} is already a member`,
       });
     }
-    if (method.endsWith(MEMBER_REMOVE)) {
-      const memberDid = payload.memberDid as string;
-      const targetRole = members.get(memberDid);
-      if (targetRole === undefined) {
-        return json(400, { error: "MemberNotFound", message: `${memberDid} is not a member` });
-      }
-      if (targetRole === "owner") {
-        return json(400, { error: "CannotRemoveOwner", message: "The owner cannot be removed" });
-      }
-      if (callerRole !== "admin" && callerRole !== "owner" && caller !== memberDid) {
-        return json(403, {
-          error: "Forbidden",
-          message: `Role '${callerRole ?? "none"}' cannot perform 'member.remove'`,
-        });
-      }
-      members.delete(memberDid);
-      return json(200, {});
+    members.set(memberDid, role);
+    return json(200, {
+      memberDid,
+      role,
+      addedBy: caller,
+      addedAt: new Date().toISOString(),
+    });
+  }
+
+  function removeMember({ caller, callerRole, members, payload }: GroupRequestContext): Response {
+    const memberDid = payload.memberDid as string;
+    const targetRole = members.get(memberDid);
+    if (targetRole === undefined) {
+      return json(400, { error: "MemberNotFound", message: `${memberDid} is not a member` });
     }
+    if (targetRole === "owner") {
+      return json(400, { error: "CannotRemoveOwner", message: "The owner cannot be removed" });
+    }
+    if (callerRole !== "admin" && callerRole !== "owner" && caller !== memberDid) {
+      return roleForbidden(callerRole, "member.remove");
+    }
+    members.delete(memberDid);
+    return json(200, {});
+  }
+
+  function setMemberRole({ callerRole, members, payload }: GroupRequestContext): Response {
     if (callerRole !== "owner") {
-      return json(403, {
-        error: "Forbidden",
-        message: `Role '${callerRole ?? "none"}' cannot perform 'role.set'`,
-      });
+      return roleForbidden(callerRole, "role.set");
     }
     const memberDid = payload.memberDid as string;
     const role = payload.role as string;
@@ -416,27 +469,10 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
     });
   }
 
-  function paginate<T>(
-    field: string,
-    items: readonly T[],
-    params: Record<string, string>,
-  ): Response {
-    const limit = params.limit === undefined ? 50 : Number(params.limit);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-      return json(400, {
-        error: "InvalidRequest",
-        message: "limit must be an integer from 1 to 100",
-      });
-    }
-    const start = params.cursor === undefined ? 0 : Number(params.cursor);
-    if (!Number.isInteger(start) || start < 0) {
-      return json(400, { error: "InvalidRequest", message: "invalid cursor" });
-    }
-    const page = items.slice(start, start + limit);
-    const next = start + page.length;
-    return json(200, {
-      [field]: page,
-      ...(next < items.length ? { cursor: String(next) } : {}),
+  function roleForbidden(role: FakeGroupRole | undefined, method: string): Response {
+    return json(403, {
+      error: "Forbidden",
+      message: `Role '${role ?? "none"}' cannot perform '${method}'`,
     });
   }
 

@@ -42,6 +42,8 @@ export type RequestPurpose =
   | { readonly mime: string }
   | { readonly rpc: string };
 
+type WritePurpose = Exclude<RequestPurpose, { readonly rpc: string }>;
+
 /** A 401 or 403 from CGS: its status and its own message. */
 export interface Refusal {
   readonly status: number;
@@ -126,40 +128,75 @@ export function apiKeyAuth(key: string): CgsRequestAuth {
   const ref = keyRefOf(key);
   return {
     forRequest: async () => ({ headers: { "x-api-key": key } }),
-    explainRefusal(operation, { status, cgsMessage, repo, purpose }) {
-      if (status === 401) {
-        const effect = "rpc" in purpose ? "Nothing was changed." : "Nothing was written.";
-        return `${operation}: the Certified Group Service did not accept the API key ${ref}: it is unknown, revoked, or belongs to another group than ${repo ?? "the group"}. ${effect} Check the key and \`repo\`, or create a new key.`;
-      }
-      if ("rpc" in purpose) {
-        if (status !== 403) return undefined;
-        const rpc = purpose.rpc;
-        if (/not a member/i.test(cgsMessage)) {
-          return `${operation}: the member who created the API key ${ref} is no longer a member of ${repo ?? "the group"}, so the key no longer works and nothing was changed. Create a new key as a current member.`;
-        }
-        const rpcScope = `rpc:${rpc}`;
-        if (/scopes do not permit/i.test(cgsMessage)) {
-          return `${operation}: the API key ${ref} lacks the RPC scope ${rpcScope} needed for ${rpc}, so nothing was changed. Create a key with the scope ${rpcScope}.`;
-        }
-        if (/Role '.*' cannot perform/i.test(cgsMessage)) {
-          return `${operation}: the member who created the API key ${ref} lacks the role in ${repo ?? "the group"} that ${rpc} needs (member.add and member.remove need admin or owner; role.set needs the owner; a key never exceeds its member's current role), so nothing was changed.`;
-        }
-        return `${operation}: the Certified Group Service refused ${rpc} with the API key ${ref}: the key lacks the RPC scope ${rpcScope}, or its member's role in ${repo ?? "the group"} does not allow it. Nothing was changed.`;
-      }
-      const scopes = "mime" in purpose ? [`blob:${purpose.mime}`] : writeScopes(purpose.writes);
-      const missing = `${scopes.length === 1 ? "the scope" : "the scopes"} ${listOf(scopes)}`;
-      if (/not a member/i.test(cgsMessage)) {
-        return `${operation}: the member who created the API key ${ref} is no longer a member of ${repo}, so the key no longer works and nothing was written. Create a new key as a current member.`;
-      }
-      if (/scopes do not permit/i.test(cgsMessage)) {
-        return `${operation}: the API key ${ref} has no scope for ${oneOrMore(purpose, "this write", "at least one of these writes")}, so nothing was written${wholeRequest(purpose)}. Create a key with ${missing}.`;
-      }
-      if (/Role '.*' cannot perform/i.test(cgsMessage)) {
-        return `${operation}: the member who created the API key ${ref} may not do ${oneOrMore(purpose, "this", "at least one of these writes")} in ${repo} (a key never exceeds its member's current role, for example replacing another member's record needs admin), so nothing was written${wholeRequest(purpose)}.`;
-      }
-      return `${operation}: the Certified Group Service refused the write with the API key ${ref}: the key lacks ${missing}, or its member's role in ${repo} does not allow ${oneOrMore(purpose, "this", "one of these writes")}. Nothing was written${wholeRequest(purpose)}.`;
-    },
+    explainRefusal: (operation, refusal) => apiKeyRefusalMessage(operation, ref, refusal),
   };
+}
+
+function apiKeyRefusalMessage(
+  operation: string,
+  ref: string,
+  { status, cgsMessage, repo, purpose }: Refusal,
+): string | undefined {
+  if (status === 401) return apiKeyUnauthorizedMessage(operation, ref, repo, purpose);
+  if ("rpc" in purpose) {
+    return apiKeyRpcRefusalMessage(operation, ref, repo, status, cgsMessage, purpose.rpc);
+  }
+  return apiKeyWriteRefusalMessage(operation, ref, repo, cgsMessage, purpose);
+}
+
+function apiKeyUnauthorizedMessage(
+  operation: string,
+  ref: string,
+  repo: DidString | undefined,
+  purpose: RequestPurpose,
+): string {
+  const effect = "rpc" in purpose ? "Nothing was changed." : "Nothing was written.";
+  return `${operation}: the Certified Group Service did not accept the API key ${ref}: it is unknown, revoked, or belongs to another group than ${repo ?? "the group"}. ${effect} Check the key and \`repo\`, or create a new key.`;
+}
+
+function apiKeyRpcRefusalMessage(
+  operation: string,
+  ref: string,
+  repo: DidString | undefined,
+  status: number,
+  cgsMessage: string,
+  rpc: string,
+): string | undefined {
+  if (status !== 403) return undefined;
+  const group = repo ?? "the group";
+  if (/not a member/i.test(cgsMessage)) {
+    return `${operation}: the member who created the API key ${ref} is no longer a member of ${group}, so the key no longer works and nothing was changed. Create a new key as a current member.`;
+  }
+  const rpcScope = `rpc:${rpc}`;
+  if (/scopes do not permit/i.test(cgsMessage)) {
+    return `${operation}: the API key ${ref} lacks the RPC scope ${rpcScope} needed for ${rpc}, so nothing was changed. Create a key with the scope ${rpcScope}.`;
+  }
+  if (/Role '.*' cannot perform/i.test(cgsMessage)) {
+    return `${operation}: the member who created the API key ${ref} lacks the role in ${group} that ${rpc} needs (member.add and member.remove need admin or owner; role.set needs the owner; a key never exceeds its member's current role), so nothing was changed.`;
+  }
+  return `${operation}: the Certified Group Service refused ${rpc} with the API key ${ref}: the key lacks the RPC scope ${rpcScope}, or its member's role in ${group} does not allow it. Nothing was changed.`;
+}
+
+function apiKeyWriteRefusalMessage(
+  operation: string,
+  ref: string,
+  repo: DidString | undefined,
+  cgsMessage: string,
+  purpose: WritePurpose,
+): string | undefined {
+  const group = repo ?? "the group";
+  const scopes = "mime" in purpose ? [`blob:${purpose.mime}`] : writeScopes(purpose.writes);
+  const missing = `${scopes.length === 1 ? "the scope" : "the scopes"} ${listOf(scopes)}`;
+  if (/not a member/i.test(cgsMessage)) {
+    return `${operation}: the member who created the API key ${ref} is no longer a member of ${group}, so the key no longer works and nothing was written. Create a new key as a current member.`;
+  }
+  if (/scopes do not permit/i.test(cgsMessage)) {
+    return `${operation}: the API key ${ref} has no scope for ${oneOrMore(purpose, "this write", "at least one of these writes")}, so nothing was written${wholeRequest(purpose)}. Create a key with ${missing}.`;
+  }
+  if (/Role '.*' cannot perform/i.test(cgsMessage)) {
+    return `${operation}: the member who created the API key ${ref} may not do ${oneOrMore(purpose, "this", "at least one of these writes")} in ${group} (a key never exceeds its member's current role, for example replacing another member's record needs admin), so nothing was written${wholeRequest(purpose)}.`;
+  }
+  return `${operation}: the Certified Group Service refused the write with the API key ${ref}: the key lacks ${missing}, or its member's role in ${group} does not allow ${oneOrMore(purpose, "this", "one of these writes")}. Nothing was written${wholeRequest(purpose)}.`;
 }
 
 /**

@@ -15,7 +15,6 @@ import { ServiceAuthError, WriteOutcomeUnknownError, WriteRejectedError } from "
 import { type CgsRequestAuth, cgsRequestAuth } from "../internal/cgs-auth.js";
 import { postCgs } from "../internal/cgs-post.js";
 import { describeError, property } from "../internal/describe.js";
-import { strictObject } from "../internal/input.js";
 import { definiteRejection } from "../internal/write-target.js";
 
 /** A strict DID validator for the group repository and member fields. */
@@ -150,6 +149,11 @@ export function mutationResponseFailure(
   );
 }
 
+function stringProperty(value: unknown, name: string): string {
+  const found = property(value, name);
+  return typeof found === "string" ? found : "";
+}
+
 function groupFailure(
   call: GroupCall,
   error: unknown,
@@ -163,7 +167,7 @@ function groupFailure(
       rejection.status === 401 || rejection.status === 403
         ? call.auth.explainRefusal(call.operation, {
             status: rejection.status,
-            cgsMessage: String(property(error, "message") ?? ""),
+            cgsMessage: stringProperty(error, "message"),
             repo,
             purpose: { rpc: call.action.lxm },
           })
@@ -221,5 +225,3 @@ function rejectionMessage(
   }
   return `${operation}: the Certified Group Service rejected ${action.lxm} (${http}). Nothing was changed. Fix the cause and call again.`;
 }
-
-export { strictObject };

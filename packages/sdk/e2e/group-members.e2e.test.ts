@@ -55,7 +55,7 @@ async function findMembership(
 
 describe("@hypercerts-org/sdk/group through a real CGS", () => {
   it("an owner adds, paginates, promotes and removes a member", async () => {
-    const groupDid = await registerGroup(owner, unique("sdk-e2e-group", "-"));
+    const groupDid = await registerGroup(owner, unique("sdk-e2e", "-"));
     const requests = watchCgs();
 
     const added = await addGroupMember(owner.context, {
@@ -129,7 +129,7 @@ describe("@hypercerts-org/sdk/group through a real CGS", () => {
   });
 
   it("lets a plain member leave a group by removing themselves", async () => {
-    const groupDid = await registerGroup(owner, unique("sdk-e2e-leave", "-"));
+    const groupDid = await registerGroup(owner, unique("sdk-e2e", "-"));
     await addGroupMember(owner.context, {
       repo: groupDid,
       memberDid: member.did,

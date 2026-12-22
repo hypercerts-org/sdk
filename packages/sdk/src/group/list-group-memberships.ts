@@ -1,5 +1,6 @@
 import { app } from "@hypercerts-org/certified-group-service";
 import type { SDKContext } from "../context.js";
+import { strictObject } from "../internal/input.js";
 import type { GroupMembership, GroupRole } from "./group-types.js";
 import {
   type GroupAction,
@@ -8,7 +9,6 @@ import {
   parseGroupInput,
   sendGroup,
   startGroupCall,
-  strictObject,
 } from "./shared.js";
 
 const OPERATION = "listGroupMemberships";
