@@ -1,14 +1,9 @@
-import { isTypedBlobRef, l, type UriString } from "@atproto/lex";
+import { isTypedBlobRef, l, type TypedBlobRef, type UriString } from "@atproto/lex";
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import { WriteRejectedError } from "../errors.js";
 import { type BuildContext, nothingWritten } from "../internal/build-context.js";
 import { cidString, isBlob, strictObject } from "../internal/input.js";
-import {
-  assertWithinLimits,
-  type MediaInputValue,
-  mediaRefValue,
-  mediaValue,
-} from "../internal/media.js";
+import { assertWithinLimits, mediaRefValue, mediaValue } from "../internal/media.js";
 import { isInputObject } from "../internal/slots.js";
 
 // What the context records that update a `content` array (attachment and evaluation) have in
@@ -29,7 +24,7 @@ export interface KeptContentBlob {
  * inner ref), a URL string stored as `org.hypercerts.defs#uri`, or `{ blobCid }` referencing a blob
  * already stored in the record's `content`.
  */
-export type UpdateContentItem = MediaInputValue | KeptContentBlob;
+export type UpdateContentItem = Blob | TypedBlobRef | string | KeptContentBlob;
 
 /** The lexicon's `maxLength` for `content` on an Attachment and an Evaluation. */
 const MAX_CONTENT = 100;

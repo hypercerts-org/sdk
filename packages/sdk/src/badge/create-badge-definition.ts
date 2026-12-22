@@ -1,4 +1,4 @@
-import { type DidString, l } from "@atproto/lex";
+import { type DidString, l, type TypedBlobRef } from "@atproto/lex";
 import * as definition from "@hypercerts-org/lexicon/app/certified/badge/definition";
 import * as certifiedDefs from "@hypercerts-org/lexicon/app/certified/defs";
 import type { BuildContext } from "../internal/build-context.js";
@@ -51,9 +51,9 @@ export function assertBadgeIconAllowed(build: BuildContext, field: string, value
 }
 
 const uploadIcon = Object.assign(
-  async (build: BuildContext, field: string, value: BlobInput) => {
+  (build: BuildContext, field: string, value: BlobInput): Promise<TypedBlobRef> => {
     assertBadgeIconAllowed(build, field, value);
-    return isBlobRef(value) ? value : uploadField(build, field, value);
+    return isBlobRef(value) ? Promise.resolve(value) : uploadField(build, field, value);
   },
   {
     validate: (build: BuildContext, field: string, value: unknown) => {

@@ -1,4 +1,4 @@
-import { l } from "@atproto/lex";
+import { l, type TypedBlobRef } from "@atproto/lex";
 import * as location from "@hypercerts-org/lexicon/app/certified/location";
 import type { BuildContext } from "../internal/build-context.js";
 import { type StandaloneCreator, standaloneCreatorOf } from "../internal/create-record.js";
@@ -15,7 +15,7 @@ import { type RecordKind, recordKind } from "../internal/record-kind.js";
  * `{ uri }` here is a URI to external data (for example a GeoJSON file). It is unrelated to the
  * `{ uri }` that refers to an existing record when it stands in the place of a whole location.
  */
-export type LocationValue = { uri: string } | { string: string } | { blob: BlobInput };
+export type LocationValue = { uri: string } | { string: string } | { blob: Blob | TypedBlobRef };
 
 /** The data of a new `app.certified.location` record. */
 export interface LocationInput {

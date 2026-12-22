@@ -19,7 +19,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const newGroup = () => registerGroup(owner, unique("sdk-e2e-media", "-"));
+const newGroup = () => registerGroup(owner, unique("sdk-e2e", "-"));
 const uploadBlobRequests = (requests: { nsid: string }[]) =>
   requests.filter((request) => request.nsid.endsWith("uploadBlob"));
 
