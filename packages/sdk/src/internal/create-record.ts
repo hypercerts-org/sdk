@@ -41,6 +41,7 @@ export function creatorOf<T extends { createdAt?: string | undefined }, TResult>
     });
     const records = [...created.values()];
     const [only] = records;
+    const topLevel = created.get(root);
     if (createOnly && only !== undefined) {
       await submitCreateOnly(
         build,
@@ -58,6 +59,7 @@ export function creatorOf<T extends { createdAt?: string | undefined }, TResult>
       await submitWrites(build, records, {
         retrySafe,
         ...(retrySafeReason === undefined ? {} : { retrySafeReason }),
+        ...(options?.rkey === undefined || topLevel === undefined ? {} : { suppliedKey: topLevel }),
       });
     }
 

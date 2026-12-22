@@ -303,6 +303,83 @@ describe("CreateOptions.rkey", () => {
     }
   });
 
+  it("reports a taken supplied rkey after an unknown batch outcome", async () => {
+    const uri = `at://${DID}/${ACTIVITY}/maearth-12345`;
+    const existing: Record<string, string> = {};
+    const repo = fakeRepo({
+      existing,
+      applyWrites: () => {
+        existing[uri] = CID;
+        return json(500, { error: "InternalServerError", message: "boom" });
+      },
+    });
+
+    const error = await createActivity(
+      repo.context,
+      { ...base, rights: rightsInput },
+      { rkey: "maearth-12345" },
+    ).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordAlreadyExistsError);
+    expect(error.uri).toBe(uri);
+    expect(error.cause).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(error.message).toMatch(/not known whether it was refused/);
+    expect(error.attempted.map((ref: { uri: string }) => ref.uri)).toContain(uri);
+  });
+
+  it("reports a taken supplied rkey after an unknown standalone batch outcome", async () => {
+    const uri = `at://${DID}/${VOCAB}/maearth-forest`;
+    const existing: Record<string, string> = {};
+    const repo = fakeRepo({
+      existing,
+      applyWrites: () => {
+        existing[uri] = CID;
+        return json(500, { error: "InternalServerError", message: "boom" });
+      },
+    });
+
+    const error = await createVocabularyTag(
+      repo.context,
+      {
+        category: "theme",
+        key: "forest",
+        name: "Forest",
+        status: "accepted",
+        broader: [{ category: "theme", key: "tree", name: "Tree", status: "accepted" }],
+      },
+      { rkey: "maearth-forest" },
+    ).catch((e) => e);
+
+    expect(error).toBeInstanceOf(RecordAlreadyExistsError);
+    expect(error.uri).toBe(uri);
+    expect(error.cause).toBeInstanceOf(WriteOutcomeUnknownError);
+  });
+
+  it("keeps the unknown outcome when the supplied key holds this call's own CID", async () => {
+    const createdAt = "2024-01-01T00:00:00.000Z";
+    const input = {
+      title: "Phobjikha zone",
+      createdAt,
+      tags: [{ category: "theme", key: "forest", name: "Forest", status: "accepted", createdAt }],
+    };
+    const first = await createFeature(fakeRepo().context, input, { rkey: "maearth-zone-1" });
+    const existing: Record<string, string> = {};
+    const repo = fakeRepo({
+      existing,
+      applyWrites: () => {
+        existing[first.uri] = first.cid;
+        return json(500, { error: "InternalServerError", message: "boom" });
+      },
+    });
+
+    const error = await createFeature(repo.context, input, { rkey: "maearth-zone-1" }).catch(
+      (e) => e,
+    );
+
+    expect(error).toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(error).not.toBeInstanceOf(RecordAlreadyExistsError);
+  });
+
   it("uses rkey retry-safe wording for a CGS create-only write", async () => {
     const cgs = fakeCgs({
       answer: (request) =>

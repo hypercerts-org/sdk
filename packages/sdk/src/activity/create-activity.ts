@@ -530,6 +530,7 @@ export async function createActivity(
   const build = createBuildContext(context, "createActivity", options);
   const { writes, result, createOnly } = await prepareActivity(build, input, options?.rkey);
   const [only] = writes;
+  const topLevel = writes[writes.length - 1];
   if (createOnly && only !== undefined && writes.length === 1) {
     await submitCreateOnly(
       build,
@@ -542,9 +543,13 @@ export async function createActivity(
     await submitWrites(
       build,
       writes,
-      options?.rkey === undefined
+      options?.rkey === undefined || topLevel === undefined
         ? undefined
-        : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON },
+        : {
+            retrySafe: true,
+            retrySafeReason: RKEY_RETRY_SAFE_REASON,
+            suppliedKey: topLevel,
+          },
     );
   }
   return result;

@@ -267,7 +267,9 @@ export async function awardBadge(
     await submitWrites(
       build,
       writes,
-      rkey === undefined ? undefined : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON },
+      rkey === undefined
+        ? undefined
+        : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON, suppliedKey: record },
     );
   }
   return {

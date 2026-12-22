@@ -34,6 +34,12 @@ export interface SubmitOptions {
    * without a final period. Absent: the message says every record has a fixed key.
    */
   readonly retrySafeReason?: string;
+  /**
+   * The top-level record created at the caller-supplied `rkey`. Used after an unknown batch outcome
+   * to report a key another writer took as {@link RecordAlreadyExistsError} when the stored CID
+   * differs from the one this call computed.
+   */
+  readonly suppliedKey?: PreparedRecord | undefined;
 }
 
 /**
@@ -122,6 +128,7 @@ export function submitWrites(
     ...commitGuardOf(build, options.swapCommit),
     retrySafe: options.retrySafe,
     retrySafeReason: options.retrySafeReason,
+    suppliedKey: options.suppliedKey,
   });
 }
 

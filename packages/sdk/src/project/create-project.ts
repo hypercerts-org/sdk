@@ -125,6 +125,7 @@ export async function createProject(
   const build = createBuildContext(context, OPERATION, options);
   const { writes, result, createOnly } = await prepareProject(build, input, options?.rkey);
   const [only] = writes;
+  const topLevel = writes[writes.length - 1];
   if (createOnly && only !== undefined && writes.length === 1) {
     await submitCreateOnly(
       build,
@@ -137,9 +138,13 @@ export async function createProject(
     await submitWrites(
       build,
       writes,
-      options?.rkey === undefined
+      options?.rkey === undefined || topLevel === undefined
         ? undefined
-        : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON },
+        : {
+            retrySafe: true,
+            retrySafeReason: RKEY_RETRY_SAFE_REASON,
+            suppliedKey: topLevel,
+          },
     );
   }
   return result;
