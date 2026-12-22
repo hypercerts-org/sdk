@@ -38,17 +38,17 @@ pnpm install
 pnpm build
 ```
 
-| Command              | What it does                                                                                                            |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `pnpm build`         | Build all packages                                                                                                      |
-| `pnpm docs:build`    | Generate the TypeDoc reference in `docs/dist` from the SDK's public exports and TSDoc comments                          |
-| `pnpm typecheck`     | Type-check all packages                                                                                                 |
-| `pnpm test`          | Run the tests with Vitest                                                                                               |
-| `pnpm test:e2e`      | Run the end-to-end tests against a PDS in a local sandbox (needs setup, see [End-to-end tests](./docs/e2e-testing.md))  |
-| `pnpm lint`          | Lint with Biome                                                                                                         |
-| `pnpm format`        | Format files with Biome                                                                                                 |
-| `pnpm format:check`  | Check formatting without changing files                                                                                 |
-| `pnpm check:package` | Build, pack and install each package in an isolated project, then check it in Node, TypeScript and a Vite browser build |
-| `pnpm changeset`     | Record a change for the next release                                                                                    |
+| Command              | What it does                                                                                                                                         |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm build`         | Build all packages                                                                                                                                   |
+| `pnpm docs:build`    | Generate the TypeDoc reference in `docs/dist` from the SDK's public exports and TSDoc comments                                                       |
+| `pnpm typecheck`     | Type-check all packages                                                                                                                              |
+| `pnpm test`          | Run the tests with Vitest                                                                                                                            |
+| `pnpm test:e2e`      | Run the end-to-end tests against a PDS in a local sandbox (needs setup, see [End-to-end tests](./docs/e2e-testing.md))                               |
+| `pnpm lint`          | Lint with Biome                                                                                                                                      |
+| `pnpm format`        | Format files with Biome                                                                                                                              |
+| `pnpm format:check`  | Check formatting without changing files                                                                                                              |
+| `pnpm check:package` | Build, pack and install each package in an isolated project, check it in Node, TypeScript and a Vite browser build, and enforce package size budgets |
+| `pnpm changeset`     | Record a change for the next release                                                                                                                 |
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for changesets and releasing.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for changesets and releasing and [Package size budgets](./docs/package-size-budgets.md) for what `pnpm check:package` measures and how the size budgets work.

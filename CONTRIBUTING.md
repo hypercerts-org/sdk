@@ -4,7 +4,7 @@ Setup, commands and tests are in the [README](./README.md#development). This fil
 
 ## Changesets
 
-A change that affects a published package needs a changeset: run `pnpm changeset` and commit the file it creates. Docs, tests and CI changes need none.
+A change that affects a published package needs a changeset: run `pnpm changeset` and commit the file it creates. Docs, tests, CI and repository tooling changes that do not affect a published package need none.
 
 ## Releasing
 
