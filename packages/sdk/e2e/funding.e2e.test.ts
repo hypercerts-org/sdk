@@ -149,7 +149,7 @@ describe("deleteFundingReceipt", () => {
 
 describe("funding receipts in an organization repository", () => {
   it("creates, updates and deletes through CGS", async () => {
-    const groupDid = await registerGroup(user, unique("sdk-e2e-funding", "-"));
+    const groupDid = await registerGroup(user, unique("sdk-e2e", "-"));
     await addMember(user, groupDid, other, "member");
 
     const created = await createFundingReceipt(
