@@ -247,7 +247,7 @@ for (const specifier of specs) {
   };
 }
 console.log(JSON.stringify(out));`;
-  const output = execFileSync("node", ["--input-type=module", "-e", script], {
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
     cwd: consumer,
     encoding: "utf8",
   });
@@ -255,13 +255,9 @@ console.log(JSON.stringify(out));`;
 }
 
 function pickProbe(subpath, specifier, discovered, failures) {
-  const operationFunctions = discovered.functions.filter((name) =>
-    OPERATION_EXPORT_PATTERN.test(name),
-  );
-  const lowerNamedFunctions = discovered.functions.filter((name) => /^[a-z]/.test(name));
   const probe =
-    operationFunctions[0] ??
-    lowerNamedFunctions[0] ??
+    discovered.functions.find((name) => OPERATION_EXPORT_PATTERN.test(name)) ??
+    discovered.functions.find((name) => /^[a-z]/.test(name)) ??
     discovered.functions[0] ??
     discovered.values[0];
   if (!probe) {
