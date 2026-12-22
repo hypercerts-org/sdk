@@ -18,7 +18,7 @@ import { type BuildContext, parseInput, refuseFields } from "../internal/build-c
 import { describeError } from "../internal/describe.js";
 import { compact, optionalMedia, strictObject } from "../internal/input.js";
 import type { LeafletDocument } from "../internal/long-description.js";
-import { assertWithinLimits } from "../internal/media.js";
+import { assertWithinLimits, type MediaInputValue } from "../internal/media.js";
 import type { PreparedRecord } from "../internal/prepare-record.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {
@@ -229,7 +229,7 @@ function defaultActivity(
 function assertRecordsAccept(
   build: BuildContext,
   copy: CopiedText,
-  banner: Blob | string | undefined,
+  banner: MediaInputValue | undefined,
 ) {
   const checkable = compact({ ...copy, description: inlineDescription(copy.description) });
   const uri =
@@ -260,9 +260,10 @@ function assertRecordsAccept(
   }
 }
 
-// A URL is copied as it is. A file is copied only if the Activity can hold it; a larger one is left
-// out, not an error. It is the same `Blob`, so `uploadField` uploads it once for both records.
-function activityImage(build: BuildContext, banner: Blob | string | undefined) {
+// A URL is copied as it is. A file or blob reference is copied only if the Activity can hold it; a
+// larger one is left out, not an error. It is the same `Blob`, so `uploadField` uploads it once for
+// both records.
+function activityImage(build: BuildContext, banner: MediaInputValue | undefined) {
   if (banner === undefined || typeof banner === "string") return banner;
   // The Project's rule first, so a bad file is reported as `input.banner`.
   assertWithinLimits(build, "input.banner", banner, "largeImage");

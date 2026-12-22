@@ -89,7 +89,7 @@ Through CGS, after an unknown outcome the SDK also reads the records back from t
 
 ## Uploads are outside the commit
 
-A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization` creates the profile) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). In `createOrganization`, an invalid input, an organization found by the first read, a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload, and a lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads. `updateOrganization` validates scalar fields and prepares supporting slots before uploading `logo`, but reads the organization again after the uploads, so a failed read or a changed record (with `organization.cid`) can fail after blobs are uploaded; see [`updateOrganization`](#updateorganization).
+A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization` creates the profile) the profile's images are uploaded after the reads and before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A `TypedBlobRef` in any of those media fields reuses a blob already in the target repository without uploading, after validating its MIME type and size (same-repo reuse only; a missing blob surfaces the PDS/CGS write error). In `createOrganization`, an invalid input, an organization found by the first read, a missing profile without `profileIfMissing`, a failed read, an unreadable `{ uri }` or more than 200 new records fails before any upload, and a lexicon rule that rejects a record (for example more than three `langs`) is only found after the uploads. `updateOrganization` validates scalar fields and prepares supporting slots before uploading `logo`, but reads the organization again after the uploads, so a failed read or a changed record (with `organization.cid`) can fail after blobs are uploaded; see [`updateOrganization`](#updateorganization).
 
 ## Pitfalls (`createOrganization`)
 
@@ -107,7 +107,7 @@ Every field is optional.
 | `publicEmail`         | `string`                                              | Shown publicly. Max 254 characters. Never an internal address.                                |
 | `organizationType`    | `string[]`                                            | For example `ngo`, `cooperative`. Max 10, each max 100 graphemes.                             |
 | `urls`                | `{ url: string; label?: string }[]`                   | Reference links. The main website is the profile's `website`.                                 |
-| `logo`                | `Blob \| string`                                      | JPEG/PNG/WebP up to 5 MB (uploaded), or a URL. The square symbol is the profile's `avatar`.   |
+| `logo`                | `Blob \| TypedBlobRef \| string`                      | JPEG/PNG/WebP up to 5 MB (uploaded), a `TypedBlobRef` reused in the same repo (inner ref), or a URL. The square symbol is the profile's `avatar`. |
 | `location`            | `LocationInput \| { uri }`                            | Primary location: new, or an existing one reused.                                             |
 | `additionalLocations` | `(LocationInput \| { uri })[]`                        | Max 1000 by the lexicon, but a write holds 200 records. Do not repeat the primary location.   |
 | `foundedDate`         | `string`                                              | ISO 8601 date-time; use midnight UTC.                                                         |
@@ -138,7 +138,7 @@ updated.created; // false: the organization existed and was updated; true when t
 - `organization`: `{ cid }` only | omitted. Not `{ uri }`: the organization is always `self` in your repo.
 - `legalName`, `publicEmail`, `foundedDate`, `visibility`, `langs`: value | null (limits in the table)
 - `organizationType`: string[] | null. `urls`: `OrganizationUrl[]` | null. Both replace the list.
-- `logo`: `Blob`/`File` | URL string | null
+- `logo`: `Blob`/`File` | `TypedBlobRef` reused in the same repo (inner ref) | URL string | null
 - `location`: new data | `{ uri }` | null
 - `additionalLocations`: (new data | `{ uri }`)[] | null. Replaces the list; at most 200 new records per call.
 - `longDescription`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
@@ -161,7 +161,7 @@ updated.created; // false: the organization existed and was updated; true when t
 | `publicEmail` | `string \| null` | Optional. Max 254 chars, or `null` to clear. |
 | `organizationType` | `string[] \| null` | Optional. Max 10 items, or `null` to clear. |
 | `urls` | `OrganizationUrl[] \| null` | Optional. Labeled links, or `null` to clear. |
-| `logo` | `Blob \| string \| null` | Optional. Uploaded image (`5 MB`), URL string, or `null` to clear. |
+| `logo` | `Blob \| TypedBlobRef \| string \| null` | Optional. Uploaded image (`5 MB`), `TypedBlobRef` reused in the same repo, URL string, or `null` to clear. |
 | `location` | `LocationInput \| { uri } \| null` | Optional. New or existing location, or `null` to clear. |
 | `additionalLocations` | `(LocationInput \| { uri })[] \| null` | Optional. Max 1000 (`200` new records per write), `[]`, or `null` to clear. |
 | `foundedDate` | `string \| null` | Optional. ISO 8601 date-time, or `null` to clear. |

@@ -96,7 +96,7 @@ try {
 ## Pitfalls (`createProfile`)
 
 - Two simultaneous `createProfile` calls can't overwrite each other: one creates, the other throws `ProfileAlreadyExistsError`. This relies on `swapRecord: null` and was verified against the reference PDS only.
-- For `createProfile`, an avatar or banner `Blob` is uploaded before the write and is not rolled back if it fails, including because the profile already exists; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+- For `createProfile`, an avatar or banner `Blob` is uploaded before the write and is not rolled back if it fails, including because the profile already exists; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A `TypedBlobRef` avatar/banner reuses a blob that must already exist in the target repo, is validated against the image limits, and skips the upload (same-repo reuse only; pass the inner ref).
 - For `createProfile`, an image that is not JPEG, PNG or WebP throws `TypeError` before anything is uploaded; other lexicon errors (such as more than three `langs`) are found only after the images are uploaded. (`updateProfile` validates scalar fields and checks `profile.cid`, if given, before uploading blobs, and checks it again before the write.)
 
 ## `ProfileInput` (`app.certified.actor.profile`)
@@ -110,8 +110,8 @@ Every field is optional.
 | `pronouns`    | `string`         | Free-form. Max 20 graphemes.                               |
 | `langs`       | `string[]`       | BCP-47 tags of the languages the text is written in, up to 3. Usually one; list more only when the text mixes languages. |
 | `website`     | `string`         | A URL.                                                     |
-| `avatar`      | `Blob \| string` | JPEG/PNG/WebP up to 5 MB (uploaded), or a URL. An organization should use its brandmark. |
-| `banner`      | `Blob \| string` | JPEG/PNG/WebP up to 10 MB (uploaded), or a URL.            |
+| `avatar`      | `Blob \| TypedBlobRef \| string` | JPEG/PNG/WebP up to 5 MB (uploaded), a `TypedBlobRef` reused in the same repo (inner ref), or a URL. An organization should use its brandmark. |
+| `banner`      | `Blob \| TypedBlobRef \| string` | JPEG/PNG/WebP up to 10 MB (uploaded), a `TypedBlobRef` reused in the same repo (inner ref), or a URL. |
 | `createdAt`   | `string`         | ISO 8601 date-time. Defaults to the time of the call.      |
 
 ## updateProfile
@@ -134,7 +134,7 @@ updated.created; // false: the profile existed and was updated; true when the ca
 - At least one field besides `profile` (`{}` or `{ profile }` alone throws `TypeError`).
 - `profile`: `{ cid }` only | omitted. Not `{ uri }`: the profile is always `self` in your repo.
 - `displayName`, `description`, `pronouns`, `langs`, `website`: value | null (limits in the table)
-- `avatar`, `banner`: `Blob`/`File` | URL string | null
+- `avatar`, `banner`: `Blob`/`File` | `TypedBlobRef` reused in the same repo (pass the inner ref) | URL string | null
 - Creates the profile when none exists (`created: true`; the result is `{ uri, cid, created }`). To fail when one exists, use `createProfile`.
 - Doesn't touch `createdAt` or unknown stored fields.
 - With `profile.cid`: fails (`InvalidSwap`) unless the stored profile has that CID, also when none exists, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or omit `profile`.
@@ -152,7 +152,7 @@ updated.created; // false: the profile existed and was updated; true when the ca
 | `pronouns` | `string \| null` | Optional. Max 20 graphemes, or `null` to clear. |
 | `langs` | `string[] \| null` | Optional. Up to 3 BCP-47 tags, or `null` to clear. |
 | `website` | `string \| null` | Optional. URL string, or `null` to clear. |
-| `avatar` / `banner` | `Blob \| string \| null` | Optional. Uploaded image (`5 MB` / `10 MB`), URL string, or `null` to clear. |
+| `avatar` / `banner` | `Blob \| TypedBlobRef \| string \| null` | Optional. Uploaded image (`5 MB` / `10 MB`), `TypedBlobRef` reused in the same repo, URL string, or `null` to clear. |
 
 ## deleteProfile
 

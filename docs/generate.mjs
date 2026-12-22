@@ -105,7 +105,7 @@ host.readFile = (file) => {
         ? comment.replace(/\*\/$/, "* @function\n */")
         : comment,
     )
-    .replace(/^export type MediaPatch\b/gm, "/** @inline */\n$&")
+    .replace(/^export type (?:MediaPatch|MediaInputValue|BlobInput)\b/gm, "/** @inline */\n$&")
     .replace(/@example (.*`.*)/g, "@example\n * $1");
 };
 const program = ts.createProgram([...entries.keys()], options, host);

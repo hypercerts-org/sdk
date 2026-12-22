@@ -1,6 +1,6 @@
-import { type LexMap, lexParse } from "@atproto/lex";
+import { type LexMap, lexParse, parseCid, type TypedBlobRef } from "@atproto/lex";
 import { cidForLex } from "@atproto/lex-cbor";
-import { DID } from "./fake-pds.js";
+import { CID, DID } from "./fake-pds.js";
 
 /** The AT-URI of a record owned by the test account. */
 export const uriOf = (collection: string, rkey = "3k2a4b5c6d7e8") =>
@@ -8,6 +8,20 @@ export const uriOf = (collection: string, rkey = "3k2a4b5c6d7e8") =>
 
 /** A small PNG-typed blob. */
 export const png = () => new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+
+/** A valid `TypedBlobRef` as uploadBlob returns it, for tests that reuse a blob. */
+export const typedBlobRef = (
+  { cid = CID, mimeType = "image/png", size = 3 } = {} as {
+    cid?: string;
+    mimeType?: string;
+    size?: number;
+  },
+): TypedBlobRef => ({
+  $type: "blob",
+  ref: parseCid(cid, { flavor: "raw" }),
+  mimeType,
+  size,
+});
 
 /** The CID a PDS reports for a stored record, as it computes it from the stored value. */
 export const cidOf = async (value: LexMap) =>

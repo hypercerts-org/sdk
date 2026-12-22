@@ -34,7 +34,7 @@ try {
 - Only this tag (no new nested tags): `putRecord` with `swapRecord: null`, race-safe, checked against the reference PDS only. An OAuth session needs **both** `create` and `update` on `org.hypercerts.vocab.tag` (for example `repo:org.hypercerts.vocab.tag?action=create&action=update`); with only `create` the PDS answers 403 and you get `WriteRejectedError`.
 - With new nested tags: one `applyWrites`, after the SDK has read each new key and found none taken. Only `create` is needed.
 - After `WriteOutcomeUnknownError` calling again cannot create duplicates, but `RecordAlreadyExistsError` only means one key is taken, and a retry racing the first write can throw `WriteOutcomeUnknownError` again. Check each attempted URI before treating the tags as created.
-- Fields: `description`, `aliases` (≤ 50), `sameAs` (URIs, ≤ 20), `referenceDocument` (`Blob` up to 10 MB, uploaded, or a URL), `broader[]` (≤ 20), `supersededBy`, `createdAt`.
+- Fields: `description`, `aliases` (≤ 50), `sameAs` (URIs, ≤ 20), `referenceDocument` (`Blob` up to 10 MB uploaded, `TypedBlobRef` reused in the same repo, or a URL), `broader[]` (≤ 20), `supersededBy`, `createdAt`.
 
 ## Work-scope tags
 
@@ -49,7 +49,7 @@ const tag = await createWorkScopeTag(context, {
 });
 ```
 
-TID key, so two calls create two tags, also with the same `key`. Optional fields: `category`, `parent`, `status`, `supersededBy`, `description`, `aliases` (≤ 50), `sameAs` (URIs, ≤ 20), `referenceDocument` (`Blob` up to 10 MB, uploaded, or a URL) and `createdAt`. There is no `broader`; use `parent` for hierarchy.
+TID key, so two calls create two tags, also with the same `key`. Optional fields: `category`, `parent`, `status`, `supersededBy`, `description`, `aliases` (≤ 50), `sameAs` (URIs, ≤ 20), `referenceDocument` (`Blob` up to 10 MB uploaded, `TypedBlobRef` reused in the same repo, or a URL) and `createdAt`. There is no `broader`; use `parent` for hierarchy.
 
 ## updateVocabularyTag
 
@@ -71,7 +71,7 @@ const updated = await updateVocabularyTag(context, {
 - `category` and `key` cannot change: the record key is `<category>.<key>`, so another category or key is another tag. Passing them throws `TypeError`. To rename a term, create the tag under its new key and set `supersededBy` on the old one.
 - `broader` replaces the whole list (at most 20): pass the tags to keep too. `[]` stores an empty list; only `null` removes the field.
 - `broader` and `supersededBy` are **strong references**: an existing `{ uri }` is read and its CID pinned (an unreadable one stops the call), and a new tag is created in the same write. A tag cannot point at itself (`TypeError`). `sameAs` URIs and a `referenceDocument` URL are plain strings, stored as given and never looked up.
-- `referenceDocument`: a `Blob`/`File` (up to 10 MB, uploaded before the write, not rolled back if it fails), a URL string, or `null`.
+- `referenceDocument`: a `Blob`/`File` (up to 10 MB, uploaded before the write, not rolled back if it fails), a `TypedBlobRef` reused in the same repo without uploading (validated against the field's limits; pass the inner ref; no cross-repo fetch/copy), a URL string, or `null`.
 - Records that point at the tag (features, attachments, collections, projects, other tags) are not changed and not re-pinned: they keep the CID of the version they pinned. The SDK does not check that a `deprecated` tag has a `supersededBy`.
 - With `tag.cid`: fails (`InvalidSwap`) unless the tag is that version, even if it changes during a `referenceDocument` upload; the uploaded blob stays ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
 - A call that changes only this tag is one `putRecord` guarded by `swapRecord`. A new tag is written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the tag is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
@@ -85,7 +85,7 @@ const updated = await updateVocabularyTag(context, {
 | `description`       | `string \| null`                            | Max 10000 chars and 1000 graphemes.                                   |
 | `aliases`           | `string[] \| null`                          | At most 50, each at most 200 chars.                                   |
 | `sameAs`            | `string[] \| null`                          | At most 20 URIs.                                                      |
-| `referenceDocument` | `Blob \| string \| null`                    | File to upload, or a URL.                                             |
+| `referenceDocument` | `Blob \| TypedBlobRef \| string \| null`    | File to upload, `TypedBlobRef` reused in the same repo, or a URL.     |
 | `broader`           | `(VocabularyTagInput \| { uri })[] \| null` | At most 20. Replaces the list.                                        |
 | `supersededBy`      | `VocabularyTagInput \| { uri } \| null`     | The replacement of a deprecated term.                                 |
 

@@ -25,7 +25,11 @@ import {
   longDescriptionValue,
   planLongDescription,
 } from "../internal/long-description.js";
-import { mediaValue } from "../internal/media.js";
+import {
+  assertMediaFieldWithinLimits,
+  type MediaInputValue,
+  mediaValue,
+} from "../internal/media.js";
 import type { PreparedRecord } from "../internal/prepare-record.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {
@@ -126,9 +130,11 @@ export interface ActivityInput {
   langs?: readonly string[] | undefined;
   /**
    * A picture of the work: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK
-   * uploads, or a URL string that is stored as it is.
+   * uploads, a `TypedBlobRef` of a blob already in the target repository that is reused without
+   * uploading (pass the inner ref, for example `previous.image.image`), or a URL string stored as
+   * it is.
    */
-  image?: Blob | string | undefined;
+  image?: MediaInputValue | undefined;
   /**
    * The work scope: a free-form description, or a structured CEL scope. See
    * {@link CelWorkScopeInput}.
@@ -358,6 +364,11 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * before the write and are not rolled back if it fails; see {@link uploadBlob}. Input errors are
  * found before any upload; a lexicon rule that rejects a record is found only after.
  *
+ * A `TypedBlobRef` in any media field reuses a blob that already exists in the repository written
+ * to, without calling `uploadBlob`. It is validated against the field's lexicon limits before the
+ * write. Reuse is same-repository only: the SDK does not fetch or copy blobs from another
+ * repository, and a missing blob surfaces the underlying PDS/CGS write error.
+ *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated; the records are created in that account's repo.
  * @param input - The Activity and its supporting records. See {@link ActivityInput}.
@@ -365,7 +376,8 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new Activity's URI and CID, and the references of the supporting records that
  * were created. See {@link CreateActivityResult}.
- * @throws {@link TypeError} If `input` has an unknown field, a mixed or wrongly typed choice (a
+ * @throws {@link TypeError} If `input` has an unknown field, a `TypedBlobRef` whose MIME type or
+ * size the target field does not allow, a mixed or wrongly typed choice (a
  * rights URI that points at another record type, `{ uri }` combined with record fields, a
  * `workScope.usedTags` URI that is not a work-scope tag), an invalid weight, an `endDate` before
  * its `startDate`, more new records than one write holds, or any value the lexicons do not allow.
@@ -413,6 +425,22 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * });
  * console.log(result.uri, result.locations[0]); // { uri, cid, created: true }
  * ```
+ *
+ * @example Reusing an existing blob reference without uploading it again
+ * ```ts
+ * import { createActivity } from "@hypercerts-org/sdk/activity";
+ *
+ * // `image` is the inner TypedBlobRef of a stored activity image, for example
+ * // `(storedActivity.image as { image: TypedBlobRef }).image`. Pass the ref, not the wrapper.
+ * await createActivity(context, {
+ *   title: "Trees, phase 2",
+ *   shortDescription: "Planting another 1,000 trees",
+ *   image,
+ * });
+ * ```
+ * The ref must point at a blob that already exists in the repository written to; the SDK
+ * validates its MIME type and size and stores it wrapped as `smallImage`, without uploading or
+ * copying it from another repository.
  *
  * @example A structured work scope with a new and an existing tag
  * ```ts
@@ -513,6 +541,9 @@ export function planActivitySlot(
   const field = path ?? "input";
   const at = path === undefined ? "" : `${path}.`;
   const parsed = parseInput(build, field, activityInput, input);
+  if (parsed.image !== undefined) {
+    assertMediaFieldWithinLimits(build, imageField ?? `${at}image`, parsed.image, "image");
+  }
   const plan = planActivity(build, parsed, at);
   const slot: NewSlot = {
     collection: activity.main.$type,

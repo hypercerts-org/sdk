@@ -1,10 +1,10 @@
-import { type DidString, l } from "@atproto/lex";
+import { type DidString, l, type TypedBlobRef } from "@atproto/lex";
 import * as definition from "@hypercerts-org/lexicon/app/certified/badge/definition";
 import * as certifiedDefs from "@hypercerts-org/lexicon/app/certified/defs";
 import type { BuildContext } from "../internal/build-context.js";
 import { type StandaloneCreator, standaloneCreatorOf } from "../internal/create-record.js";
-import { blob, optionalText } from "../internal/input.js";
-import { assertFileAllowed, uploadField } from "../internal/media.js";
+import { blobOrRef, optionalText } from "../internal/input.js";
+import { assertBlobAllowed, type BlobInput, isBlobRef, uploadField } from "../internal/media.js";
 import { type RecordKind, recordKind } from "../internal/record-kind.js";
 
 /** The data of a new `app.certified.badge.definition` record. */
@@ -21,9 +21,11 @@ export interface BadgeDefinitionInput {
   description?: string | undefined;
   /**
    * The badge's icon: a PNG, JPEG, WebP or SVG `Blob` or `File` of at most 1 MiB that the SDK
-   * uploads. A URL is not accepted: the lexicon stores only an uploaded file.
+   * uploads, or a `TypedBlobRef` of a blob already in the target repository that is reused without
+   * uploading (pass the inner ref). A URL is not accepted: the lexicon stores only a blob
+   * reference.
    */
-  icon?: Blob | undefined;
+  icon?: BlobInput | undefined;
   /**
    * The accounts allowed to award the badge, as DIDs, at most 100. Left out: anyone may award it.
    * An empty array: no one may. {@link awardBadge} checks the signed-in account against this list.
@@ -36,8 +38,8 @@ export interface BadgeDefinitionInput {
 // `icon` is a blob field of the definition itself, not a wrapper object like the images of the
 // other records, so `mediaValue` does not apply and the reference is stored as it is. The lexicon
 // decides which types and sizes an icon may have, so the check runs the definition's own schema.
-export function assertBadgeIconAllowed(build: BuildContext, field: string, file: Blob): void {
-  assertFileAllowed(build, field, file, "used as a badge icon", (icon) =>
+export function assertBadgeIconAllowed(build: BuildContext, field: string, value: BlobInput): void {
+  assertBlobAllowed(build, field, value, "used as a badge icon", (icon) =>
     definition.main.safeValidate({
       $type: definition.main.$type,
       title: "icon check",
@@ -48,10 +50,17 @@ export function assertBadgeIconAllowed(build: BuildContext, field: string, file:
   );
 }
 
-async function uploadIcon(build: BuildContext, field: string, file: Blob) {
-  assertBadgeIconAllowed(build, field, file);
-  return uploadField(build, field, file);
-}
+const uploadIcon = Object.assign(
+  (build: BuildContext, field: string, value: BlobInput): Promise<TypedBlobRef> => {
+    assertBadgeIconAllowed(build, field, value);
+    return isBlobRef(value) ? Promise.resolve(value) : uploadField(build, field, value);
+  },
+  {
+    validate: (build: BuildContext, field: string, value: unknown) => {
+      assertBadgeIconAllowed(build, field, value as BlobInput);
+    },
+  },
+);
 
 /** The lexicon's DID objects for the plain DIDs of an `allowedIssuers` input. */
 export const issuerEntries = (dids: readonly DidString[]) =>
@@ -63,7 +72,7 @@ export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
     title: l.string(),
     badgeType: l.string(),
     description: optionalText,
-    icon: l.optional(blob),
+    icon: l.optional(blobOrRef),
     allowedIssuers: l.optional(l.array(l.string({ format: "did" }))),
   },
   {
@@ -90,10 +99,12 @@ export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
  * `badgeType` is free text; values outside the lexicon's known set (`endorsement`, `verification`,
  * `participation`, `certification`, `affiliation`, `recognition`) are accepted.
  *
- * `icon` is uploaded before the record is written. The SDK checks its type and size against the
- * lexicon (PNG, JPEG, WebP or SVG, at most 1 MiB) first, so a file the record would reject is not
- * uploaded. Blobs are uploaded before the write and are not rolled back if it fails; see
- * {@link uploadBlob}.
+ * `icon` is uploaded before the record is written when it is a `Blob`/`File`. The SDK checks its
+ * type and size against the lexicon (PNG, JPEG, WebP or SVG, at most 1 MiB) first, so a value the
+ * record would reject is not uploaded. Blobs are uploaded before the write and are not rolled back
+ * if it fails; see {@link uploadBlob}. A `TypedBlobRef` icon reuses a blob that must already exist
+ * in the target repository, validates it against the icon limits first, and skips the upload;
+ * same-repository reuse only, with no cross-repository fetch or copy.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated.

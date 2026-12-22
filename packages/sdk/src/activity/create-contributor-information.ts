@@ -1,7 +1,7 @@
 import * as contributorInformation from "@hypercerts-org/lexicon/org/hypercerts/claim/contributorInformation";
 import { type StandaloneCreator, standaloneCreatorOf } from "../internal/create-record.js";
 import { optionalMedia, optionalText } from "../internal/input.js";
-import { mediaTransform } from "../internal/media.js";
+import { type MediaInputValue, mediaTransform } from "../internal/media.js";
 import { type RecordKind, recordKind } from "../internal/record-kind.js";
 
 /** The data of a new `org.hypercerts.claim.contributorInformation` record. */
@@ -12,9 +12,10 @@ export interface ContributorInformationInput {
   displayName?: string | undefined;
   /**
    * A picture of the contributor: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that
-   * the SDK uploads, or a URL string that is stored as it is.
+   * the SDK uploads, a `TypedBlobRef` of a blob already in the target repository that is reused
+   * without uploading (pass the inner ref), or a URL string stored as it is.
    */
-  image?: Blob | string | undefined;
+  image?: MediaInputValue | undefined;
   /** An ISO 8601 date-time. Defaults to the time of the call. */
   createdAt?: string | undefined;
 }
@@ -37,7 +38,9 @@ export const contributorInformationKind: RecordKind<ContributorInformationInput>
  * The record key is a new TID chosen by the SDK, and `createdAt` defaults to the time of the call.
  * A `Blob` image is uploaded before the record is written; a URL string is stored as it is and
  * never fetched. Blobs are uploaded before the write and are not rolled back if it fails; see
- * {@link uploadBlob}.
+ * {@link uploadBlob}. A `TypedBlobRef` image reuses a blob that must already exist in the target
+ * repository, is validated against the field's limits first, and skips the upload. Same-repository
+ * reuse only: no cross-repository fetch or copy is attempted.
  *
  * Nothing is looked up or deduplicated: calling this twice for the same person creates two
  * records. To use a record that already exists, pass its URI as a contributor's `identity` to

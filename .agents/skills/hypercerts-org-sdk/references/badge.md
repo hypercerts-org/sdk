@@ -21,7 +21,7 @@ const definition = await createBadgeDefinition(context, {
 ```
 
 - `allowedIssuers`: omitted means **anyone** may award the badge; `[]` means **no one** may. You do not have to be on the list to create the definition, only to award it.
-- `icon` is a `Blob`/`File`, not a URL and not an `uploadBlob` result. A type or size the lexicon refuses, and a `Blob` with an empty `type`, throws `TypeError` before anything is uploaded; for an empty `type`, wrap the file in a `Blob` or `File` that has one.
+- `icon` is a `Blob`/`File` or a `TypedBlobRef` already in the target repository (reused without uploading; pass the inner ref); a URL is not accepted. A type or size the lexicon refuses, an invalid `TypedBlobRef`, and a `Blob` with an empty `type` throw `TypeError` before anything is uploaded or written; for an empty `type`, wrap the file in a `Blob` or `File` that has one. A `TypedBlobRef` must point at a blob already in the target repo (same-repo reuse only); a missing blob surfaces the PDS/CGS write error.
 - Nothing is deduplicated: two calls create two definitions.
 
 ## updateBadgeDefinition
@@ -47,7 +47,7 @@ await updateBadgeDefinition(context, { definition: { uri: created.uri }, allowed
 - `allowedIssuers` replaces the whole list. `[]` means **no one** may award; `null` removes the list, so **anyone** may. To lock a badge, pass `[]`, not `null`. Entries are plain DIDs, stored as given and never looked up.
 - `title` and `badgeType` are required on the record: `null` throws `TypeError`; omit them to keep them. An update that sets no field throws `TypeError`.
 - Pass `{ uri, cid }`, not the `definition` entry of an `awardBadge` result (it also has `created`): extra fields throw `TypeError`.
-- A new `icon` is uploaded before the write; the SDK checks its type and size first, like `createBadgeDefinition`. With `cid`, a stale one fails with `WriteRejectedError` (`InvalidSwap`) before the upload, and a change that lands during the upload fails after it.
+- A new `icon` is uploaded before the write when it is a `Blob`/`File`, or reused without uploading when it is a `TypedBlobRef` already in the target repo; the SDK checks its type and size first, like `createBadgeDefinition`. With `cid`, a stale one fails with `WriteRejectedError` (`InvalidSwap`) before the upload, and a change that lands during the upload fails after it.
 
 ## awardBadge
 
@@ -138,7 +138,7 @@ A new definition's `icon` (in `createBadgeDefinition`, `awardBadge` or `updateBa
 | `title`          | `string`             | Required. At most 256 characters.                                      |
 | `badgeType`      | `string`             | Required. At most 100 characters. Any value is accepted.               |
 | `description`    | `string`             | At most 500 graphemes.                                                 |
-| `icon`           | `Blob` / `File`      | PNG, JPEG, WebP or SVG, at most 1 MiB. Uploaded by the SDK.            |
+| `icon`           | `Blob` / `File` / `TypedBlobRef` | PNG, JPEG, WebP or SVG, at most 1 MiB. Uploaded by the SDK, or a `TypedBlobRef` reused in the same repo (pass inner ref). |
 | `allowedIssuers` | `string[]` (DIDs)    | At most 100. Omitted: anyone. `[]`: no one.                            |
 | `createdAt`      | ISO 8601 `string`    | Defaults to the time of the call.                                      |
 
@@ -153,7 +153,7 @@ A new definition's `icon` (in `createBadgeDefinition`, `awardBadge` or `updateBa
 | `title`          | `string`                 | At most 256 characters. Not nullable.                                            |
 | `badgeType`      | `string`                 | At most 100 characters. Not nullable.                                            |
 | `description`    | `string` / `null`        | At most 500 graphemes. `null` removes it.                                        |
-| `icon`           | `Blob` / `File` / `null` | PNG, JPEG, WebP or SVG, at most 1 MiB. `null` removes it.                        |
+| `icon`           | `Blob` / `File` / `TypedBlobRef` / `null` | PNG, JPEG, WebP or SVG, at most 1 MiB. Uploaded, reused in the same repo, or `null` removes it. |
 | `allowedIssuers` | `string[]` / `null`      | DIDs, at most 100, stored as given. `[]`: no one may award. `null`: anyone may.  |
 
 `DeleteBadgeAwardInput`: `award` (`{ uri, cid? }`). `DeleteBadgeDefinitionInput`: `definition` (`{ uri, cid? }`). `DeleteBadgeResponseInput`: `response` (`{ uri, cid? }`).

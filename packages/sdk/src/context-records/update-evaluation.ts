@@ -52,8 +52,9 @@ export interface UpdateEvaluationInput {
   summary?: string | undefined;
   /**
    * Replacement `content` array (at most 100 entries, in order): each entry is a new `Blob`/`File`
-   * to upload (up to 10 MB), a URL string, or `{ blobCid }` to preserve a file already stored in
-   * the Evaluation. Pass `null` to clear `content`. `[]` stores an empty list; only `null` removes
+   * to upload (up to 10 MB), a `TypedBlobRef` of a blob already in the target repository (reused
+   * without uploading; pass the inner ref), a URL string, or `{ blobCid }` to preserve a file already
+   * stored in the Evaluation. Pass `null` to clear `content`. `[]` stores an empty list; only `null` removes
    * the field.
    */
   content?: readonly UpdateContentItem[] | null | undefined;
@@ -123,7 +124,8 @@ const EVALUATION_PATCH_SPEC = createRecordPatchSpec({
  *
  * @throws {@link TypeError} Invalid input, no fields to update, a `null` for `evaluators` or
  *   `summary`, a `score` that is not decimal strings or has a `value` outside `min` to `max`,
- *   invalid blob size (over 10 MB), a `{ blobCid }` that is not present in the stored Evaluation's
+ *   a `TypedBlobRef` whose MIME type or size the field does not allow, invalid blob size (over
+ *   10 MB), a `{ blobCid }` that is not present in the stored Evaluation's
  *   `content`, more than 100 `content` entries or `measurements`, more than 200 records in one
  *   write, a `measurements` URI that is not an `org.hypercerts.context.measurement` record, a URI
  *   that is not an `org.hypercerts.context.evaluation` record or belongs to another repository, or
@@ -178,7 +180,10 @@ const EVALUATION_PATCH_SPEC = createRecordPatchSpec({
  * records is one `applyWrites` with no per-record check and no default `swapCommit`: pass
  * `swapCommit` ({@link WriteOptions}) to guard it. New `Blob`/`File` entries of `content` (and a
  * new location's `{ blob }`) are uploaded before the write and are not rolled back if it fails;
- * see {@link uploadBlob}. The Evaluation is read first, and read again when the call uploads blobs
+ * see {@link uploadBlob}. A `TypedBlobRef` in `content` or a nested media field reuses a blob that
+ * must already exist in the target repository, is validated against the field's limits before the
+ * write, and skips the upload; reuse is same-repository only, and a missing blob surfaces the
+ * underlying PDS/CGS write error. The Evaluation is read first, and read again when the call uploads blobs
  * or has other records to read or create; a call with none of those, for example one that only
  * changes the summary, reads once. `evaluation.cid` and every `{ blobCid }` are checked on every
  * read, so a change that lands during the uploads fails after the blobs are uploaded, with

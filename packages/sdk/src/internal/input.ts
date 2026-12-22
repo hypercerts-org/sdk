@@ -1,4 +1,5 @@
-import { type CidString, isCidString, l } from "@atproto/lex";
+import { type CidString, isCidString, isTypedBlobRef, l } from "@atproto/lex";
+import type { BlobInput, MediaInputValue } from "./media.js";
 
 /**
  * An object schema that also rejects properties it does not list, so a misspelled optional field
@@ -14,10 +15,15 @@ export function strictObject<const TShape extends Record<string, l.Validator>>(s
   });
 }
 
-/** A `Blob` (or `File`) to upload, or a URL string to store as it is. */
-export const blobOrUrl = l.custom<Blob | string>(
-  (value): value is Blob | string => typeof value === "string" || isBlob(value),
-  "must be a Blob or File to upload, or a URL string to store as it is",
+/**
+ * A `Blob` or `File` to upload, an existing `TypedBlobRef` to reuse in the target repository, or a
+ * URL string to store as it is. Pass the inner reference (for example `activity.image.image`), not
+ * a stored wrapper object.
+ */
+export const blobOrUrl = l.custom<MediaInputValue>(
+  (value): value is MediaInputValue =>
+    typeof value === "string" || isBlob(value) || isTypedBlobRef(value),
+  "must be a Blob or File to upload, a TypedBlobRef to reuse an existing blob in the target repository (pass the inner reference, not a wrapper or record), or a URL string to store as it is",
 );
 
 // By tag, not `instanceof`, so a Blob from another realm (an iframe, jsdom) is accepted, as in
@@ -106,8 +112,11 @@ export function compact<T extends object>(value: T): Compacted<T> {
   ) as Compacted<T>;
 }
 
-/** A `Blob` or `File` to upload. */
-export const blob = l.custom<Blob>(isBlob, "must be a Blob or File");
+/** A `Blob` or `File` to upload, or an existing `TypedBlobRef` to reuse in the target repository. */
+export const blobOrRef = l.custom<BlobInput>(
+  (value): value is BlobInput => isBlob(value) || isTypedBlobRef(value),
+  "must be a Blob or File to upload, or a TypedBlobRef to reuse an existing blob in the target repository (pass the inner reference, not a wrapper or record)",
+);
 
 /** The lexicons' `maxLength` for `tags` on a Collection, a Project and an Attachment. */
 export const MAX_TAGS = 20;
@@ -139,7 +148,7 @@ export const weightString = (maxLength: number) =>
 /** An optional string. The lexicon checks its length and format. */
 export const optionalText = l.optional(l.string());
 
-/** An optional file to upload or URL to keep; see `mediaTransform`. */
+/** An optional file or existing blob reference to store, or URL to keep; see `mediaTransform`. */
 export const optionalMedia = l.optional(blobOrUrl);
 
 /** A strict CID string validator (`bafy...`). */
@@ -151,7 +160,7 @@ export const cidString = l.custom<CidString>(
 /** An optional nullable string (`undefined` keeps existing, `null` clears). */
 export const nullableText = l.optional(l.nullable(l.string()));
 
-/** An optional nullable media input (`Blob`, URL string, or `null` to clear). */
+/** An optional nullable media input (`Blob`, `TypedBlobRef`, URL string, or `null` to clear). */
 export const nullableMedia = l.optional(l.nullable(blobOrUrl));
 
 /** An optional nullable list of strings (`undefined` keeps existing, `null` clears). */

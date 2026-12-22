@@ -4,7 +4,13 @@ import { RecordAlreadyExistsError } from "../errors.js";
 import { type BuildContext, parseInput } from "./build-context.js";
 import { describeError, describeValue } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
-import { buildRecord, type RecordKind, type ReferenceField, recordKeyOf } from "./record-kind.js";
+import {
+  assertRecordMedia,
+  buildRecord,
+  type RecordKind,
+  type ReferenceField,
+  recordKeyOf,
+} from "./record-kind.js";
 import { locateRead, resolutionFailure } from "./resolution.js";
 import {
   assertRecordUriOfType,
@@ -208,6 +214,7 @@ export function planNew<T extends { createdAt?: string | undefined }>(
   value: unknown,
 ): NewSlot {
   const input = parseInput(build, field, kind.input, value);
+  assertRecordMedia(build, field, kind, input);
   const targets = planReferences(build, field, kind, input);
   return {
     collection: kind.schema.$type,

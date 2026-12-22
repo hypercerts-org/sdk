@@ -48,8 +48,9 @@ export type KeptAttachmentBlob = KeptContentBlob;
 
 /**
  * One entry in {@link UpdateAttachmentInput.content}: a new `Blob`/`File` to upload (up to 10 MB),
- * a URL string stored as `org.hypercerts.defs#uri`, or `{ blobCid }` referencing an existing
- * uploaded blob already stored in the Attachment's `content`.
+ * a `TypedBlobRef` to reuse a blob already in the target repository without uploading (pass the
+ * inner ref), a URL string stored as `org.hypercerts.defs#uri`, or `{ blobCid }` referencing an
+ * existing uploaded blob already stored in the Attachment's `content`.
  */
 export type UpdateAttachmentContentItem = UpdateContentItem;
 
@@ -84,8 +85,9 @@ export interface UpdateAttachmentInput {
   contentType?: string | null | undefined;
   /**
    * Replacement `content` array (at most 100 entries, in order): each entry is a new `Blob`/`File`
-   * to upload (up to 10 MB), a URL string, or `{ blobCid }` to preserve an existing blob already
-   * stored in the Attachment. Pass `null` to clear `content`. `[]` stores an empty list; only `null` removes the field.
+   * to upload (up to 10 MB), a `TypedBlobRef` of a blob already in the target repository (reused
+   * without uploading; pass the inner ref), a URL string, or `{ blobCid }` to preserve an existing
+   * blob already stored in the Attachment. Pass `null` to clear `content`. `[]` stores an empty list; only `null` removes the field.
    */
   content?: readonly UpdateAttachmentContentItem[] | null | undefined;
   /**
@@ -151,7 +153,8 @@ export interface UpdateAttachmentResult extends StrongRef {
  * @returns The Attachment's URI and new CID, plus `subjects`, `location`, `description` and `tags`
  *   when set by the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, invalid blob size (over 10 MB),
+ * @throws {@link TypeError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME type or
+ *   size the field does not allow, invalid blob size (over 10 MB),
  *   a `{ blobCid }` that is not present in the stored Attachment's `content`, more than 100
  *   `subjects` or `content` entries, more than 20 `tags`, duplicate new tag keys, more than 200
  *   records in one write, a URI that is not an `org.hypercerts.context.attachment` record or
@@ -198,7 +201,10 @@ export interface UpdateAttachmentResult extends StrongRef {
  * pass `swapCommit` ({@link WriteOptions}) to guard it.
  *
  * New `Blob`/`File` entries of `content` (and a new location's `{ blob }`) are uploaded before the
- * write and are not rolled back if it fails; see {@link uploadBlob}. The Attachment is read first,
+ * write and are not rolled back if it fails; see {@link uploadBlob}. A `TypedBlobRef` in `content`
+ * or a nested media field reuses a blob that must already exist in the target repository, is
+ * validated against the field's limits before the write, and skips the upload; reuse is
+ * same-repository only, and a missing blob surfaces the underlying PDS/CGS write error. The Attachment is read first,
  * and read again when the call uploads blobs or has other records to read or create (a `{ uri }`
  * reference, a new location or tag); a call with none of those, for example one that only changes
  * the title, reads once. `attachment.cid` and every `{ blobCid }` are checked on every read. A

@@ -189,7 +189,7 @@ Dates are ISO 8601 date-times. `createdAt` is optional on every record and defau
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[]`            | Rich-text facets of `shortDescription`, passed as given.                                      |
 | `description`            | `string \| LeafletDocument \| { uri }` | Plain text or Markdown, a Leaflet document, or an existing record as a strong reference.      |
 | `langs`                  | `string[]`                             | BCP-47 tags of the text's languages, up to 3. Usually one; more only for mixed-language text. |
-| `image`                  | `Blob \| string`                       | JPEG/PNG/WebP up to 5 MB (uploaded), or a URL.                                                |
+| `image`                  | `Blob \| TypedBlobRef \| string`       | JPEG/PNG/WebP up to 5 MB (uploaded), a `TypedBlobRef` reused in the same repo (pass inner ref, e.g. `other.image.image`), or a URL. |
 | `workScope`              | `string \| CelWorkScopeInput`          | Free-form, or a CEL scope (see below).                                                        |
 | `startDate`, `endDate`   | `string`                               | `endDate` ≥ `startDate`.                                                                      |
 | `rights`                 | `RightsInput \| { uri }`               |                                                                                               |
@@ -211,7 +211,7 @@ Dates are ISO 8601 date-times. `createdAt` is optional on every record and defau
 | `rightsName`        | `string`         | Required. Max 100 chars, e.g. `CC BY-SA 4.0`. |
 | `rightsType`        | `string`         | Required. Max 10 chars, e.g. `CC-BY-SA`.      |
 | `rightsDescription` | `string`         | Required. Max 1000 chars.                     |
-| `attachment`        | `Blob \| string` | Up to 10 MB (uploaded), or a URL.             |
+| `attachment`        | `Blob \| TypedBlobRef \| string` | Up to 10 MB (uploaded), a `TypedBlobRef` reused in the same repo, or a URL. |
 
 ### `ContributorInformationInput` (`org.hypercerts.claim.contributorInformation`)
 
@@ -219,7 +219,7 @@ Dates are ISO 8601 date-times. `createdAt` is optional on every record and defau
 | ------------- | ---------------- | ----------------------------------- |
 | `identifier`  | `string`         | DID or profile URI, max 2048 chars. |
 | `displayName` | `string`         | Max 100 chars.                      |
-| `image`       | `Blob \| string` | JPEG/PNG/WebP up to 5 MB, or a URL. |
+| `image`       | `Blob \| TypedBlobRef \| string` | JPEG/PNG/WebP up to 5 MB, a `TypedBlobRef` reused in the same repo, or a URL. |
 
 ### `ContributionInput` (`org.hypercerts.claim.contribution`)
 
@@ -252,7 +252,7 @@ const updated = await updateActivity(context, {
 - `activity`: `{ uri, cid? }`, not the whole result of `createActivity` (`TypeError`).
 - `shortDescription`: changing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
 - `startDate`, `endDate`: ISO 8601 | null. `endDate` can't be before `startDate`, stored dates included.
-- `image`: `Blob`/`File` (JPEG/PNG/WebP, up to 5 MB) | URL string | null
+- `image`: `Blob`/`File` (JPEG/PNG/WebP, up to 5 MB) | `TypedBlobRef` reused in the same repo (pass the inner ref) | URL string | null. A `TypedBlobRef` is validated against the image limits before the write; invalid MIME/size throws `TypeError`, a missing blob surfaces the PDS/CGS write error, and no cross-repo fetch/copy is attempted.
 - `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `workScope`: string | `{ expression, usedTags, version?, createdAt? }` | null. `usedTags` entries: new work-scope tag | `{ uri }`.
 - `rights`: new data | `{ uri }` | null
@@ -276,7 +276,7 @@ const updated = await updateActivity(context, {
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`    | Optional. Cleared automatically if `shortDescription` changes and you pass none.                              |
 | `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
 | `langs`                  | `string[] \| null`                     | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                            |
-| `image`                  | `Blob \| string \| null`               | Optional. Uploaded JPEG/PNG/WebP up to 5 MB, a URL stored as is, or `null` to clear.                          |
+| `image`                  | `Blob \| TypedBlobRef \| string \| null` | Optional. Uploaded JPEG/PNG/WebP up to 5 MB, a `TypedBlobRef` reused in the same repo (inner ref), a URL stored as is, or `null` to clear. |
 | `workScope`              | `string \| CelWorkScopeInput \| null`  | Optional. Free-form string or a CEL scope, or `null` to clear.                                                |
 | `startDate`, `endDate`   | `string \| null`                       | Optional. ISO 8601 date-times; the resulting `endDate` must not be before the resulting `startDate`, stored dates included. `null` clears. |
 | `rights`                 | `RightsInput \| { uri } \| null`       | Optional. New or existing rights record, or `null` to clear.                                                  |
@@ -354,7 +354,7 @@ await deleteContribution(context, { contribution: { uri: details.uri } });
 | `rightsName`        | `string`         | Optional. Max 100 chars; cannot be `null`.                              |
 | `rightsType`        | `string`         | Optional. Max 10 chars; cannot be `null`.                               |
 | `rightsDescription` | `string`         | Optional. Max 1000 chars; cannot be `null`.                             |
-| `attachment`        | `Blob \| string \| null` | Optional. File up to 10 MB (uploaded), a URL stored as given, or `null` to clear. |
+| `attachment`        | `Blob \| TypedBlobRef \| string \| null` | Optional. File up to 10 MB (uploaded), a `TypedBlobRef` reused in the same repo, a URL stored as given, or `null` to clear. |
 
 ### `UpdateContributorInformationInput`
 
@@ -363,7 +363,7 @@ await deleteContribution(context, { contribution: { uri: details.uri } });
 | `contributorInformation` | `{ uri, cid? }`            | Required. `at://<did>/org.hypercerts.claim.contributorInformation/<rkey>` in the written repo. |
 | `identifier`             | `string \| null`           | Optional. DID or profile URI, max 2048 chars, stored as given; `null` clears. |
 | `displayName`            | `string \| null`           | Optional. Max 100 chars; `null` clears.                               |
-| `image`                  | `Blob \| string \| null`   | Optional. JPEG/PNG/WebP up to 5 MB (uploaded), a URL stored as given, or `null` to clear. |
+| `image`                  | `Blob \| TypedBlobRef \| string \| null` | Optional. JPEG/PNG/WebP up to 5 MB (uploaded), a `TypedBlobRef` reused in the same repo, a URL stored as given, or `null` to clear. |
 
 ### `UpdateContributionInput`
 

@@ -7,6 +7,7 @@ import {
   longDescriptionReference,
   longDescriptionTransform,
 } from "../internal/long-description.js";
+import type { MediaInputValue } from "../internal/media.js";
 import { type RecordKind, recordKind, references } from "../internal/record-kind.js";
 import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 import type { LocationInput } from "../location/create-location.js";
@@ -42,9 +43,11 @@ export interface AttachmentInput {
   contentType?: string | undefined;
   /**
    * The files and links in the attachment, at most 100, in order: each `Blob` or `File` (up to
-   * 10 MB, any type) is uploaded by the SDK, and each string is stored as a URL and never fetched.
+   * 10 MB, any type) is uploaded by the SDK, each `TypedBlobRef` reuses a blob already in the target
+   * repository without uploading (pass the inner ref), and each string is stored as a URL and never
+   * fetched.
    */
-  content?: readonly (Blob | string)[] | undefined;
+  content?: readonly MediaInputValue[] | undefined;
   /** A summary for previews. At most 3000 characters and 300 graphemes. */
   shortDescription?: string | undefined;
   /**
@@ -133,8 +136,10 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  * existing attachment to a subject afterwards.
  *
  * `content` takes files and links in one array. A `Blob` or `File` is uploaded before the write
- * and needs a `type` (wrap a `File` that has none: `new Blob([file], { type })`); a string is
- * stored as a URL and never fetched. `location` and each `tags` entry is either a new record's
+ * and needs a `type` (wrap a `File` that has none: `new Blob([file], { type })`); a `TypedBlobRef`
+ * reuses a blob that must already exist in the repository written to, is validated against the
+ * field's limits, and skips the upload (same-repository only; no cross-repository fetch or copy);
+ * a string is stored as a URL and never fetched. `location` and each `tags` entry is either a new record's
  * fields or `{ uri }` of an existing record of the right type, which is reused as it is. A new tag
  * can have its own `broader` and `supersededBy` tags (see {@link createVocabularyTag}). Nothing is
  * deduplicated, and order is kept.
@@ -149,14 +154,16 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  * Files (`Blob` or `File` values) are uploaded: the `content` entries, a new tag's
  * `referenceDocument` and a new location's `{ blob }`. Blobs are uploaded before the write and are
  * not rolled back if it fails; see {@link uploadBlob}. A lexicon rule that rejects a record (for
- * example more than 100 `content` entries) is found only after the uploads.
+ * example more than 100 `content` entries) is found only after the uploads. A `TypedBlobRef` in a
+ * media field reuses a blob that must already exist in the repository written to, is validated
+ * against the field's limits, and skips the upload; same-repository reuse only, and a missing blob
+ * surfaces the underlying PDS/CGS write error.
  *
  * `description` is a string, a Leaflet document (with `$type: "pub.leaflet.pages.linearDocument"`)
  * or `{ uri }` of an existing record of any type, which is read and stored as a strong reference.
  * The SDK never creates a document record.
  *
- * Not supported: `signatures` in the input and `shortDescriptionFacets`, and a blob that was
- * uploaded already.
+ * Not supported: `signatures` in the input and `shortDescriptionFacets`.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated; the records are created in that account's repo.
@@ -165,8 +172,9 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new Attachment's URI and CID, and the references of its
  * location and tags. See {@link CreateAttachmentResult}.
- * @throws {@link TypeError} If `input` has an unknown field, a `content` entry that is neither a
- * `Blob` nor a string, a file the lexicon does not allow (over 10 MB), a mixed or wrongly typed
+ * @throws {@link TypeError} If `input` has an unknown field, a `content` entry that is not a
+ * `Blob`, a `TypedBlobRef` or a string, a file or reference the lexicon does not allow (over
+ * 10 MB), a mixed or wrongly typed
  * entry (a `tags` URI that points at another record type, `{ uri }` combined with record fields,
  * a `subjects` entry that is not `{ uri }`), two new tags with the same key, more new records than
  * one write holds, or any value the lexicon does not allow. The message names the field. Nothing

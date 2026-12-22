@@ -8,7 +8,31 @@ import { fixedRecordKey, type PreparedRecord } from "./prepare-record.js";
  * returning the blob reference. Runs only for fields that are present, and receives a value the
  * input schema has already checked.
  */
-export type FieldTransform = (build: BuildContext, field: string, value: never) => Promise<unknown>;
+export interface FieldTransform {
+  (build: BuildContext, field: string, value: never): Promise<unknown>;
+  /**
+   * Checks a media value against the field's lexicon limits before any upload starts. Set on the
+   * media transforms; `assertRecordMedia` runs these at planning time for new records.
+   */
+  readonly validate?: (build: BuildContext, field: string, value: unknown) => void;
+}
+
+/**
+ * Runs every media field's pre-upload check on a validated input, so an invalid file or blob
+ * reference fails before any record is read, uploaded or written.
+ */
+export function assertRecordMedia<T>(
+  build: BuildContext,
+  field: string,
+  kind: RecordKind<T>,
+  input: T,
+): void {
+  for (const [name, transform] of Object.entries(kind.transforms)) {
+    const value = (input as Record<string, unknown>)[name];
+    if (value === undefined || transform.validate === undefined) continue;
+    transform.validate(build, `${field}.${name}`, value);
+  }
+}
 
 /**
  * A field whose value points at other records, which the call creates or reuses: each entry is

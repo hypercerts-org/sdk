@@ -57,12 +57,14 @@ export interface UpdateCollectionInput {
   title?: string | undefined;
   /**
    * A new avatar: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
-   * a URL string stored as it is, or `null` to clear it.
+   * a `TypedBlobRef` of a blob already in the target repository that is reused without uploading
+   * (pass the inner ref), a URL string stored as it is, or `null` to clear it.
    */
   avatar?: MediaPatch;
   /**
    * A new banner: an image `Blob` or `File` (JPEG, PNG or WebP, up to 10 MB) that the SDK uploads,
-   * a URL string stored as it is, or `null` to clear it.
+   * a `TypedBlobRef` of a blob already in the target repository that is reused without uploading
+   * (pass the inner ref), a URL string stored as it is, or `null` to clear it.
    */
   banner?: MediaPatch;
   /** A new summary (at most 3000 characters and 300 graphemes), or `null` to clear it. */
@@ -191,7 +193,8 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  * @returns The Collection's URI and new CID, plus `description`, `location`, `tags` and `items`
  *   when set by the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, invalid blob size/type, more than
+ * @throws {@link TypeError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME type
+ *   or size the field does not allow, invalid blob size/type, more than
  *   20 tags or 1,000 items, an invalid item, an item that is the Collection itself, more than 200
  *   records in one write, duplicate new tag keys, a URI that is not an `org.hypercerts.collection`
  *   record or belongs to another repository, or a resulting record that fails lexicon validation.
@@ -248,7 +251,11 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  * ({@link WriteOptions}) to guard it.
  *
  * `Blob`/`File` values (`avatar`, `banner`, a new location's `{ blob }`) are uploaded before the
- * write and are not rolled back if it fails; see {@link uploadBlob}. The Collection is read first,
+ * write and are not rolled back if it fails; see {@link uploadBlob}. A `TypedBlobRef` in `avatar`,
+ * `banner` or a nested media field reuses a blob that must already exist in the repository written
+ * to, is validated against the field's lexicon limits before the write, and skips the upload.
+ * Same-repository reuse only: no cross-repository fetch or copy is attempted, and a missing blob
+ * surfaces the underlying PDS/CGS write error. The Collection is read first,
  * and read again when the call uploads blobs or has other records to read or create (a `{ uri }`
  * reference that is not an item the Collection already lists, a new location, tag or item); a call
  * with none of those, for example one that only changes the title or reorders the stored items,

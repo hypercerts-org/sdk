@@ -87,7 +87,9 @@ export interface UpdateActivityInput {
   langs?: readonly string[] | null | undefined;
   /**
    * A new image: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
-   * a URL string stored as it is, or `null` to clear it.
+   * a `TypedBlobRef` of a blob already in the target repository that is reused without uploading
+   * (pass the inner ref, for example `otherActivity.image.image`), a URL string stored as it is, or
+   * `null` to clear it.
    */
   image?: MediaPatch;
   /**
@@ -155,7 +157,8 @@ export interface UpdateActivityResult extends StrongRef {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Activity's URI and new CID, plus any supporting records set by the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, invalid blob size/type, more than
+ * @throws {@link TypeError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME type
+ *   or size the field does not allow, invalid blob size/type, more than
  *   1,000 locations, more than 200 records in one write, `endDate` before `startDate` (including
  *   against the stored Activity's untouched date), a URI that is not an
  *   `org.hypercerts.claim.activity` record or belongs to another repository, or a resulting record
@@ -201,7 +204,11 @@ export interface UpdateActivityResult extends StrongRef {
  *
  * A `Blob`/`File` `image` and the files of new supporting records (for example a new location's
  * `{ blob }`) are uploaded before the write and are not rolled back if it fails; see
- * {@link uploadBlob}. The Activity is read first, and read again when the call uploads blobs or has
+ * {@link uploadBlob}. A `TypedBlobRef` `image` reuses a blob that must already exist in the
+ * repository written to, is validated against the field's lexicon limits before the write, and
+ * skips the upload; the same-repository rule applies to nested media fields. No cross-repository
+ * fetch or copy is attempted, and a missing blob surfaces the underlying PDS/CGS write error.
+ * The Activity is read first, and read again when the call uploads blobs or has
  * other records to read or create (a `{ uri }` reference, a new location, rights, contributor or
  * work-scope tag); a call with none of those, for example one that only changes the title, reads
  * once. `activity.cid` is checked on every read, so a change that lands during the uploads fails
@@ -225,6 +232,14 @@ export interface UpdateActivityResult extends StrongRef {
  *   title: "Reforestation — Phase 1 (revised)",
  *   endDate: "2026-10-01T00:00:00.000Z",
  * });
+ * ```
+ *
+ * @example Reusing a stored blob reference as the new image
+ * ```ts
+ * import { updateActivity } from "@hypercerts-org/sdk/activity";
+ *
+ * // `image` is a TypedBlobRef, for example `otherActivity.image.image` from a stored record.
+ * await updateActivity(context, { activity: { uri: created.uri }, image });
  * ```
  */
 export async function updateActivity(

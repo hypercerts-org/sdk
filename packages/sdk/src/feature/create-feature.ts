@@ -122,8 +122,9 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  * `{ blob }`. Blobs are uploaded before the write and are not rolled back if it fails; see
  * {@link uploadBlob}.
  *
- * Not supported: `signatures` in the input and a blob that was uploaded already. To change a
- * Feature later, see {@link updateFeature}.
+ * A `TypedBlobRef` in a nested media field reuses a blob that must already exist in the repository
+ * written to (same-repository only; no cross-repository fetch or copy is attempted). Not
+ * supported: `signatures` in the input. To change a Feature later, see {@link updateFeature}.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated; the records are created in that account's repo.

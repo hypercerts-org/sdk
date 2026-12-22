@@ -1,6 +1,7 @@
 import { l } from "@atproto/lex";
+import type { BuildContext } from "../internal/build-context.js";
 import { blobOrUrl, strictObject } from "../internal/input.js";
-import { mediaValue } from "../internal/media.js";
+import { assertWithinLimits, type MediaInputValue, mediaValue } from "../internal/media.js";
 import { type FieldTransform, type ReferenceField, references } from "../internal/record-kind.js";
 import { type ExistingRecord, isExistingRecord } from "../internal/slots.js";
 import { locationKind } from "../location/create-location.js";
@@ -15,8 +16,18 @@ export const contentInput = l.optional(l.array(blobOrUrl));
  * The `recordKind` transform of a `content` array: each `Blob` is uploaded as `smallBlob` and each
  * string kept as `org.hypercerts.defs#uri`, in the order given.
  */
-export const contentTransform: FieldTransform = (build, field, value: readonly (Blob | string)[]) =>
-  Promise.all(value.map((item, i) => mediaValue(build, `${field}[${i}]`, item, "blob")));
+export const contentTransform: FieldTransform = Object.assign(
+  (build: BuildContext, field: string, value: readonly MediaInputValue[]) =>
+    Promise.all(value.map((item, i) => mediaValue(build, `${field}[${i}]`, item, "blob"))),
+  {
+    validate: (build: BuildContext, field: string, value: unknown) => {
+      for (const [i, item] of (value as readonly MediaInputValue[]).entries()) {
+        if (typeof item === "string") continue;
+        assertWithinLimits(build, `${field}[${i}]`, item, "blob");
+      }
+    },
+  },
+);
 
 /** A list of accounts, for example `[{ did: "did:plc:abc123" }]`. */
 export const didListInput = l.array(strictObject({ did: l.string({ format: "did" }) }));
