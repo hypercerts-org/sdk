@@ -6,9 +6,19 @@
 // Run after `pnpm build` (see the `check:package` script).
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
+import { build as viteBuild } from "vite";
 
 const root = resolve(import.meta.dirname, "..");
 const rootManifest = readJson(join(root, "package.json"));
@@ -19,6 +29,12 @@ const pinned = (name) => {
 };
 
 const packages = [{ name: "@hypercerts-org/sdk", dir: join(root, "packages/sdk") }];
+const budgetsPath = join(import.meta.dirname, "size-budgets.json");
+
+// Operation-like export prefixes used to pick a domain operation from a subpath's value exports,
+// skipping shared error classes and helper functions.
+const OPERATION_EXPORT_PATTERN =
+  /^(create|update|delete|add|remove|list|set|upload|follow|unfollow|like|unlike|repost|unrepost|award|respond|sign|attestationCid)/;
 
 // The SDK's @atproto/lex peer is installed in the consumer at the version the SDK is developed
 // against, so the check does not depend on what the registry serves for the peer range.
@@ -36,7 +52,8 @@ try {
   const consumer = createConsumer(work, tarballs);
   checkNode(consumer);
   checkTypes(consumer);
-  checkBrowserBuild(consumer);
+  const totalBrowserGzipBytes = checkBrowserBuild(consumer);
+  await checkSizeBudgets(tarballs, consumer, totalBrowserGzipBytes);
   console.log("check-package: all consumer checks passed");
 } finally {
   rmSync(work, { recursive: true, force: true });
@@ -58,7 +75,8 @@ function packPackage(pkg, dest) {
       `check-package: packed ${pkg.name} still contains workspace: dependency specifiers`,
     );
   }
-  return { name: pkg.name, path: join(dest, tarball) };
+  const path = join(dest, tarball);
+  return { name: pkg.name, path, bytes: statSync(path).size };
 }
 
 function createConsumer(dir, tarballs) {
@@ -103,12 +121,15 @@ function createConsumer(dir, tarballs) {
   return consumer;
 }
 
+// Every importable subpath in a package's `exports`, such as `.` or `./blob`.
+function publicSubpaths(pkg) {
+  const { exports } = readJson(join(pkg.dir, "package.json"));
+  return Object.keys(exports).filter((subpath) => subpath !== "./package.json");
+}
+
 // Every importable subpath in a package's `exports`, as a specifier such as `@hypercerts-org/sdk/blob`.
 function entryPoints(pkg) {
-  const { exports } = readJson(join(pkg.dir, "package.json"));
-  return Object.keys(exports)
-    .filter((subpath) => subpath !== "./package.json")
-    .map((subpath) => pkg.name + subpath.slice(1));
+  return publicSubpaths(pkg).map((subpath) => pkg.name + subpath.slice(1));
 }
 
 function checkNode(consumer) {
@@ -127,7 +148,183 @@ function checkTypes(consumer) {
 
 function checkBrowserBuild(consumer) {
   run("pnpm", ["exec", "vite", "build", "--logLevel", "warn"], consumer);
+  const bytes = directoryJsGzipBytes(join(consumer, "dist"));
   console.log("check-package: browser build bundles the package");
+  return bytes;
+}
+
+async function checkSizeBudgets(tarballs, consumer, totalBrowserGzipBytes) {
+  const budgets = readJson(budgetsPath);
+  const failures = [];
+  const rows = [];
+  const sdk = packages[0];
+  const tarball = tarballs.find((entry) => entry.name === sdk.name);
+  if (!tarball) throw new Error(`check-package: no packed tarball recorded for ${sdk.name}`);
+
+  recordSize({
+    label: `tarball ${sdk.name} (.tgz, already gzip-compressed)`,
+    measuredBytes: tarball.bytes,
+    budgetKiB: budgets.tarballKiB,
+    budgetSource: "scripts/size-budgets.json tarballKiB",
+    hint: "Check what pnpm pack includes (packages/sdk/package.json `files`, dist and src). Run `pnpm pack` and inspect the tarball listing. Update scripts/size-budgets.json only when the growth is intended.",
+    rows,
+    failures,
+  });
+  recordSize({
+    label: "total browser bundle (minified JS, gzip level 9)",
+    measuredBytes: totalBrowserGzipBytes,
+    budgetKiB: budgets.totalBrowserGzipKiB,
+    budgetSource: "scripts/size-budgets.json totalBrowserGzipKiB",
+    hint: "Find which subpath grew in the per-subpath rows below. Update scripts/size-budgets.json only when the growth is intended.",
+    rows,
+    failures,
+  });
+
+  const subpaths = publicSubpaths(sdk);
+  const exportsBySpecifier = discoverValueExports(consumer, sdk, subpaths);
+  const probeDir = join(consumer, "src", "size-probes");
+  mkdirSync(probeDir, { recursive: true });
+
+  for (const subpath of subpaths) {
+    const specifier = sdk.name + subpath.slice(1);
+    const discovered = exportsBySpecifier[specifier] ?? { functions: [], values: [] };
+    const probe = pickProbe(subpath, specifier, discovered, failures);
+    if (!probe) continue;
+
+    const probeFile = join(
+      probeDir,
+      `${subpath === "." ? "root" : subpath.slice(2).replaceAll("/", "-")}.ts`,
+    );
+    writeFileSync(
+      probeFile,
+      `import { ${probe} } from ${JSON.stringify(specifier)};\nconsole.log(${probe});\n`,
+    );
+    const bundle = await viteBuild({
+      root: consumer,
+      configFile: false,
+      logLevel: "warn",
+      mode: "production",
+      build: {
+        write: false,
+        minify: true,
+        sourcemap: false,
+        rollupOptions: { input: probeFile },
+      },
+    });
+    recordSize({
+      label: `${specifier} using { ${probe} } (minified JS, gzip level 9)`,
+      measuredBytes: bundleJsGzipBytes(bundle),
+      budgetKiB: budgets.subpathGzipKiB,
+      budgetSource: "scripts/size-budgets.json subpathGzipKiB",
+      hint: `This bundle imports one named export. Check whether ${specifier} grew, now pulls a new dependency, or includes modules from another public subpath. Update scripts/size-budgets.json only when the growth is intended.`,
+      rows,
+      failures,
+    });
+  }
+
+  console.log("check-package: size budgets (KiB = 1024 bytes)");
+  for (const row of rows) console.log(row);
+  if (failures.length > 0) {
+    console.error("check-package: size budget check failed:");
+    for (const failure of failures) console.error(`  - ${failure}`);
+    console.error(
+      "check-package: if the growth is intended, update scripts/size-budgets.json and explain why (see docs/package-size-budgets.md)",
+    );
+    throw new Error(`check-package: ${failures.length} size budget check(s) failed`);
+  }
+  console.log(`check-package: ${rows.length} size budgets passed`);
+}
+
+function discoverValueExports(consumer, sdk, subpaths) {
+  const specifiers = subpaths.map((subpath) => sdk.name + subpath.slice(1));
+  const script = `const specs = ${JSON.stringify(specifiers)};
+const out = {};
+for (const specifier of specs) {
+  const module = await import(specifier);
+  out[specifier] = {
+    functions: Object.keys(module).filter((name) => typeof module[name] === "function").sort(),
+    values: Object.keys(module).sort(),
+  };
+}
+console.log(JSON.stringify(out));`;
+  const output = execFileSync("node", ["--input-type=module", "-e", script], {
+    cwd: consumer,
+    encoding: "utf8",
+  });
+  return JSON.parse(output);
+}
+
+function pickProbe(subpath, specifier, discovered, failures) {
+  const operationFunctions = discovered.functions.filter((name) =>
+    OPERATION_EXPORT_PATTERN.test(name),
+  );
+  const lowerNamedFunctions = discovered.functions.filter((name) => /^[a-z]/.test(name));
+  const probe =
+    operationFunctions[0] ??
+    lowerNamedFunctions[0] ??
+    discovered.functions[0] ??
+    discovered.values[0];
+  if (!probe) {
+    failures.push(
+      `no exported value found to probe public subpath "${subpath}" (${specifier})\n    Export an operation from the subpath so the size check can cover it automatically.`,
+    );
+    return null;
+  }
+  return probe;
+}
+
+function recordSize({ label, measuredBytes, budgetKiB, budgetSource, hint, rows, failures }) {
+  const validBudget =
+    typeof budgetKiB === "number" && Number.isFinite(budgetKiB) && budgetKiB > 0 ? budgetKiB : null;
+  if (validBudget === null) {
+    rows.push(`  FAIL  ${label}: ${formatKiB(measuredBytes)} (invalid budget)`);
+    failures.push(
+      `${label}: invalid or missing budget ${JSON.stringify(budgetKiB)} in ${budgetSource}\n    Set it to a positive number of KiB. ${hint}`,
+    );
+    return;
+  }
+
+  const passed = measuredBytes <= validBudget * 1024;
+  rows.push(
+    `  ${passed ? "PASS" : "FAIL"}  ${label}: ${formatKiB(measuredBytes)} / ${validBudget.toFixed(1)} KiB budget`,
+  );
+  if (!passed) {
+    failures.push(
+      `${label}: ${formatKiB(measuredBytes)} exceeds ${validBudget.toFixed(1)} KiB budget by ${formatKiB(measuredBytes - validBudget * 1024)}\n    ${hint}`,
+    );
+  }
+}
+
+function buildChunks(buildResult) {
+  const outputs = Array.isArray(buildResult) ? buildResult : [buildResult];
+  return outputs.flatMap((output) => output.output.filter((item) => item.type === "chunk"));
+}
+
+function bundleJsGzipBytes(buildResult) {
+  let bytes = 0;
+  for (const chunk of buildChunks(buildResult)) bytes += gzipBytes(chunk.code);
+  if (bytes === 0) throw new Error("check-package: Vite build produced no JS chunks to measure");
+  return bytes;
+}
+
+function directoryJsGzipBytes(dir) {
+  let bytes = 0;
+  let files = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
+    bytes += gzipBytes(readFileSync(join(entry.parentPath, entry.name)));
+    files += 1;
+  }
+  if (files === 0) throw new Error(`check-package: no JS files found in ${dir} to measure`);
+  return bytes;
+}
+
+function gzipBytes(content) {
+  return gzipSync(content, { level: 9 }).byteLength;
+}
+
+function formatKiB(bytes) {
+  return `${(bytes / 1024).toFixed(1)} KiB`;
 }
 
 function run(cmd, args, cwd) {
