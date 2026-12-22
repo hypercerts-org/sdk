@@ -2,6 +2,8 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
+Create functions accept `{ rkey }` to choose the top-level record's key (`createBadgeDefinition`, `awardBadge` and `respondToBadgeAward` require a TID); see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). On your own repository, a single-record keyed create uses `putRecord` and needs both `create` and `update` OAuth permission on that collection; calls that create supporting records in one batch use `applyWrites` and need only `create`.
+
 Seven operations: `createBadgeDefinition`, `updateBadgeDefinition` and `deleteBadgeDefinition` (`app.certified.badge.definition`), `awardBadge` and `deleteBadgeAward` (`app.certified.badge.award`; deleting revokes), and `respondToBadgeAward` and `deleteBadgeResponse` (`app.certified.badge.response`). Definitions can be edited. An award and a response cannot: to change a response, delete it and respond again.
 
 ## createBadgeDefinition
@@ -79,7 +81,7 @@ await awardBadge(context, {
 - `validFrom` defaults to `createdAt` (which defaults to the time of the call). A `validUntil` earlier than `validFrom`, or than `createdAt` when `validFrom` is omitted, throws `TypeError`. Timestamps are stored as given. `validUntil` marks the award expired; it is not revocation.
 - Awarding does not accept the badge for the recipient; they use `respondToBadgeAward`.
 - The new definition and the award are one `applyWrites` commit: both exist, or neither does.
-- After `WriteOutcomeUnknownError`, `attempted` lists the new definition (if any) first, then the award. Calling again is not safe: it would create a second award.
+- After `WriteOutcomeUnknownError`, `attempted` lists the new definition (if any) first, then the award. Without `rkey`, calling again is not safe: it would create a second award. With a supplied `rkey`, a retry is safe while the award exists at that key: it either creates the definition (if any) and award or fails with `RecordAlreadyExistsError`; if that record was deleted in between, a retry writes new supporting records too. Compare the stored CID with the award entry of `attempted` (and the definition entry, if any) before treating the records as created.
 - Nothing is deduplicated: awarding the same badge to the same subject twice creates two awards.
 
 ## respondToBadgeAward
@@ -99,7 +101,7 @@ await respondToBadgeAward(context, { award: { uri: awardUri }, response: "reject
 
 - The recipient must be the repo written to (the signed-in account, or `{ repo }`). The recipient of an award to an account is that account. For an award to a record it is the account whose repository holds the record (the SDK's rule; the lexicon does not say). Any other repo written to (the signed-in account or `{ repo }`), the issuer included, gets a `PermissionError` and nothing is written.
 - `weight` only goes with `"accepted"`; with `"rejected"` it throws `TypeError`. It must be a positive decimal number written as a string of at most 50 characters and is stored exactly as written (`"007.50"` stays `"007.50"`).
-- Nothing is deduplicated or overwritten: every call creates a response under a new key. Responding twice leaves two responses. Calling again after `WriteOutcomeUnknownError` is not safe: it would create a second response.
+- Nothing is deduplicated or overwritten: every call creates a response under a new key. Responding twice leaves two responses. Without `rkey`, calling again after `WriteOutcomeUnknownError` is not safe: it would create a second response. With a supplied `rkey`, a retry is safe while the response exists at that key: it either creates the response or fails with `RecordAlreadyExistsError`. Compare the stored CID with `attempted` before treating the response as created.
 - To remove or change a response, use `deleteBadgeResponse` (below). There is no edit.
 
 ## deleteBadgeResponse

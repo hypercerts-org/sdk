@@ -1,6 +1,7 @@
 // Entry point for @hypercerts-org/sdk/location.
 
 export {
+  RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,
   ServiceAuthError,
@@ -12,7 +13,7 @@ export {
 } from "../errors.js";
 export type { RecordTarget } from "../internal/record-target.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
-export type { WriteOptions } from "../write-options.js";
+export type { CreateOptions, WriteOptions } from "../write-options.js";
 export type { LocationInput, LocationValue } from "./create-location.js";
 export { createLocation } from "./create-location.js";
 export type { DeleteLocationInput } from "./delete-location.js";

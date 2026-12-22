@@ -3,6 +3,7 @@ import { cidForLex } from "@atproto/lex-cbor";
 import * as signatureDefs from "@hypercerts-org/lexicon/app/certified/signature/defs";
 import { signRecord } from "../signature/sign-record.js";
 import type { Signer } from "../signature/signer.js";
+import { describeValue } from "./describe.js";
 import type { StrongRef } from "./resolve-record-ref.js";
 import { nextTid } from "./tid.js";
 
@@ -27,6 +28,51 @@ export function fixedRecordKey(schema: l.RecordSchema): RecordKeyString | undefi
   return schema.key.startsWith("literal:")
     ? (schema.key.slice("literal:".length) as RecordKeyString)
     : undefined;
+}
+
+/**
+ * Checks a caller-supplied `rkey` against the record's lexicon key rule before any request is sent.
+ * Returns the key when given, or `undefined` when omitted.
+ *
+ * Throws TypeError, naming the rule and the shape of a valid key, for a key the lexicon rejects and
+ * for any key on a record whose key is fixed (`literal:...`). The check reuses the generated
+ * `RecordSchema.keySchema`, which uses the canonical `@atproto/syntax` TID validator for `tid`.
+ */
+export function validateCreateRkey(
+  operation: string,
+  schema: l.RecordSchema,
+  rkey: unknown,
+): RecordKeyString | undefined {
+  if (rkey === undefined) return undefined;
+  const fixed = fixedRecordKey(schema);
+  if (fixed !== undefined) {
+    throw new TypeError(
+      `${operation}: \`rkey\` cannot be set for ${schema.$type}: its lexicon fixes the record key to "${fixed}" (lexicon key rule "${schema.key}"), so fixed-key records do not accept an \`rkey\` override. Omit \`rkey\` and the SDK writes this record at "${fixed}". Nothing was sent.`,
+    );
+  }
+  const expectation = keyRuleExpectation(schema.key);
+  if (typeof rkey !== "string") {
+    throw new TypeError(
+      `${operation}: \`rkey\` must be a string key for ${schema.$type}, but received ${describeValue(rkey)}. The record uses lexicon key rule "${schema.key}", which expects ${expectation}. Nothing was sent.`,
+    );
+  }
+  const result = schema.keySchema.safeValidate(rkey);
+  if (result.success) return result.value as RecordKeyString;
+  throw new TypeError(
+    `${operation}: \`rkey\` ${JSON.stringify(rkey)} is not valid for ${schema.$type} (lexicon key rule "${schema.key}"): expected ${expectation}. Nothing was sent.`,
+    { cause: result.reason },
+  );
+}
+
+function keyRuleExpectation(key: string): string {
+  if (key === "tid") {
+    return 'a valid TID: 13 characters from the base32-sortable alphabet 234567abcdefghijklmnopqrstuvwxyz whose first character is one of 234567abcdefghij (leading bit zero), for example "3k2a4b5c6d7ef"';
+  }
+  if (key === "any") {
+    return 'a valid AT Protocol record key: 1 to 512 characters from a-z, A-Z, 0-9, ".", "_", "~", ":", or "-", and not "." or "..", for example "maearth-12345"';
+  }
+  if (key === "nsid") return 'a valid NSID, for example "com.example.record"';
+  return `a key matching the lexicon's "${key}" record key rule`;
 }
 
 /**

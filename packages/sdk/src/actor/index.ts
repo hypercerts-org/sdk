@@ -12,7 +12,7 @@ export {
   WriteResultMismatchError,
 } from "../errors.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
-export type { WriteOptions } from "../write-options.js";
+export type { CreateOptions, WriteOptions } from "../write-options.js";
 export type { ProfileInput } from "./create-profile.js";
 export { createProfile, ProfileAlreadyExistsError } from "./create-profile.js";
 export type { DeleteProfileInput } from "./delete-profile.js";

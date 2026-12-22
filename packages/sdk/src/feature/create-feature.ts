@@ -18,7 +18,7 @@ import {
   type VocabularyTagInput,
   vocabularyTagKind,
 } from "../tag/build-tag.js";
-import type { WriteOptions } from "../write-options.js";
+import type { CreateOptions } from "../write-options.js";
 
 /** The data of a new `org.hypercerts.entity.feature` record. */
 export interface FeatureInput {
@@ -111,12 +111,21 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  * `description` is a string, a Leaflet document (with `$type: "pub.leaflet.pages.linearDocument"`),
  * or `{ uri }` of an existing record. `createdAt` defaults to the time of the call.
  *
+ * The Feature's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. A
+ * Feature's lexicon key rule is `any`, so a supplied key may be any valid AT Protocol record key;
+ * new tags and locations keep their own keys. An invalid key throws `TypeError` before any request;
+ * a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing record. With
+ * a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while the record
+ * at that key exists (see {@link CreateOptions}).
+ *
  * A new tag's record key is `<category>.<key>`, so the SDK checks first that no such tag exists and
  * throws {@link RecordAlreadyExistsError} if one does. To use an existing tag, pass its `uri`.
  *
  * Everything is created in one write: all the records exist afterwards, or none do. One write holds
  * at most 200 records. The OAuth session needs `create` on the Feature, tag and location
- * collections it writes to.
+ * collections it writes to. On your own repository, a call with `rkey` that creates only the Feature
+ * (no new tags or locations) uses `putRecord`, so the session also needs `update` on
+ * `org.hypercerts.entity.feature`.
  *
  * Files (`Blob` values) are uploaded: a new tag's `referenceDocument` and a new location's
  * `{ blob }`. Blobs are uploaded before the write and are not rolled back if it fails; see
@@ -131,14 +140,15 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  * @param input - The Feature and the records it needs. See {@link FeatureInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the Feature's record key; must be a valid AT Protocol record key (`any` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Feature's URI and CID, and the references of the tags and locations in input
  * order. See {@link CreateFeatureResult}.
  * @throws {@link TypeError} If `input` has an unknown field, a mixed or wrongly typed entry (a
  * `tags` URI that points at another record type, `{ uri }` combined with record fields), a `description` that is none of the three
- * forms or not valid for the lexicon, a tag `category` or `key` with a dot, two new tags with the
- * same key, more new records than one write holds, or any value the lexicons do not allow. The
- * message names the field. Nothing was written. Blobs may already have been uploaded when a lexicon
- * rule rejects a record.
+ * forms or not valid for the lexicon, a tag `category` or `key` with a dot, an invalid `rkey`, two
+ * new tags with the same key, more new records than one write holds, or any value the lexicons do
+ * not allow. The message names the field. Nothing was written. Blobs may already have been
+ * uploaded when a lexicon rule rejects a record.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new tag's key is free. `reason` says whether retrying can help
  * (`"unavailable"`) or not. Nothing was written.
@@ -148,10 +158,18 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
- * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
+ * confirmed refusal writes nothing and leaves the existing record unchanged; an identical keyed
+ * retry on your own repository (same content/CID) is a no-op returning the existing record instead.
+ * After an uncertain CGS answer, this error can be raised after records were written: check
+ * `attempted`.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *
@@ -181,6 +199,17 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  * console.log(feature.uri, feature.tags[0]); // { uri, cid, created: true }
  * ```
  *
+ * @example Choosing the Feature's record key
+ * ```ts
+ * import { createFeature } from "@hypercerts-org/sdk/feature";
+ *
+ * const feature = await createFeature(
+ *   context,
+ *   { title: "Phobjikha restoration zone" },
+ *   { rkey: "maearth-zone-1" }, // any valid record key
+ * );
+ * ```
+ *
  * @example The description can point at an existing record
  * ```ts
  * import { createFeature } from "@hypercerts-org/sdk/feature";
@@ -206,7 +235,7 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
 export async function createFeature(
   context: SDKContext,
   input: FeatureInput,
-  options?: WriteOptions,
+  options?: CreateOptions,
 ): Promise<CreateFeatureResult> {
   return featureResult(await createFeatureTree(context, input, options));
 }

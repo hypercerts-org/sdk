@@ -87,12 +87,15 @@ export class WriteRejectedError extends WriteError {
  * answers for a taken key (HTTP `400`, `InvalidSwap`); they have the same values when the SDK finds
  * the record itself before sending anything, in which case `attempted` is empty.
  *
- * The record can be reused instead: pass its `uri` where the input accepts `{ uri }`.
+ * The record can be reused instead: pass its `uri` where the input accepts `{ uri }`. An identical
+ * keyed retry on the reference PDS (same content, including `createdAt`, so the same CID) is a
+ * harmless no-op that returns the existing record instead of throwing this error.
  *
- * Through the Certified Group Service, a request that got no usable answer is read back, and a
- * record at a created key with another CID is reported as this error. Reading cannot prove the
- * request was refused: it may have landed and the record been changed since. The message then says
- * so, and `attempted` lists every record of the request to check.
+ * Through the Certified Group Service, and on the PDS after an unknown outcome from a batch write
+ * at a caller-supplied key, a request that got no usable answer is read back, and a record at a
+ * created key with another CID is reported as this error. Reading cannot prove the request was
+ * refused: it may have landed and the record been changed since. The message then says so, and
+ * `attempted` lists every record of the request to check.
  */
 export class RecordAlreadyExistsError extends WriteRejectedError {
   override readonly name: string = "RecordAlreadyExistsError";
@@ -128,8 +131,9 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * `deleteOrganization` without `cid` (see below).
  *
  * @remarks
- * The SDK does not retry, and by default calling again is not safe: every record gets a new key,
- * so a second call duplicates every record if the first attempt had succeeded. This covers
+ * The SDK does not retry, and without a supplied `rkey` calling again is not safe: every record
+ * gets a new key, so a second call duplicates every record if the first attempt had succeeded. This
+ * covers
  * `createActivity`, `createRights`, `createContribution`, `createContributorInformation`,
  * `createLocation`, `createWorkScopeTag`, `createFeature`, `createCollection`, `createProject`,
  * `updateCollection`, `addCollectionItems`,
@@ -148,16 +152,24 @@ export class RecordAlreadyExistsError extends WriteRejectedError {
  * supporting records (new locations, tags or Activities) again under new keys. Read the record
  * with `com.atproto.repo.getRecord` first.
  *
+ * Every create operation called with a supplied `rkey` is safe to repeat while the record at that
+ * key exists: an atomic create either creates all its records or fails with
+ * {@link RecordAlreadyExistsError} because the record at that key exists, most likely from the
+ * first attempt. If that record was deleted in between, a retry creates new supporting records next
+ * to those the first attempt wrote. Check that URI and compare its CID with `attempted` before
+ * relying on the records (see {@link CreateOptions}).
+ *
  * `deleteProfile` and `deleteOrganization` are safe to repeat only when called with `cid`. Without
  * it, if the first attempt deleted the record and another writer has since created a new one at
  * `self`, a repeat deletes that one too. Read the record with `com.atproto.repo.getRecord` first and
  * pass its `cid` only if you intend to delete that version.
  *
  * Calling again is safe for these, because they only create what is absent:
- * - `createProfile` and `createVocabularyTag`: their keys are fixed or decided by their data. A
- *   retry either creates the record or is refused because it exists, most likely from the first
- *   attempt. For `createVocabularyTag`, such a refusal only shows that one key is taken, so check
- *   each URI in `attempted`; a retry that races the first write can throw this error again.
+ * - `createProfile` and `createVocabularyTag`: their keys are fixed or chosen by the call (a
+ *   vocabulary tag's `<category>.<key>`, or a supplied `rkey`). A retry either creates the record
+ *   or is refused because it exists, most likely from the first attempt. For `createVocabularyTag`,
+ *   such a refusal only shows that one key is taken, so check each URI in `attempted`; a retry that
+ *   races the first write can throw this error again.
  * - `createOrganization`: it reads its organization, which has a fixed key, before every attempt,
  *   so a retry either creates everything or is refused because the organization exists.
  * - `deleteActivity`, `deleteProject`, `deleteCollection`, `deleteBadgeAward`,

@@ -1,5 +1,5 @@
 import type { SDKContext } from "../context.js";
-import type { WriteOptions } from "../write-options.js";
+import type { CreateOptions } from "../write-options.js";
 import { createBuildContext } from "./build-context.js";
 import type { RecordKind } from "./record-kind.js";
 import type { StrongRef } from "./resolve-record-ref.js";
@@ -19,11 +19,12 @@ import { submitCreateOnly, submitWrites } from "./submit-writes.js";
  * every record its reference fields point at under the same field names (see `referencedResults`).
  * `TResult` is the public result type of the caller, which declares the same shape.
  *
- * A record that is the only one the call creates and has a key the input decided (a profile's
- * `self`, a vocabulary tag's `<category>.<key>`) is written with `submitCreateOnly`, so an existing
- * record is reported instead of overwritten, even when two calls race. Through CGS that write first
- * reads the key, which can throw RecordResolutionError after the uploads. Everything else is written
- * with `submitWrites` in one request, after checking that no new record's chosen key is taken.
+ * A record that is the only one the call creates and has a key the input or the caller decided (a
+ * profile's `self`, a vocabulary tag's `<category>.<key>`, or a supplied `rkey`) is written with
+ * `submitCreateOnly`, so an existing record is reported instead of overwritten, even when two calls
+ * race. Through CGS that write first reads the key, which can throw RecordResolutionError after the
+ * uploads. Everything else is written with `submitWrites` in one request, after checking that no
+ * new record's chosen key is taken.
  *
  * The creator throws TypeError for invalid input or more records than one write holds, and what
  * the reads and the writes throw.
@@ -34,23 +35,44 @@ export function creatorOf<T extends { createdAt?: string | undefined }, TResult>
 ): StandaloneCreator<T, TResult> {
   return async (context, input, options) => {
     const build = createBuildContext(context, operation, options);
-    const root = planNew(build, "input", kind, input);
+    const root = planNew(build, "input", kind, input, options?.rkey);
     const { created, refOf, fresh, createOnly } = await prepareSlots(build, [root], {
       createOnly: true,
     });
     const records = [...created.values()];
     const [only] = records;
+    const topLevel = created.get(root);
     if (createOnly && only !== undefined) {
-      await submitCreateOnly(build, only);
+      await submitCreateOnly(
+        build,
+        only,
+        options?.rkey === undefined
+          ? undefined
+          : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON },
+      );
     } else {
-      // Calling again cannot duplicate records when every one has a key the input decided.
-      const retrySafe = fresh.every((slot) => slot.choice.key !== undefined);
-      await submitWrites(build, records, { retrySafe });
+      const allKeysChosen = fresh.every((slot) => slot.choice.key !== undefined);
+      // A caller-supplied key makes an atomic create safe to repeat: if the first attempt landed,
+      // the key is taken, so a retry stops before writing anything.
+      const retrySafe = allKeysChosen || options?.rkey !== undefined;
+      const retrySafeReason = options?.rkey === undefined ? undefined : RKEY_RETRY_SAFE_REASON;
+      await submitWrites(build, records, {
+        retrySafe,
+        ...(retrySafeReason === undefined ? {} : { retrySafeReason }),
+        ...(options?.rkey === undefined || topLevel === undefined ? {} : { suppliedKey: topLevel }),
+      });
     }
 
     return resultOf(root, created, refOf);
   };
 }
+
+/**
+ * Why a call with a supplied `rkey` is safe to repeat after an unknown outcome: the top-level key
+ * is chosen, so the call either creates everything or fails because that key is taken.
+ */
+export const RKEY_RETRY_SAFE_REASON =
+  "the record at the supplied `rkey` is only created if absent, so the call either creates everything or fails because a record already exists at that key";
 
 /**
  * Like `creatorOf`, but the top-level result is the new record's `StrongRef` with no `created`
@@ -92,5 +114,5 @@ export function standaloneCreatorOf<T extends { createdAt?: string | undefined }
 export type StandaloneCreator<T, TResult = StrongRef> = (
   context: SDKContext,
   input: T,
-  options?: WriteOptions,
+  options?: CreateOptions,
 ) => Promise<TResult>;

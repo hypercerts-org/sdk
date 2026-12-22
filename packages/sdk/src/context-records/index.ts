@@ -21,7 +21,7 @@ export type {
   VocabularyTagEntryResult,
   VocabularyTagInput,
 } from "../tag/build-tag.js";
-export type { WriteOptions } from "../write-options.js";
+export type { CreateOptions, WriteOptions } from "../write-options.js";
 export type { KeptContentBlob, UpdateContentItem } from "./content-patch.js";
 export {
   type AcknowledgementInput,

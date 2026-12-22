@@ -4,6 +4,7 @@
 // and likes and reposts (`app.certified.feed.*`), with the operations that undo them.
 
 export {
+  RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,
   ServiceAuthError,
@@ -14,7 +15,7 @@ export {
   WriteResultMismatchError,
 } from "../errors.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
-export type { WriteOptions } from "../write-options.js";
+export type { CreateOptions, WriteOptions } from "../write-options.js";
 export type {
   ActionOptions,
   FollowAccountInput,

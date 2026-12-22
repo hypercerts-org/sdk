@@ -1,4 +1,4 @@
-import { l } from "@atproto/lex";
+import { l, type RecordKeyString } from "@atproto/lex";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
@@ -89,6 +89,8 @@ interface PreparedProject {
   readonly writes: readonly PreparedRecord[];
   /** What the caller gets back once the writes are committed. */
   readonly result: CreateProjectResult;
+  /** Whether the only new record has a chosen key and must be written with `putRecord` if absent. */
+  readonly createOnly: boolean;
 }
 
 // The lexicon's limit on `items`, checked here so that messages name `activities` as the caller
@@ -142,19 +144,31 @@ const ACTIVITY_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export async function prepareProject(
   build: BuildContext,
   value: unknown,
+  rkey?: RecordKeyString,
 ): Promise<PreparedProject> {
   const { collection, hasDefaultActivity } = readProject(build, value);
-  const planned = planCollection(build, "input", collection, {
-    items: "input.activities",
-    uri: "activity.uri",
-    // The default Activity's image is the Project's banner.
-    activityImage: (index) => (hasDefaultActivity && index === 0 ? "input.banner" : undefined),
+  const planned = planCollection(
+    build,
+    "input",
+    collection,
+    {
+      items: "input.activities",
+      uri: "activity.uri",
+      // The default Activity's image is the Project's banner.
+      activityImage: (index) => (hasDefaultActivity && index === 0 ? "input.banner" : undefined),
+    },
+    rkey,
+  );
+  // Reads and key checks first, then uploads: an unreadable URI or a taken key fails before
+  // anything is uploaded.
+  const { created, refOf, createOnly } = await prepareSlots(build, [planned.slot], {
+    checkKeys: true,
+    createOnly: true,
   });
-  // Reads before uploads: an unreadable URI or a taken tag key fails before anything is uploaded.
-  const { created, refOf } = await prepareSlots(build, [planned.slot], { checkKeys: true });
   return {
     writes: [...created.values()],
     result: projectResult(planned.result(created, refOf)),
+    createOnly,
   };
 }
 

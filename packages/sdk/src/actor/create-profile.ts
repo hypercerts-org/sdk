@@ -7,7 +7,7 @@ import { optionalMedia, optionalText } from "../internal/input.js";
 import { type MediaInputValue, mediaTransform } from "../internal/media.js";
 import { type RecordKind, recordKind } from "../internal/record-kind.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
-import type { WriteOptions } from "../write-options.js";
+import type { CreateOptions } from "../write-options.js";
 
 /** The data of the `app.certified.actor.profile` record of an account. */
 export interface ProfileInput {
@@ -82,6 +82,9 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * other throws {@link ProfileAlreadyExistsError}. This was verified against the reference PDS
  * only; another implementation that ignores `swapRecord: null` would overwrite.
  *
+ * The profile has the fixed key `self` (lexicon key rule `literal:self`), so `options.rkey` is not
+ * accepted: supplying any `rkey` throws `TypeError` before any request is sent.
+ *
  * Because it uses `putRecord`, an OAuth session needs both the `create` and the `update`
  * permission on `app.certified.actor.profile` (for example the scope
  * `repo:app.certified.actor.profile?action=create&action=update`): the PDS checks both for a
@@ -105,12 +108,13 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * @param input - The profile's data. See {@link ProfileInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: not accepted; the profile's key is fixed to `self`.
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field, a `TypedBlobRef` whose MIME type or
- * size the target field does not allow, or a value the lexicon does not
- * allow, for example more than three `langs` or an avatar that is not a JPEG, PNG or WebP image.
- * Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects the
- * record.
+ * size the target field does not allow, a value the lexicon does not allow, for example more than
+ * three `langs` or an avatar that is not a JPEG, PNG or WebP image, or `rkey` is supplied (the
+ * profile's key is fixed to `self`). Nothing was written. Blobs may already have been uploaded when
+ * a lexicon rule rejects the record.
  * @throws {@link RecordResolutionError} For organization writes through CGS, if the organization's
  * PDS cannot be found or the SDK cannot check whether the organization already has a profile.
  * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written, but the
@@ -148,6 +152,14 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * console.log(profile.uri); // at://<did>/app.certified.actor.profile/self
  * ```
  *
+ * @example A fixed-key record rejects `rkey`
+ * ```ts
+ * import { createProfile } from "@hypercerts-org/sdk/actor";
+ *
+ * // TypeError: the profile's lexicon fixes its key to self.
+ * await createProfile(context, { displayName: "Alice" }, { rkey: "alice" });
+ * ```
+ *
  * @example Calling it twice does not update the profile
  * ```ts
  * import { createProfile, ProfileAlreadyExistsError } from "@hypercerts-org/sdk/actor";
@@ -164,7 +176,7 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
 export async function createProfile(
   context: SDKContext,
   input: ProfileInput,
-  options?: WriteOptions,
+  options?: CreateOptions,
 ): Promise<StrongRef> {
   try {
     return await createStandaloneProfile(context, input, options);

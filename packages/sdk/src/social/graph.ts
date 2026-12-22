@@ -37,8 +37,10 @@ const followEntityAction: SocialAction<RecordActionInput> = {
  * @remarks
  * `subject.did` is the account being followed, a plain DID stored as given. It is never looked up:
  * ATProto lets a DID dangle, so the SDK does not check that the account exists or has a Certified
- * profile. The record key is a new TID chosen by the SDK, and `createdAt` defaults to the time of
- * the call.
+ * profile. The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the
+ * lexicon key rule is `tid`, so a supplied key must be a valid TID; an invalid key throws
+ * `TypeError` before any request, and a taken key throws `RecordAlreadyExistsError` without
+ * overwriting the existing record), and `createdAt` defaults to the time of the call.
  *
  * Nothing is deduplicated: calling this again for an account that is already followed creates a
  * second follow record. {@link unfollowAccount} deletes only the record whose URI it is given, so
@@ -53,10 +55,15 @@ const followEntityAction: SocialAction<RecordActionInput> = {
  * {@link FollowAccountInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the follow's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.did` that is not a DID (a
- * handle, for example), a `via.uri` that is not a record URI, or a `createdAt` the lexicon rejects.
- * Nothing was written.
+ * handle, for example), a `via.uri` that is not a record URI, an invalid `rkey`, or a `createdAt`
+ * the lexicon rejects. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If the `via` record cannot be read. `reason` says whether
  * retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -66,8 +73,11 @@ const followEntityAction: SocialAction<RecordActionInput> = {
  * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx), for example because
  * the session may not create `app.certified.graph.follow` records.
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not
+ * safe to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling
+ * again is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *
@@ -174,8 +184,10 @@ export const unfollowAccount = deleterOf<UnfollowAccountInput>(
  * stored as given and never read: ATProto lets a URI dangle, so the SDK does not check that the
  * record exists, and a follow of a record that is missing, private or of an unknown Lexicon is
  * created all the same. (A like or a repost differs: see {@link like}, which stores a CID and so
- * pins the version it read.) The record key is a new TID chosen by the SDK, and `createdAt`
- * defaults to the time of the call.
+ * pins the version it read.) The record key is a new TID chosen by the SDK, or `options.rkey` when
+ * supplied (the lexicon key rule is `tid`, so a supplied key must be a valid TID; an invalid key
+ * throws `TypeError` before any request, and a taken key throws `RecordAlreadyExistsError` without
+ * overwriting the existing record), and `createdAt` defaults to the time of the call.
  *
  * Nothing is deduplicated: calling this again for the same record creates a second follow.
  * {@link unfollowEntity} deletes only the record whose URI it is given, so each duplicate has to be
@@ -190,10 +202,15 @@ export const unfollowAccount = deleterOf<UnfollowAccountInput>(
  * {@link RecordActionInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the follow's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
- * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, or a
- * `createdAt` the lexicon rejects. Nothing was written.
+ * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, an
+ * invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If the `via` record cannot be read. `reason` says whether
  * retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -202,8 +219,11 @@ export const unfollowAccount = deleterOf<UnfollowAccountInput>(
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not
+ * safe to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling
+ * again is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *

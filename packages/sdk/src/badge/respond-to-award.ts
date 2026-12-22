@@ -6,17 +6,19 @@ import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import type { SDKContext } from "../context.js";
 import { PermissionError, RecordResolutionError } from "../errors.js";
 import { describeWrittenRepo, prepareChecked, startCall } from "../internal/build-context.js";
+import { RKEY_RETRY_SAFE_REASON } from "../internal/create-record.js";
 import { describeError } from "../internal/describe.js";
 import { compact, optionalText, strictObject, weightString } from "../internal/input.js";
+import { validateCreateRkey } from "../internal/prepare-record.js";
 import {
   assertRecordUriOfType,
   parseRecordUri,
   readRecord,
   type StrongRef,
 } from "../internal/resolve-record-ref.js";
-import type { ExistingRecord } from "../internal/slots.js";
-import { submitWrites } from "../internal/submit-writes.js";
-import type { WriteOptions } from "../write-options.js";
+import { assertCreateKeyFree, type ExistingRecord } from "../internal/slots.js";
+import { submitCreateOnly, submitWrites } from "../internal/submit-writes.js";
+import type { CreateOptions } from "../write-options.js";
 
 const OPERATION = "respondToBadgeAward";
 
@@ -107,6 +109,14 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * exactly as given: `"007.50"` stays `"007.50"`. It must be a positive decimal number, as elsewhere
  * in the SDK. `createdAt` defaults to the time of the call.
  *
+ * The response's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. A
+ * response's lexicon key rule is `tid`, so a supplied key must be a valid TID. An invalid key throws
+ * `TypeError` before any request; a taken key throws {@link RecordAlreadyExistsError} without
+ * overwriting the existing response. With a supplied `rkey`, calling again after
+ * {@link WriteOutcomeUnknownError} is safe while the record at that key exists (see
+ * {@link CreateOptions}). On your own repository, a keyed response writes one record with
+ * `putRecord`, so the OAuth session also needs `update` on `app.certified.badge.response`.
+ *
  * Nothing is deduplicated or overwritten: every call creates a response under a new record key, so
  * responding twice, even with a different answer, leaves two responses. The SDK does not check for
  * an earlier response; how to read several responses to one award is up to the consumer. To undo a
@@ -118,11 +128,16 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * @param input - The award, the answer and an optional weight. See {@link RespondToBadgeAwardInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the response's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new response's URI and CID.
  * @throws {@link TypeError} If `award.uri` is not `at://<did>/app.certified.badge.award/<rkey>`, if
  * `response` is not `"accepted"` or `"rejected"`, if `weight` is given with a rejected response or
- * is not a positive decimal number of at most 50 characters, if `input` has an unknown field, or if
- * a value is not allowed by the lexicon. Nothing was written.
+ * is not a positive decimal number of at most 50 characters, if `rkey` is invalid, if `input` has
+ * an unknown field, or if a value is not allowed by the lexicon. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link PermissionError} If the repository written to is not the award's recipient.
  * Nothing was written.
  * @throws {@link RecordResolutionError} If the award cannot be read, is not a valid
@@ -133,8 +148,11 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *
@@ -151,6 +169,17 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * console.log(response.uri, response.cid);
  * ```
  *
+ * @example Choosing the response's record key
+ * ```ts
+ * import { respondToBadgeAward } from "@hypercerts-org/sdk/badge";
+ *
+ * await respondToBadgeAward(
+ *   context,
+ *   { award: { uri: "at://did:plc:issuer/app.certified.badge.award/3k2a4b5c6d7e8" }, response: "accepted" },
+ *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws TypeError
+ * );
+ * ```
+ *
  * @example Rejecting an award
  * ```ts
  * import { respondToBadgeAward } from "@hypercerts-org/sdk/badge";
@@ -164,9 +193,10 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
 export async function respondToBadgeAward(
   context: SDKContext,
   input: RespondToBadgeAwardInput,
-  options?: WriteOptions,
+  options?: CreateOptions,
 ): Promise<StrongRef> {
   const { build, parsed } = startCall(context, OPERATION, inputSchema, input, options);
+  const rkey = validateCreateRkey(OPERATION, response.main, options?.rkey);
   assertAwardUri(parsed.award.uri);
 
   const stored = await readRecord(context, parsed.award.uri, OPERATION);
@@ -185,6 +215,7 @@ export async function respondToBadgeAward(
     );
   }
 
+  if (rkey !== undefined) await assertCreateKeyFree(build, response.main.$type, rkey);
   const record = await prepareChecked(
     build,
     "the response",
@@ -195,7 +226,15 @@ export async function respondToBadgeAward(
       weight: parsed.weight,
       createdAt: (parsed.createdAt ?? build.createdAt) as DatetimeString,
     }),
+    rkey,
   );
-  await submitWrites(build, [record]);
+  if (rkey !== undefined) {
+    await submitCreateOnly(build, record, {
+      retrySafe: true,
+      retrySafeReason: RKEY_RETRY_SAFE_REASON,
+    });
+  } else {
+    await submitWrites(build, [record]);
+  }
   return record.ref;
 }

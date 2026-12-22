@@ -2,6 +2,8 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
+Create functions accept `{ rkey }`, a TID for these records; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). On your own repository, a single-record keyed create uses `putRecord` and needs both `create` and `update` OAuth permission on that collection; calls that create supporting records in one batch use `applyWrites` and need only `create`.
+
 | Function                | Creates                                  | Returns (a field only when the input had it)                      |
 | ----------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
 | `createAttachment`      | `org.hypercerts.context.attachment`      | `{ uri, cid, subjects?, location?, description?, tags? }`       |
@@ -150,7 +152,7 @@ Not supported: `shortDescriptionFacets` (on `createAttachment`) and `commentFace
 
 ## Failures
 
-Input errors, unresolved or wrongly typed `{ uri }` records and Blob/`TypedBlobRef` values the lexicon limits reject fail before any record is written; media-limit errors fail before any read or upload, existing `{ uri }` records are read before files upload, and files are uploaded only after those reads succeed. A record the lexicon rejects is found at build time, after files may be uploaded. See [Handle failures](../SKILL.md#6-handle-failures) for the write errors. After `WriteOutcomeUnknownError` the primary record is last in `attempted`, and calling again would create new records under new keys: check the URIs first.
+Input errors, unresolved or wrongly typed `{ uri }` records and Blob/`TypedBlobRef` values the lexicon limits reject fail before any record is written; media-limit errors fail before any read or upload, existing `{ uri }` records are read before files upload, and files are uploaded only after those reads succeed. A record the lexicon rejects is found at build time, after files may be uploaded. See [Handle failures](../SKILL.md#6-handle-failures) for the write errors. After `WriteOutcomeUnknownError` the primary record is last in `attempted`. Without `rkey`, calling again would create new records under new keys: check the URIs first. With a supplied `rkey`, a retry is safe while the primary record exists at that key: it either creates everything or fails with `RecordAlreadyExistsError`; if that record was deleted in between, a retry writes new supporting records too. Compare the primary record's stored CID with the primary entry of `attempted` (and every other entry) before treating the records as created.
 
 Files (`content`, a new tag's `referenceDocument`, a new location's `{ blob }`) are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A `TypedBlobRef` in any media field reuses a blob already in the target repository, is validated against the field's limits, and skips the upload (same-repo reuse only; a missing blob surfaces the PDS/CGS write error). In `updateAttachment`/`updateEvaluation`, `content` entries may also be `TypedBlobRef`s; `{ blobCid }` still preserves a stored entry.
 

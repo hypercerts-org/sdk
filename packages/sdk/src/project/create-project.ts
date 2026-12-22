@@ -1,7 +1,8 @@
 import type { SDKContext } from "../context.js";
 import { createBuildContext } from "../internal/build-context.js";
-import { submitWrites } from "../internal/submit-writes.js";
-import type { WriteOptions } from "../write-options.js";
+import { RKEY_RETRY_SAFE_REASON } from "../internal/create-record.js";
+import { submitCreateOnly, submitWrites } from "../internal/submit-writes.js";
+import type { CreateOptions } from "../write-options.js";
 import { type CreateProjectResult, type ProjectInput, prepareProject } from "./build-project.js";
 
 const OPERATION = "createProject";
@@ -38,6 +39,15 @@ const OPERATION = "createProject";
  * the upload. Same-repository reuse only: no cross-repository fetch or copy is attempted, and a
  * missing blob surfaces the underlying PDS/CGS write error.
  *
+ * The Project's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. A
+ * Project's lexicon key rule is `tid`, so a supplied key must be a valid TID; the Activities and
+ * other records it creates keep their own keys. An invalid key throws `TypeError` before any
+ * request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
+ * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while
+ * the record at that key exists (see {@link CreateOptions}). On your own repository, a call with
+ * `rkey` that creates only the Project uses `putRecord`, so the OAuth session also needs `update` on
+ * `org.hypercerts.collection`.
+ *
  * Order: validate input, count records, read existing records and tag keys, upload blobs, build,
  * write. Input, media-limit and read errors stop before any upload; a lexicon rule that rejects a
  * record is found at build time, after files may have uploaded. Uploaded blobs are not rolled
@@ -47,12 +57,17 @@ const OPERATION = "createProject";
  * @param input - The Project and its Activities. See {@link ProjectInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the Project's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Project's URI and CID, and what was created or reused. See
  * {@link CreateProjectResult}.
  * @throws {@link TypeError} If the input is not valid (the message names the field), including an
- * empty `activities` or a `TypedBlobRef` whose MIME type or size the target field does not allow.
- * Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written.
+ * empty `activities`, a `TypedBlobRef` whose MIME type or size the target field does not allow,
+ * or an invalid `rkey`. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
+ * confirmed refusal writes nothing and leaves the existing record unchanged; an identical keyed
+ * retry on your own repository (same content/CID) is a no-op returning the existing record instead.
+ * After an uncertain CGS answer, this error can be raised after records were written: check
+ * `attempted`.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
  * can help (`"unavailable"`) or not. Nothing was written.
@@ -62,8 +77,12 @@ const OPERATION = "createProject";
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link WriteRejectedError} If the PDS rejected the write. Nothing was created.
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys. `attempted` lists the new records, Project last.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records. `attempted` lists the new records, Project last.
  *
  * @example A Project with the default Activity
  * ```ts
@@ -75,6 +94,18 @@ const OPERATION = "createProject";
  *   shortDescription: "Restoring the valley's forests and wetlands.",
  * });
  * console.log(project.uri, project.activities[0].uri);
+ * ```
+ *
+ * @example Setting the Project's record key
+ * ```ts
+ * import { createProject } from "@hypercerts-org/sdk/project";
+ *
+ * const project = await createProject(
+ *   context,
+ *   { title: "Phobjikha valley restoration", shortDescription: "Restoring forests." },
+ *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws TypeError
+ * );
+ * console.log(project.uri); // at://<did>/org.hypercerts.collection/3k2a4b5c6d7ef
  * ```
  *
  * @example New and existing Activities, with weights
@@ -96,10 +127,32 @@ const OPERATION = "createProject";
 export async function createProject(
   context: SDKContext,
   input: ProjectInput,
-  options?: WriteOptions,
+  options?: CreateOptions,
 ): Promise<CreateProjectResult> {
   const build = createBuildContext(context, OPERATION, options);
-  const { writes, result } = await prepareProject(build, input);
-  await submitWrites(build, writes);
+  const { writes, result, createOnly } = await prepareProject(build, input, options?.rkey);
+  const [only] = writes;
+  const topLevel = writes[writes.length - 1];
+  if (createOnly && only !== undefined && writes.length === 1) {
+    await submitCreateOnly(
+      build,
+      only,
+      options?.rkey === undefined
+        ? undefined
+        : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON },
+    );
+  } else {
+    await submitWrites(
+      build,
+      writes,
+      options?.rkey === undefined || topLevel === undefined
+        ? undefined
+        : {
+            retrySafe: true,
+            retrySafeReason: RKEY_RETRY_SAFE_REASON,
+            suppliedKey: topLevel,
+          },
+    );
+  }
   return result;
 }

@@ -34,6 +34,12 @@ export interface SubmitOptions {
    * without a final period. Absent: the message says every record has a fixed key.
    */
   readonly retrySafeReason?: string;
+  /**
+   * The top-level record created at the caller-supplied `rkey`. Used after an unknown batch outcome
+   * to report a key another writer took as {@link RecordAlreadyExistsError} when the stored CID
+   * differs from the one this call computed.
+   */
+  readonly suppliedKey?: PreparedRecord | undefined;
 }
 
 /**
@@ -122,6 +128,7 @@ export function submitWrites(
     ...commitGuardOf(build, options.swapCommit),
     retrySafe: options.retrySafe,
     retrySafeReason: options.retrySafeReason,
+    suppliedKey: options.suppliedKey,
   });
 }
 
@@ -132,8 +139,9 @@ export function submitWrites(
  * creates the record or is refused because it exists. Pass `retrySafe: false` when the caller's
  * operation is not safe to repeat even so: the singleton upserts (`updateProfile`,
  * `updateOrganization`) would read a record the first attempt created and apply their patch to it
- * again, so their unknown-outcome advice must not say a retry is safe. For the boundaries, see
- * `pdsTarget`.
+ * again, so their unknown-outcome advice must not say a retry is safe. Pass `retrySafeReason` when
+ * retry safety comes from a caller-supplied `rkey` instead of a fixed key, so the advice names that
+ * key rather than a fixed key. For the boundaries, see `pdsTarget`.
  *
  * Throws RecordAlreadyExistsError when the key is taken, and otherwise WriteRejectedError,
  * WriteOutcomeUnknownError or WriteResultMismatchError.
@@ -141,7 +149,7 @@ export function submitWrites(
 export function submitCreateOnly(
   build: BuildContext,
   record: PreparedRecord,
-  options?: { readonly retrySafe?: boolean },
+  options?: { readonly retrySafe?: boolean; readonly retrySafeReason?: string | undefined },
 ): Promise<void> {
   return build.target.submit({
     creates: [record],
@@ -149,6 +157,7 @@ export function submitCreateOnly(
     createOnly: true,
     ...commitGuardOf(build),
     retrySafe: options?.retrySafe,
+    retrySafeReason: options?.retrySafeReason,
   });
 }
 

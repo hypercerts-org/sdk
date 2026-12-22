@@ -83,6 +83,13 @@ export interface WritePlan extends CommitGuard {
    * in its outcome-unknown message, with `retrySafe`.
    */
   readonly retrySafeReason?: string | undefined;
+  /**
+   * The top-level record created at a caller-supplied `rkey`, when the call creates more than one
+   * record and writes them in a batch. After an unknown outcome, the PDS target reads this key
+   * back: the PDS answers a taken key on `applyWrites` with HTTP 500, so a record with another CID
+   * there is reported as `RecordAlreadyExistsError` instead of leaving the outcome unknown.
+   */
+  readonly suppliedKey?: PreparedRecord | undefined;
 }
 
 /** The record `WriteTarget.delete` removes, and the version it must still have, if known. */
@@ -272,35 +279,68 @@ async function submitApplyWrites(
     updated: updates.map((record) => record.ref),
     ...commitOf(plan),
   };
-  return submitRequest(
-    operation,
-    request,
-    async () => {
-      const response = await context.client.applyWrites(
-        () => [
-          ...creates.map(({ collection, rkey, value }) => ({
-            $type: "com.atproto.repo.applyWrites#create" as const,
-            collection,
-            rkey,
-            value,
-          })),
-          ...updates.map(({ collection, rkey, value }) => ({
-            $type: "com.atproto.repo.applyWrites#update" as const,
-            collection,
-            rkey,
-            value,
-          })),
-        ],
-        {
-          repo: did,
-          ...(plan.swapCommit === undefined ? {} : { swapCommit: plan.swapCommit }),
-        },
-      );
-      return response.body.results;
-    },
-    plan.retrySafe ?? false,
-    plan.retrySafeReason,
-  );
+  try {
+    await submitRequest(
+      operation,
+      request,
+      async () => {
+        const response = await context.client.applyWrites(
+          () => [
+            ...creates.map(({ collection, rkey, value }) => ({
+              $type: "com.atproto.repo.applyWrites#create" as const,
+              collection,
+              rkey,
+              value,
+            })),
+            ...updates.map(({ collection, rkey, value }) => ({
+              $type: "com.atproto.repo.applyWrites#update" as const,
+              collection,
+              rkey,
+              value,
+            })),
+          ],
+          {
+            repo: did,
+            ...(plan.swapCommit === undefined ? {} : { swapCommit: plan.swapCommit }),
+          },
+        );
+        return response.body.results;
+      },
+      plan.retrySafe ?? false,
+      plan.retrySafeReason,
+    );
+  } catch (error) {
+    if (error instanceof WriteOutcomeUnknownError && plan.suppliedKey !== undefined) {
+      throw await classifySuppliedKeyCollision(context, did, operation, plan.suppliedKey, error);
+    }
+    throw error;
+  }
+}
+
+// The PDS answers a taken key on `applyWrites` with HTTP 500, which is otherwise an unknown outcome.
+// For a caller-supplied top-level key, read it back: a record there with another CID means the key
+// was taken and the batch was most likely refused. The unknown outcome stays the cause so the message
+// does not promise that nothing was written.
+async function classifySuppliedKeyCollision(
+  context: SessionContext,
+  did: DidString,
+  operation: string,
+  record: PreparedRecord,
+  unknown: WriteOutcomeUnknownError,
+): Promise<Error> {
+  let stored: StrongRef | undefined;
+  try {
+    stored = await recordExists(context.client, did, record.collection, record.rkey);
+  } catch {
+    return unknown;
+  }
+  if (stored === undefined || stored.cid === record.ref.cid) return unknown;
+  return toAlreadyExists(operation, record.ref.uri, {
+    attempted: unknown.attempted,
+    status: 400,
+    code: "InvalidSwap",
+    cause: unknown,
+  });
 }
 
 async function submitGuardedUpdate(
@@ -371,6 +411,7 @@ async function submitCreateOnly(
         return [response.body];
       },
       plan.retrySafe ?? true,
+      plan.retrySafeReason,
     );
   } catch (error) {
     if (!(error instanceof WriteRejectedError && error.code === "InvalidSwap")) throw error;

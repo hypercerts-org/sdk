@@ -2,6 +2,8 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup and error handling, [activity.md](activity.md) for an `activity` entry, [tag.md](tag.md) / [location.md](location.md) for tags and locations and [collection.md](collection.md) for Collections in general (a Project is a Collection of type `project`). Every example assumes `context` from `createSDKContext`.
 
+`createProject` accepts `{ rkey }`, which must be a TID; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey).
+
 Create a project with `createProject`. An Activity on its own may not show up or work in other apps in the ecosystem; apps expect a project (a collection with type `project` that holds its activities). That is why `createProject` exists.
 
 Four operations: `createProject` creates a **new** Project with its Activities; `updateProject` updates an existing Project's metadata and/or `activities` (verifying `type: "project"`); `addActivityToProject` appends an Activity (new or existing) to a Project that **already exists**; `deleteProject` deletes an existing Project (verifying `type: "project"`). For Features, child Collections or another `type`, use `@hypercerts-org/sdk/collection`.
@@ -48,7 +50,7 @@ project.activities[1]; // { uri, cid, created: false }
 - `location`, `tags`, `description`, `avatar`, `banner`, `langs`, `shortDescriptionFacets` and `createdAt` work as in `createCollection` ([collection.md](collection.md)). A new tag's key is `<category>.<key>`: a taken key throws `RecordAlreadyExistsError` before anything is uploaded or written.
 - The result mirrors the input: `result.activities[i]`, `result.tags[i]`, `result.location` and, for a `description: { uri }`, `result.description` say what was created (`created: true`) or reused (`created: false`). `activities[i].created` is `true` when this call created the Activity, the default one included, and `false` for an existing one passed by `uri`. Narrow an Activity on `created` to reach its nested results (`locations`, `contributors`, ...).
 - One write holds at most 200 records, the Project and every nested Activity, location and tag included. A bigger call throws a `TypeError` before anything is read or uploaded; it is never split. Create some records first and pass their `uri`.
-- The session needs `create` on every collection the call writes to.
+- The session needs `create` on every collection the call writes to. On your own repository, when `rkey` is supplied and the Project is the only new record, the write is one `putRecord`, so the OAuth session also needs `update` on `org.hypercerts.collection`.
 
 ### The default Activity
 
@@ -72,7 +74,7 @@ An Activity allows less than a Project, and the SDK never shortens a value to fi
 
 Validate all input and media limits and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad entry, a wrong record type, a value the default Activity cannot hold, too many records, or a Blob/`TypedBlobRef` the image limits reject fails with `TypeError` before any read or upload; an unreadable `{ uri }`, or a new tag's key that cannot be checked, fails with `RecordResolutionError`. A record the lexicon rejects is only found when that record is built, so files may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). Messages name the field as you passed it, for example `input.activities[1].activity.title`.
 
-Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteOutcomeUnknownError`, `attempted` lists every new record, children before the records that point at them, the Project **last**. The write is all-or-nothing, so check the Project with `getRecord`; if it exists, everything does. **Do not retry blindly**: it would create every record, the default Activity included, again under new keys.
+Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteOutcomeUnknownError`, `attempted` lists every new record, children before the records that point at them, the Project **last**. The write is all-or-nothing, so read the Project with `getRecord` and compare its CID with the Project entry of `attempted`, plus every other entry in `attempted`, before treating the records as created; mere existence at the key is inconclusive when another call may have used the same `rkey`. Without `rkey`, **do not retry blindly**: it would create every record, the default Activity included, again under new keys. With a supplied `rkey`, a retry is safe while the Project exists at that key: it either creates everything or fails with `RecordAlreadyExistsError`; if that record was deleted in between, a retry writes new supporting records too.
 
 ### `ProjectInput`
 

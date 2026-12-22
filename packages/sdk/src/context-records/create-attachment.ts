@@ -128,7 +128,10 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  * about other records, together with the location and tags it needs, in one atomic write.
  *
  * @remarks
- * The record key is a new TID chosen by the SDK, and `createdAt` defaults to the time of the call.
+ * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
+ * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
+ * record), and `createdAt` defaults to the time of the call.
  *
  * `subjects` is optional and is not limited to Activities: each entry is `{ uri }` of an existing
  * record of any type. The SDK reads each one for its current CID and stores a strong reference
@@ -149,7 +152,9 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  *
  * Everything is created in one write: all the records exist afterwards, or none do. An attachment
  * with no new location or tag is a write of one record. One write holds at most 200 records. The
- * OAuth session needs `create` on the attachment, tag and location collections it writes to.
+ * OAuth session needs `create` on the attachment, tag and location collections it writes to. On your
+ * own repository, a call with `rkey` that creates only the Attachment uses `putRecord`, so the
+ * session also needs `update` on `org.hypercerts.context.attachment`.
  *
  * Files (`Blob` or `File` values) are uploaded: the `content` entries, a new tag's
  * `referenceDocument` and a new location's `{ blob }`. Blobs are uploaded before the write and are
@@ -170,11 +175,12 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  * @param input - The attachment and the records it needs. See {@link AttachmentInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Attachment's URI and CID, and the references of its
  * location and tags. See {@link CreateAttachmentResult}.
- * @throws {@link TypeError} If `input` has an unknown field, a `content` entry that is not a
- * `Blob`, a `TypedBlobRef` or a string, a file or reference the lexicon does not allow (over
- * 10 MB), a mixed or wrongly typed
+ * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `content` entry
+ * that is not a `Blob`, a `TypedBlobRef` or a string, a file or reference the lexicon does not
+ * allow (over 10 MB), a mixed or wrongly typed
  * entry (a `tags` URI that points at another record type, `{ uri }` combined with record fields,
  * a `subjects` entry that is not `{ uri }`), two new tags with the same key, more new records than
  * one write holds, or any value the lexicon does not allow. The message names the field. Nothing
@@ -188,10 +194,18 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
+ * confirmed refusal writes nothing and leaves the existing record unchanged; an identical keyed
+ * retry on your own repository (same content/CID) is a no-op returning the existing record instead.
+ * After an uncertain CGS answer, this error can be raised after records were written: check
+ * `attempted`.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

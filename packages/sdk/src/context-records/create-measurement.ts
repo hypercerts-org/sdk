@@ -126,7 +126,10 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * records can be evidence for, together with the locations it needs, in one atomic write.
  *
  * @remarks
- * The record key is a new TID chosen by the SDK, and `createdAt` defaults to the time of the call.
+ * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
+ * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
+ * record), and `createdAt` defaults to the time of the call.
  *
  * `value` is a decimal string, stored exactly as written: a JavaScript number throws instead of
  * being converted, so `"0.10"` stays `"0.10"` and a long value loses no digits.
@@ -142,7 +145,9 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  *
  * Everything is created in one write: all the records exist afterwards, or none do. A measurement
  * with no new location is a write of one record. One write holds at most 200 records. The OAuth
- * session needs `create` on the measurement and location collections it writes to.
+ * session needs `create` on the measurement and location collections it writes to. On your own
+ * repository, a call with `rkey` that creates only the Measurement uses `putRecord`, so the session
+ * also needs `update` on `org.hypercerts.context.measurement`.
  *
  * A `{ blob }` in a new location is uploaded. Blobs are uploaded before the write and are not
  * rolled back if it fails; see {@link uploadBlob}.
@@ -154,14 +159,19 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * @param input - The measurement and the locations it needs. See {@link MeasurementInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Measurement's URI and CID, and the references of its
  * locations in input order. See {@link CreateMeasurementResult}.
- * @throws {@link TypeError} If `input` has an unknown field, a `value` that is not a decimal
+ * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `value` that is not a decimal
  * string (a number, `"1,234"`, `"1e3"`), an `endDate` before its `startDate`, a `measurers` entry
  * that is not `{ did }` with a DID, a mixed or wrongly typed entry (a `locations` URI that points at another
  * record type, `{ uri }` combined with record fields), more new records than one write holds, or
  * any value the lexicon does not allow. The message names the field. Nothing was written. Blobs
  * may already have been uploaded when a lexicon rule rejects a record.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying
  * can help (`"unavailable"`) or not. Nothing was written.
@@ -172,8 +182,12 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *

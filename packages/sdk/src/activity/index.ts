@@ -1,6 +1,7 @@
 // Entry point for @hypercerts-org/sdk/activity.
 
 export {
+  RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,
   ServiceAuthError,
@@ -20,7 +21,7 @@ export type {
   WorkScopeTagEntryResult,
   WorkScopeTagInput,
 } from "../tag/build-tag.js";
-export type { WriteOptions } from "../write-options.js";
+export type { CreateOptions, WriteOptions } from "../write-options.js";
 export type {
   ActivityInput,
   CelWorkScopeInput,

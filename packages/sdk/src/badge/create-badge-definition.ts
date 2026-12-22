@@ -86,8 +86,11 @@ export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
  *
  * @remarks
  * A definition says what a badge is and who may award it; {@link awardBadge} then awards it to an
- * account or a record. The record key is a new TID chosen by the SDK, and `createdAt` defaults to
- * the time of the call. Nothing is deduplicated: calling this twice creates two definitions. Change
+ * account or a record. The record key is a new TID chosen by the SDK, or `options.rkey` when
+ * supplied (the lexicon key rule is `tid`, so a supplied key must be a valid TID; an invalid key
+ * throws `TypeError` before any request, and a taken key throws `RecordAlreadyExistsError`), and
+ * `createdAt` defaults to the time of the call. Nothing is deduplicated: calling this twice creates
+ * two definitions. Change
  * a definition later with {@link updateBadgeDefinition} and remove it with
  * {@link deleteBadgeDefinition}; awards already made pin the version they were made with.
  *
@@ -111,11 +114,16 @@ export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
  * @param input - The definition's data. See {@link BadgeDefinitionInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, an `allowedIssuers` entry that is not
+ * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, an `allowedIssuers` entry that is not
  * a DID, an `icon` that is not a PNG, JPEG, WebP or SVG of at most 1 MiB, or a value the lexicon
  * does not allow (for example a `title` over 256 characters). Nothing was written. Blobs may
  * already have been uploaded when a lexicon rule other than the icon's rejects the record.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. The request that needed the token
  * was not sent; blobs uploaded earlier in the call stay uploaded.
@@ -123,8 +131,11 @@ export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or the icon upload fails.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *

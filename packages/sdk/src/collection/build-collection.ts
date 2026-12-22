@@ -1,4 +1,4 @@
-import { l } from "@atproto/lex";
+import { l, type RecordKeyString } from "@atproto/lex";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import * as feature from "@hypercerts-org/lexicon/org/hypercerts/entity/feature";
@@ -27,6 +27,7 @@ import {
 import type { LeafletDocument } from "../internal/long-description.js";
 import { longDescriptionValue, planLongDescription } from "../internal/long-description.js";
 import { type MediaInputValue, mediaTransform } from "../internal/media.js";
+import { validateCreateRkey } from "../internal/prepare-record.js";
 import { assertRecordMedia, buildRecord, recordKind } from "../internal/record-kind.js";
 import { collectionOf, type StrongRef } from "../internal/resolve-record-ref.js";
 import {
@@ -278,7 +279,9 @@ export function planCollection(
   field: string,
   value: unknown,
   names?: ItemNames,
+  rkey?: RecordKeyString,
 ): Planned<CreateCollectionResult> {
+  const key = validateCreateRkey(build.operation, collection.main, rkey);
   // Hand-written instead of a `recordKind` with `references`: an item stores a strong reference plus
   // a weight, which a reference field (a plain list of strong references) cannot express.
   const plan = planFields(build, field, value, names);
@@ -287,14 +290,14 @@ export function planCollection(
     field,
     choice: {
       kind: "new",
-      key: undefined,
+      key,
       references: compact({
         description: plan.description,
         location: plan.location,
         tags: plan.tags,
         items: plan.items?.map((item) => item.slot),
       }),
-      prepare: (refOf) => buildRecord(collectionKind, build, storedFields(plan, refOf), field),
+      prepare: (refOf) => buildRecord(collectionKind, build, storedFields(plan, refOf), field, key),
     },
   };
   return {

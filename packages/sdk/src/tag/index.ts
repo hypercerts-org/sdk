@@ -14,7 +14,7 @@ export {
 export type { RecordTarget } from "../internal/record-target.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
 export type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
-export type { WriteOptions } from "../write-options.js";
+export type { CreateOptions, WriteOptions } from "../write-options.js";
 export type {
   CreateVocabularyTagResult,
   CreateWorkScopeTagResult,

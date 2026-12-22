@@ -24,4 +24,4 @@ export {
   WriteResultMismatchError,
 } from "./errors.js";
 export type { Signer } from "./signature/signer.js";
-export type { WriteOptions } from "./write-options.js";
+export type { CreateOptions, WriteOptions } from "./write-options.js";

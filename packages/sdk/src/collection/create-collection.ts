@@ -1,8 +1,9 @@
 import type { SDKContext } from "../context.js";
 import { createBuildContext } from "../internal/build-context.js";
+import { RKEY_RETRY_SAFE_REASON } from "../internal/create-record.js";
 import { prepareSlots } from "../internal/slots.js";
-import { submitWrites } from "../internal/submit-writes.js";
-import type { WriteOptions } from "../write-options.js";
+import { submitCreateOnly, submitWrites } from "../internal/submit-writes.js";
+import type { CreateOptions } from "../write-options.js";
 import {
   type CollectionInput,
   type CreateCollectionResult,
@@ -40,7 +41,9 @@ const OPERATION = "createCollection";
  * whole: all the records exist afterwards, or none do. One write holds at most 200 records, the
  * Collection and every record nested in it included; the SDK never splits a call, so a larger one
  * throws before anything is read or uploaded. Create some records first and pass them as `{ uri }`.
- * The session needs `create` on every collection it writes to.
+ * The session needs `create` on every collection it writes to. On your own repository, a call with
+ * `rkey` that creates only the Collection uses `putRecord`, so the OAuth session also needs `update`
+ * on `org.hypercerts.collection`.
  *
  * A new tag's record key is `<category>.<key>`, so the SDK checks first that no such tag exists and
  * throws {@link RecordAlreadyExistsError} if one does; use the existing tag's `uri` instead. Two
@@ -52,8 +55,16 @@ const OPERATION = "createCollection";
  * back; see {@link uploadBlob}. Not supported: `signatures` in the input.
  *
  * `avatar` and `banner` take a `TypedBlobRef` to reuse a blob that must already exist in the
- * repository written to (same-repository only; no cross-repository fetch or copy is attempted). To
- * change an existing Collection's metadata or items, use {@link updateCollection},
+ * repository written to (same-repository only; no cross-repository fetch or copy is attempted).
+ *
+ * The Collection's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. A
+ * Collection's lexicon key rule is `tid`, so a supplied key must be a valid TID; nested records
+ * (items, tags, locations) keep their own keys. An invalid key throws `TypeError` before any
+ * request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
+ * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while
+ * the record at that key exists (see {@link CreateOptions}).
+ *
+ * To change an existing Collection's metadata or items, use {@link updateCollection},
  * {@link addCollectionItems}, {@link removeCollectionItems} or {@link addActivityToCollection}.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
@@ -61,13 +72,14 @@ const OPERATION = "createCollection";
  * @param input - The Collection, its items and the records it needs. See {@link CollectionInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the Collection's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Collection's URI and CID, and what was created or reused for its location, tags
  * and items, in input order. See {@link CreateCollectionResult}.
  * @throws {@link TypeError} If `input` has an unknown field, an item that is not exactly one of
  * the four choices, a malformed or handle-based `{ uri }` (or a `location` or `tag` URI of the
- * wrong type), a `description` that is none of the three forms, an invalid weight, a nested record
- * that is invalid, more new records than one write holds, or any value the lexicons do not allow.
- * The message names the field. Nothing was written.
+ * wrong type), a `description` that is none of the three forms, an invalid weight, an invalid
+ * `rkey`, a nested record that is invalid, more new records than one write holds, or any value the
+ * lexicons do not allow. The message names the field. Nothing was written.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new tag's key is free. `reason` says whether retrying can help
  * (`"unavailable"`) or not. Nothing was written.
@@ -77,10 +89,18 @@ const OPERATION = "createCollection";
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated, or an upload fails. Nothing was written.
- * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
+ * confirmed refusal writes nothing and leaves the existing record unchanged; an identical keyed
+ * retry on your own repository (same content/CID) is a no-op returning the existing record instead.
+ * After an uncertain CGS answer, this error can be raised after records were written: check
+ * `attempted`.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys. `attempted` lists the new records, Collection last.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe while the record at that key exists: it either creates everything or fails with
+ * {@link RecordAlreadyExistsError}; if that record was deleted in between, a retry writes new
+ * supporting records too. Check that URI and compare its CID with `attempted` before relying on the
+ * records. `attempted` lists the new records, Collection last.
  * @throws {@link WriteResultMismatchError} If the PDS reported different URIs or CIDs than the SDK
  * computed.
  *
@@ -128,6 +148,18 @@ const OPERATION = "createCollection";
  * });
  * ```
  *
+ * @example Setting the Collection's record key
+ * ```ts
+ * import { createCollection } from "@hypercerts-org/sdk/collection";
+ *
+ * const collection = await createCollection(
+ *   context,
+ *   { title: "Bhutan programmes" },
+ *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws TypeError
+ * );
+ * console.log(collection.uri); // at://<did>/org.hypercerts.collection/3k2a4b5c6d7ef
+ * ```
+ *
  * @example An item is not a bare Activity
  * ```ts
  * import { createCollection } from "@hypercerts-org/sdk/collection";
@@ -158,13 +190,39 @@ const OPERATION = "createCollection";
 export async function createCollection(
   context: SDKContext,
   input: CollectionInput,
-  options?: WriteOptions,
+  options?: CreateOptions,
 ): Promise<CreateCollectionResult> {
   const build = createBuildContext(context, OPERATION, options);
-  const planned = planCollection(build, "input", input);
-  // Reads first, then uploads: a URI that cannot be resolved, or a taken tag key, fails before
-  // anything is uploaded.
-  const { created, refOf } = await prepareSlots(build, [planned.slot], { checkKeys: true });
-  await submitWrites(build, [...created.values()]);
+  const planned = planCollection(build, "input", input, undefined, options?.rkey);
+  // Reads and key checks first, then uploads: a URI that cannot be resolved, or a taken key, fails
+  // before anything is uploaded.
+  const { created, refOf, createOnly } = await prepareSlots(build, [planned.slot], {
+    checkKeys: true,
+    createOnly: true,
+  });
+  const writes = [...created.values()];
+  const [only] = writes;
+  const topLevel = writes[writes.length - 1];
+  if (createOnly && only !== undefined && writes.length === 1) {
+    await submitCreateOnly(
+      build,
+      only,
+      options?.rkey === undefined
+        ? undefined
+        : { retrySafe: true, retrySafeReason: RKEY_RETRY_SAFE_REASON },
+    );
+  } else {
+    await submitWrites(
+      build,
+      writes,
+      options?.rkey === undefined || topLevel === undefined
+        ? undefined
+        : {
+            retrySafe: true,
+            retrySafeReason: RKEY_RETRY_SAFE_REASON,
+            suppliedKey: topLevel,
+          },
+    );
+  }
   return planned.result(created, refOf);
 }

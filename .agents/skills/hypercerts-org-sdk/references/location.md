@@ -1,6 +1,8 @@
 # Location domain (`@hypercerts-org/sdk/location`)
 
-Three operations on `app.certified.location` records in the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)): `createLocation(context, input)` creates one and returns `{ uri, cid }` (the record key is a new TID), `updateLocation` changes one, `deleteLocation` removes one.
+Three operations on `app.certified.location` records in the signed-in account's repo (or `{ repo }`, see [org-writes.md](org-writes.md)): `createLocation(context, input)` creates one and returns `{ uri, cid }` (the record key is a new TID by default, or a supplied TID `rkey`; a taken key throws `RecordAlreadyExistsError`), `updateLocation` changes one, `deleteLocation` removes one.
+
+`createLocation` accepts `{ rkey }`, a TID; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). On your own repository, a single-record keyed create uses `putRecord` and needs both `create` and `update` OAuth permission on `app.certified.location`; without `rkey` (or on `{ repo }` CGS writes) it uses `applyWrites` and needs only `create`.
 
 Create a location on its own when several activities share it. For a location used by one activity, pass it inline in `createActivity`'s `locations` instead (see [activity.md](activity.md)).
 

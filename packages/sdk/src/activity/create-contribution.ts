@@ -34,7 +34,10 @@ export const contributionKind: RecordKind<ContributionInput> = recordKind(
  * contributor's work, in the authenticated account's repo.
  *
  * @remarks
- * The record key is a new TID chosen by the SDK, and `createdAt` defaults to the time of the call.
+ * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
+ * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
+ * record), and `createdAt` defaults to the time of the call.
  * The dates are not compared with any Activity's timeframe.
  *
  * Nothing is looked up or deduplicated: calling this twice creates two records. To use a record
@@ -46,17 +49,25 @@ export const contributionKind: RecordKind<ContributionInput> = recordKind(
  * @param input - The contribution's data. See {@link ContributionInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field, an `endDate` before its `startDate`,
- * or a value the lexicon does not allow. Nothing was written.
+ * an invalid `rkey`, or a value the lexicon does not allow. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link SignatureError} If the context's `signer` throws, or returns a signature that is not
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not safe
+ * to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling again
+ * is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *

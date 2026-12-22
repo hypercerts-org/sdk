@@ -24,7 +24,10 @@ const repostAction = recordRefAction({ create: "repost" }, repostRecord.main);
  * too) and pins the version it finds: the like stores the subject's URI and its CID at that moment,
  * so a later edit of the subject does not change which version was liked. If the subject cannot be
  * read, nothing is written. The subject is never modified or created. The record key is a new TID
- * chosen by the SDK, and `createdAt` defaults to the time of the call.
+ * chosen by the SDK, or `options.rkey` when supplied (the lexicon key rule is `tid`, so a supplied
+ * key must be a valid TID; an invalid key throws `TypeError` before any request, and a taken key
+ * throws `RecordAlreadyExistsError` without overwriting the existing record), and `createdAt`
+ * defaults to the time of the call.
  *
  * Nothing is deduplicated: calling this again for the same record creates a second like.
  * {@link unlike} deletes only the record whose URI it is given, so each duplicate has to be undone
@@ -39,10 +42,15 @@ const repostAction = recordRefAction({ create: "repost" }, repostRecord.main);
  * {@link RecordActionInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the like's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new like's URI and CID (not the subject's).
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
- * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, or a
- * `createdAt` the lexicon rejects. Nothing was written.
+ * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, an
+ * invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If the subject or the `via` record cannot be read. `reason`
  * says whether retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -51,8 +59,11 @@ const repostAction = recordRefAction({ create: "repost" }, repostRecord.main);
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not
+ * safe to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling
+ * again is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *
@@ -156,7 +167,10 @@ export const unlike = deleterOf<UnlikeInput>("unlike", likeRecord.main.$type, "l
  * too) and pins the version it finds: the repost stores the subject's URI and its CID at that
  * moment, so a later edit of the subject does not change which version was reposted. If the subject
  * cannot be read, nothing is written. The subject is never modified or created. The record key is a
- * new TID chosen by the SDK, and `createdAt` defaults to the time of the call.
+ * new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key rule is `tid`, so a
+ * supplied key must be a valid TID; an invalid key throws `TypeError` before any request, and a
+ * taken key throws `RecordAlreadyExistsError` without overwriting the existing record), and
+ * `createdAt` defaults to the time of the call.
  *
  * Nothing is deduplicated: calling this again for the same record creates a second repost.
  * {@link unrepost} deletes only the record whose URI it is given, so each duplicate has to be undone
@@ -171,10 +185,15 @@ export const unlike = deleterOf<UnlikeInput>("unlike", likeRecord.main.$type, "l
  * {@link RecordActionInput}.
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
+ *   `{ rkey }`: the repost's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new repost's URI and CID (not the subject's).
  * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
- * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, or a
- * `createdAt` the lexicon rejects. Nothing was written.
+ * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, an
+ * invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
+ * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
+ * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
+ * own repository (same content/CID) is a no-op returning the existing record instead. After an
+ * uncertain CGS answer, this error can be raised after records were written: check `attempted`.
  * @throws {@link RecordResolutionError} If the subject or the `via` record cannot be read. `reason`
  * says whether retrying can help (`"unavailable"`) or not. Nothing was written.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -183,8 +202,11 @@ export const unlike = deleterOf<UnlikeInput>("unlike", likeRecord.main.$type, "l
  * 64 bytes or, for a `did:key` signer, does not verify. Other keys get only the length check.
  * @throws {@link Error} If the client is not authenticated. Nothing was written.
  * @throws {@link WriteRejectedError} If the PDS rejected the write (HTTP 4xx).
- * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Not safe to call again:
- * a retry can duplicate records under new keys.
+ * @throws {@link WriteOutcomeUnknownError} If the PDS gave no usable answer. Without `rkey`, not
+ * safe to call again: a retry can duplicate records under new keys. With a supplied `rkey`, calling
+ * again is safe while the record at that key exists: it either creates the record or fails with
+ * {@link RecordAlreadyExistsError}; check that URI and compare its CID with `attempted` before
+ * relying on it.
  * @throws {@link WriteResultMismatchError} If the PDS reported a different URI or CID than the SDK
  * computed.
  *

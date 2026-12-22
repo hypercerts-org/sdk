@@ -2,6 +2,8 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
+`createOrganization` does not accept `rkey`: the organization record's key is fixed to `self` (see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey)).
+
 Three operations on `app.certified.actor.organization` at key `self` (in your own repo, or `{ repo }`'s through CGS; see [org-writes.md](org-writes.md)):
 
 - `createOrganization(context, { organization, profileIfMissing? })` creates the organization record and, if the account has no profile yet, its profile (`app.certified.actor.profile`, see [profile.md](profile.md)), together with any new locations (see [location.md](location.md)), in one `applyWrites` commit: all or nothing. Throws `OrganizationAlreadyExistsError` if an organization already exists.
