@@ -26,8 +26,8 @@ import {
 } from "../internal/input.js";
 import type { LeafletDocument } from "../internal/long-description.js";
 import { longDescriptionValue, planLongDescription } from "../internal/long-description.js";
-import { mediaTransform } from "../internal/media.js";
-import { buildRecord, recordKind } from "../internal/record-kind.js";
+import { type MediaInputValue, mediaTransform } from "../internal/media.js";
+import { assertRecordMedia, buildRecord, recordKind } from "../internal/record-kind.js";
 import { collectionOf, type StrongRef } from "../internal/resolve-record-ref.js";
 import {
   type ExistingRecord,
@@ -128,15 +128,17 @@ export interface CollectionInput {
   /** Languages of the text fields as BCP-47 tags (up to three), for example `["en"]`. */
   langs?: readonly string[] | undefined;
   /**
-   * The avatar: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads, or
-   * a URL string that is stored as it is.
+   * The avatar: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
+   * a `TypedBlobRef` of a blob already in the target repository that is reused without uploading
+   * (pass the inner ref), or a URL string stored as it is.
    */
-  avatar?: Blob | string | undefined;
+  avatar?: MediaInputValue | undefined;
   /**
    * The banner behind the Collection's view: an image `Blob` or `File` (JPEG, PNG or WebP, up to
-   * 10 MB) that the SDK uploads, or a URL string that is stored as it is.
+   * 10 MB) that the SDK uploads, a `TypedBlobRef` of a blob already in the target repository that
+   * is reused without uploading (pass the inner ref), or a URL string stored as it is.
    */
-  banner?: Blob | string | undefined;
+  banner?: MediaInputValue | undefined;
   /** Where the Collection's work happened: the data of a new location or `{ uri }` of an existing one. */
   location?: LocationInput | ExistingRecord | undefined;
   /**
@@ -325,6 +327,7 @@ function planFields(
   names: ItemNames | undefined,
 ): CollectionPlan {
   const input = parseInput(build, field, collectionKind.input, value);
+  assertRecordMedia(build, field, collectionKind, input);
   const itemsField = names?.items ?? `${field}.items`;
   return {
     input,

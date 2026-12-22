@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CID, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, methods } from "../test-utils/fake-repo.js";
-import { png } from "../test-utils/records.js";
+import { png, typedBlobRef } from "../test-utils/records.js";
 import { createBuildContext } from "./build-context.js";
 import { mediaValue } from "./media.js";
 
@@ -94,5 +94,65 @@ describe("mediaValue", () => {
 
     expect(error.message).toMatch(/^createTest: could not upload logo: the upload failed \(/);
     expect(error.message).not.toContain("uploadBlob:");
+  });
+});
+
+describe("mediaValue with a TypedBlobRef", () => {
+  it("wraps a reference in the target wrapper without calling uploadBlob", async () => {
+    const { context, requests } = fakeRepo();
+    const build = createBuildContext(context, "createTest");
+    const ref = typedBlobRef();
+
+    const small = await mediaValue(build, "image", ref, "image");
+    const large = await mediaValue(build, "banner", ref, "largeImage");
+    const blob = await mediaValue(build, "document", ref, "blob");
+
+    expect(small).toEqual({ $type: "org.hypercerts.defs#smallImage", image: ref });
+    expect(large).toEqual({ $type: "org.hypercerts.defs#largeImage", image: ref });
+    expect(blob).toEqual({ $type: "org.hypercerts.defs#smallBlob", blob: ref });
+    expect(methods(requests).filter((method) => method.endsWith("uploadBlob"))).toEqual([]);
+  });
+
+  it("rejects a reference whose MIME type or size the field does not allow, uploading nothing", async () => {
+    const { context, requests } = fakeRepo();
+    const build = createBuildContext(context, "createTest");
+
+    await expect(
+      mediaValue(build, "image", typedBlobRef({ mimeType: "image/gif" }), "image"),
+    ).rejects.toThrow(/^createTest: image cannot be stored as a small image .*image\/gif/);
+    await expect(
+      mediaValue(build, "image", typedBlobRef({ size: 5 * 1024 * 1024 + 1 }), "image"),
+    ).rejects.toThrow(/^createTest: image cannot be stored as a small image .*maximum 5242880/);
+    expect(methods(requests)).toEqual([]);
+  });
+
+  it.each([
+    ["a wrapper object", { $type: "org.hypercerts.defs#smallImage", image: typedBlobRef() }],
+    ["a malformed reference", { $type: "blob", ref: "not-a-cid", mimeType: "image/png", size: 3 }],
+  ])("rejects %s with an actionable TypeError", async (_, value) => {
+    const { context, requests } = fakeRepo();
+    const build = createBuildContext(context, "createTest");
+
+    const error = await mediaValue(build, "image", value as never, "image").catch((e) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error.message).toMatch(/^createTest: image must be a Blob or File/);
+    if (String(JSON.stringify(value)).includes("smallImage")) {
+      expect(error.message).toMatch(/inner TypedBlobRef/);
+    }
+    expect(requests).toHaveLength(0);
+  });
+
+  it("still stores a URL string without uploading or fetching it", async () => {
+    const { context, requests } = fakeRepo();
+    const build = createBuildContext(context, "createTest");
+
+    await expect(
+      mediaValue(build, "image", "https://example.org/image.png", "image"),
+    ).resolves.toEqual({
+      $type: "org.hypercerts.defs#uri",
+      uri: "https://example.org/image.png",
+    });
+    expect(requests).toHaveLength(0);
   });
 });

@@ -1,9 +1,14 @@
-import { l, type UriString } from "@atproto/lex";
+import { isTypedBlobRef, l, type UriString } from "@atproto/lex";
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import { WriteRejectedError } from "../errors.js";
 import { type BuildContext, nothingWritten } from "../internal/build-context.js";
 import { cidString, isBlob, strictObject } from "../internal/input.js";
-import { assertWithinLimits, mediaValue } from "../internal/media.js";
+import {
+  assertWithinLimits,
+  type MediaInputValue,
+  mediaRefValue,
+  mediaValue,
+} from "../internal/media.js";
 import { isInputObject } from "../internal/slots.js";
 
 // What the context records that update a `content` array (attachment and evaluation) have in
@@ -20,10 +25,11 @@ export interface KeptContentBlob {
 
 /**
  * One entry in the replacement `content` of an update: a new `Blob`/`File` to upload (up to 10 MB),
- * a URL string stored as `org.hypercerts.defs#uri`, or `{ blobCid }` referencing a blob already
- * stored in the record's `content`.
+ * a `TypedBlobRef` to reuse a blob already in the target repository without uploading (pass the
+ * inner ref), a URL string stored as `org.hypercerts.defs#uri`, or `{ blobCid }` referencing a blob
+ * already stored in the record's `content`.
  */
-export type UpdateContentItem = Blob | string | KeptContentBlob;
+export type UpdateContentItem = MediaInputValue | KeptContentBlob;
 
 /** The lexicon's `maxLength` for `content` on an Attachment and an Evaluation. */
 const MAX_CONTENT = 100;
@@ -40,8 +46,8 @@ const isKeptBlob = (value: unknown): value is KeptContentBlob =>
 
 const contentItemSchema = l.custom<UpdateContentItem>(
   (value): value is UpdateContentItem =>
-    typeof value === "string" || isBlob(value) || isKeptBlob(value),
-  "must be a Blob or File to upload, a URL string, or { blobCid } of an existing blob in the record",
+    typeof value === "string" || isBlob(value) || isTypedBlobRef(value) || isKeptBlob(value),
+  "must be a Blob or File to upload, a TypedBlobRef to reuse an existing blob in the target repository (pass the inner reference, not a wrapper or record), a URL string, or { blobCid } of an existing blob in the record",
 );
 
 /** Input schema of an optional, clearable replacement `content` (at most 100 entries). */
@@ -84,9 +90,9 @@ export function planContentPatch(
   const items = incoming ?? undefined;
   let uploadsBlobs = false;
   for (const [i, item] of (items ?? []).entries()) {
-    if (!isBlob(item)) continue;
+    if (typeof item === "string" || isKeptBlob(item)) continue;
     assertWithinLimits(build, `input.content[${i}]`, item, "blob");
-    uploadsBlobs = true;
+    if (isBlob(item)) uploadsBlobs = true;
   }
   return {
     uploadsBlobs,
@@ -173,6 +179,14 @@ function resolveContentItem(
 ): StoredContentEntry | undefined {
   if (typeof item === "string") return defs.uri.build({ uri: item as UriString });
   if (isBlob(item)) return context.skipBlobs ? undefined : context.uploaded?.get(i);
+  if (isTypedBlobRef(item)) {
+    return mediaRefValue(context.build, `input.content[${i}]`, item, "blob");
+  }
+  if (!isKeptBlob(item)) {
+    throw new TypeError(
+      `${context.build.operation}: input.content[${i}] is not a Blob, TypedBlobRef, URL string or { blobCid }. Nothing was written.`,
+    );
+  }
   const kept = context.storedBlobs.get(item.blobCid);
   if (kept === undefined) throw missingKeptBlob(`input.content[${i}]`, item.blobCid, context);
   return kept;

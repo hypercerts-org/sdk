@@ -7,7 +7,7 @@ import {
   longDescriptionReference,
   longDescriptionTransform,
 } from "../internal/long-description.js";
-import { mediaTransform } from "../internal/media.js";
+import { type MediaInputValue, mediaTransform } from "../internal/media.js";
 import { type RecordKind, recordKind, references } from "../internal/record-kind.js";
 import type { ExistingRecord } from "../internal/slots.js";
 import { type LocationInput, locationKind } from "../location/create-location.js";
@@ -44,10 +44,11 @@ export interface OrganizationInput {
   urls?: readonly OrganizationUrl[] | undefined;
   /**
    * The full logo (a wordmark, or the symbol with the name): an image `Blob` or `File` (JPEG, PNG
-   * or WebP, up to 5 MB) that the SDK uploads, or a URL string that is stored as it is. The square
-   * symbol alone belongs to the profile's `avatar`.
+   * or WebP, up to 5 MB) that the SDK uploads, a `TypedBlobRef` of a blob already in the target
+   * repository that is reused without uploading (pass the inner ref), or a URL string stored as it
+   * is. The square symbol alone belongs to the profile's `avatar`.
    */
-  logo?: Blob | string | undefined;
+  logo?: MediaInputValue | undefined;
   /**
    * The primary location, where the organization is based: the data of a new location, or `{ uri }`
    * of an existing one, which is reused unchanged.

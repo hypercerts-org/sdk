@@ -60,7 +60,8 @@ export interface UpdateOrganizationInput {
   urls?: readonly OrganizationUrl[] | null | undefined;
   /**
    * The full logo: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
-   * a URL string stored as it is, or `null` to clear it.
+   * a `TypedBlobRef` of a blob already in the target repository that is reused without uploading
+   * (pass the inner ref), a URL string stored as it is, or `null` to clear it.
    */
   logo?: MediaPatch;
   /**
@@ -166,8 +167,8 @@ const PATCH_FIELDS = [
  *   `false` when it updated the existing one), plus `location`, `additionalLocations` and
  *   `{ uri }` `longDescription` when set.
  *
- * @throws {@link TypeError} Invalid input, unknown field, no fields to update, invalid blob
- *   size/type, more than 1,000 `additionalLocations`, more than 200 records in one write, an
+ * @throws {@link TypeError} Invalid input, unknown field, no fields to update, a `TypedBlobRef`
+ *   whose MIME type or size the field does not allow, invalid blob size/type, more than 1,000 `additionalLocations`, more than 200 records in one write, an
  *   `organization.cid` that is not a CID string, or a resulting record that fails lexicon
  *   validation. Input, scalar-field and supporting-record checks run before `logo` upload; nothing
  *   is written.
@@ -205,7 +206,11 @@ const PATCH_FIELDS = [
  * stored as given and never fetched.
  *
  * A `Blob`/`File` `logo` and the `{ blob }` of a new location are uploaded before the write and
- * are not rolled back if it fails; see {@link uploadBlob}. The organization is read again before
+ * are not rolled back if it fails; see {@link uploadBlob}. A `TypedBlobRef` in `logo` or a nested
+ * media field reuses a blob that must already exist in the repository written to, is validated
+ * against the field's lexicon limits before the write, and skips the upload. Same-repository reuse
+ * only: no cross-repository fetch or copy is attempted, and a missing blob surfaces the underlying
+ * PDS/CGS write error. The organization is read again before
  * the write and `organization.cid` is checked again, so a change that lands during the uploads
  * fails after the blobs are uploaded.
  *

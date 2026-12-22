@@ -181,7 +181,10 @@ const FEATURE_PATCH_SPEC = createRecordPatchSpec({
  * one `applyWrites` with no per-record check and no default `swapCommit`: pass `swapCommit`
  * ({@link WriteOptions}) to guard it. A new location's `{ blob }` and a new tag's
  * `referenceDocument` are uploaded before the write and are not rolled back if it fails; see
- * {@link uploadBlob}. The Feature is read first, and read again when the call uploads blobs or has
+ * {@link uploadBlob}. A `TypedBlobRef` in a nested media field reuses a blob that must already
+ * exist in the repository written to, validates it against the field's limits, and skips the
+ * upload; same-repository reuse only, and a missing blob surfaces the underlying PDS/CGS write
+ * error. The Feature is read first, and read again when the call uploads blobs or has
  * other records to read or create; a call with none of those, for example one that only changes the
  * title, reads once. `feature.cid` is checked on every read, so a change that lands during an
  * upload fails after the blobs are uploaded. When the call creates records in the account's own

@@ -31,8 +31,10 @@ const OPERATION = "createCollection";
  *
  * `description` is a string or a Leaflet document (with `$type: "pub.leaflet.pages.linearDocument"`),
  * both stored in the Collection, or `{ uri }` of an existing record of any type, stored as a
- * reference. `avatar` and `banner` are a URL string, stored as it is, or an image `Blob` or `File`
- * that the SDK uploads. `createdAt` defaults to the time of the call, for every new record.
+ * reference. `avatar` and `banner` are a URL string, stored as it is, an image `Blob` or `File`
+ * that the SDK uploads, or a `TypedBlobRef` of a blob already in the target repository that is
+ * reused without uploading (pass the inner ref). `createdAt` defaults to the time of the call, for
+ * every new record.
  *
  * Everything is created in one `com.atproto.repo.applyWrites` request, which the PDS commits as a
  * whole: all the records exist afterwards, or none do. One write holds at most 200 records, the
@@ -45,12 +47,13 @@ const OPERATION = "createCollection";
  * new tags with the same key in one call are a `TypeError`.
  *
  * Order: validate input, count records, read existing records and tag keys, upload blobs, build,
- * write. Input and read errors stop before any upload; a rejected file or lexicon rule is found
- * at build time, after other files may have uploaded. Uploaded blobs are not rolled back; see
- * {@link uploadBlob}.
+ * write. Input, media-limit and read errors stop before any upload; a lexicon rule that rejects a
+ * record is found at build time, after files may have uploaded. Uploaded blobs are not rolled
+ * back; see {@link uploadBlob}. Not supported: `signatures` in the input.
  *
- * Not supported: `signatures` in the input and a blob that was uploaded already. To change an
- * existing Collection's metadata or items, use {@link updateCollection},
+ * `avatar` and `banner` take a `TypedBlobRef` to reuse a blob that must already exist in the
+ * repository written to (same-repository only; no cross-repository fetch or copy is attempted). To
+ * change an existing Collection's metadata or items, use {@link updateCollection},
  * {@link addCollectionItems}, {@link removeCollectionItems} or {@link addActivityToCollection}.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be

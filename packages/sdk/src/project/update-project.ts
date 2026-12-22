@@ -156,8 +156,8 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * @returns The Project's URI and new CID, plus `description`, `location`, `tags` and `activities`
  *   when set.
  *
- * @throws {@link TypeError} Invalid input, `type` or `items` passed, no fields to update, invalid
- *   blob size/type, more than 20 tags or 1,000 activities, more than 200 records in one write,
+ * @throws {@link TypeError} Invalid input, `type` or `items` passed, no fields to update, a
+ *   `TypedBlobRef` whose MIME type or size the field does not allow, invalid blob size/type, more than 20 tags or 1,000 activities, more than 200 records in one write,
  *   duplicate new tag keys, a URI that is not an `org.hypercerts.collection` record in the repo
  *   written to, a Collection whose `type` is not `"project"`, or a resulting record that fails
  *   lexicon validation. Input and supporting-record checks run before `avatar`/`banner` uploads;
@@ -205,7 +205,11 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * `swapCommit`: pass `swapCommit` ({@link WriteOptions}) to guard it.
  *
  * `Blob`/`File` values (`avatar`, `banner`, and the files of new Activities, locations and tags)
- * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}. The
+ * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}. A
+ * `TypedBlobRef` in `avatar`, `banner` or a nested media field reuses a blob that must already
+ * exist in the repository written to, is validated against the field's lexicon limits before the
+ * write, and skips the upload. Reuse is same-repository only: the SDK does not fetch or copy blobs
+ * from another repository, and a missing blob surfaces the underlying PDS/CGS write error. The
  * Project is read first, and read again when the call uploads blobs or has other records to read or
  * create (a `{ uri }` reference that is not an Activity the Project already lists, a new Activity,
  * location or tag); a call with none of those, for example one that only changes the title or
@@ -234,6 +238,22 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  *   ],
  * });
  * ```
+ *
+ * @example Reuse an Activity's image as the Project banner, without uploading it again
+ * ```ts
+ * import type { TypedBlobRef } from "@atproto/lex";
+ * import { updateProject } from "@hypercerts-org/sdk/project";
+ *
+ * // `storedActivity` was read from the same repository; its `image` is a smallImage wrapper, so
+ * // pass the inner TypedBlobRef (`storedActivity.image.image`), not the wrapper or the whole record.
+ * await updateProject(context, {
+ *   project: { uri: project.uri, cid: project.cid },
+ *   banner: (storedActivity.image as { image: TypedBlobRef }).image,
+ * });
+ * ```
+ * The blob must already exist in the repository written to (the account's own, or an
+ * organization's with `{ repo: orgDid }`). The SDK validates it against the Project banner's
+ * image and size limits, wraps it as `largeImage`, and does not call `uploadBlob`.
  *
  * @example Reordering and changing weights: an omitted `weight` keeps the stored one
  * ```ts

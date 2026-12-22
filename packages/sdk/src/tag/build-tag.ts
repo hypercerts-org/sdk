@@ -9,7 +9,12 @@ import {
   optionalMedia,
   optionalText,
 } from "../internal/input.js";
-import { type MediaPatch, mediaTransform, resolvePatchedMedia } from "../internal/media.js";
+import {
+  type MediaInputValue,
+  type MediaPatch,
+  mediaTransform,
+  resolvePatchedMedia,
+} from "../internal/media.js";
 import { applyNullableFields, collectSlots } from "../internal/patch.js";
 import { type RecordKind, recordKind, references } from "../internal/record-kind.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
@@ -36,9 +41,10 @@ export interface TagFields {
   sameAs?: readonly string[] | undefined;
   /**
    * A document that defines or explains the tag: a `Blob` or `File` (up to 10 MB) that the SDK
-   * uploads, or a URL string that is stored as it is.
+   * uploads, a `TypedBlobRef` of a blob already in the target repository that is reused without
+   * uploading (pass the inner ref), or a URL string stored as it is.
    */
-  referenceDocument?: Blob | string | undefined;
+  referenceDocument?: MediaInputValue | undefined;
   /** An ISO 8601 date-time. Defaults to the time of the call. */
   createdAt?: string | undefined;
 }
@@ -229,7 +235,8 @@ export interface TagPatchFields {
   sameAs?: readonly string[] | null | undefined;
   /**
    * A new document that defines or explains the tag: a `Blob` or `File` (up to 10 MB) that the SDK
-   * uploads, a URL string stored as it is, or `null` to clear it.
+   * uploads, a `TypedBlobRef` of a blob already in the target repository that is reused without
+   * uploading (pass the inner ref), a URL string stored as it is, or `null` to clear it.
    */
   referenceDocument?: MediaPatch;
 }

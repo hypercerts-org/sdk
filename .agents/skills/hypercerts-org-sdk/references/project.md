@@ -57,7 +57,7 @@ When `activities` is omitted, the Activity copies these fields of the Project, a
 - `title`, `shortDescription` and `shortDescriptionFacets`, as they are.
 - `description`, as it is: text, a Leaflet document, or `{ uri }` (the record is read once, and the Project and the Activity store the same strong reference).
 - `langs`, as they are.
-- `banner`, as the Activity's `image`: a URL is stored as a URL. A file of at most 5 MB is uploaded once and stored as both the Project's banner and the Activity's image, as the same blob. A larger banner is left out of the Activity, with no error: the Project's banner holds up to 10 MB, the Activity's image 5 MB, and the Project keeps its banner (uploaded once).
+- `banner`, as the Activity's `image`: a URL is stored as a URL. A file of at most 5 MB is uploaded once and stored as both the Project's banner and the Activity's image, as the same blob. A `TypedBlobRef` of at most 5 MB is reused (no upload) in both. A larger banner (file or ref) is left out of the Activity, with no error: the Project's banner holds up to 10 MB, the Activity's image 5 MB, and the Project keeps its banner.
 
 It does not copy `location`, `tags`, `avatar` or `createdAt` (the Activity's `createdAt` is the time of the call), and it sets no rights, contributors or dates.
 
@@ -66,11 +66,11 @@ An Activity allows less than a Project, and the SDK never shortens a value to fi
 - No `shortDescription` throws a `TypeError` naming `input.shortDescription`.
 - A `title` over the Activity's limit (256 bytes, where a Project's holds 800 bytes in at most 80 graphemes: emoji and many scripts use 3 or 4 bytes per character) throws a `TypeError` that says the default Activity cannot hold it. Shorten it, or pass `activities` with an Activity of your own to keep a long title.
 - A value over the Project's own limit (a `shortDescription` allows 3000 bytes and 300 graphemes, in the Project and the Activity alike) throws the Project's own `TypeError`, whatever `activities` holds. Passing `activities` does not help: shorten it.
-- A banner file the Project's banner cannot be (not a JPEG, PNG or WebP, or over 10 MB) throws a `TypeError` naming `input.banner`, before anything is uploaded.
+- A banner file or `TypedBlobRef` the Project's banner cannot be (not a JPEG, PNG or WebP, or over 10 MB) throws a `TypeError` naming `input.banner`, before anything is uploaded or written. A `TypedBlobRef` must point at a blob already in the target repo (same-repo reuse only); a missing blob surfaces the PDS/CGS write error, and the SDK never falls back to uploading.
 
 ### Order of work and failures
 
-Validate all input and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad entry, a wrong record type, a value the default Activity cannot hold, or too many records fails with `TypeError` before any upload; an unreadable `{ uri }`, or a new tag's key that cannot be checked, fails with `RecordResolutionError`. A file the image limits reject, or a record the lexicon rejects, is only found when that record is built, so files of other records may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). Messages name the field as you passed it, for example `input.activities[1].activity.title`.
+Validate all input and media limits and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad entry, a wrong record type, a value the default Activity cannot hold, too many records, or a Blob/`TypedBlobRef` the image limits reject fails with `TypeError` before any read or upload; an unreadable `{ uri }`, or a new tag's key that cannot be checked, fails with `RecordResolutionError`. A record the lexicon rejects is only found when that record is built, so files may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). Messages name the field as you passed it, for example `input.activities[1].activity.title`.
 
 Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteOutcomeUnknownError`, `attempted` lists every new record, children before the records that point at them, the Project **last**. The write is all-or-nothing, so check the Project with `getRecord`; if it exists, everything does. **Do not retry blindly**: it would create every record, the default Activity included, again under new keys.
 
@@ -83,8 +83,8 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | `activities`             | `ProjectActivityInput[]`               | At most 1000, at least one. `{ activity: ActivityInput \| { uri }, weight? }`. Omitted: one default Activity. A non-empty array: no default Activity. `[]` throws `TypeError`.   |
 | `description`            | `string \| LeafletDocument \| { uri }` | Inline text or document, or a strong reference to a record of any type. Copied into the default Activity as it is.              |
 | `langs`                  | `string[]`                             | Up to three BCP-47 tags. Copied into the default Activity.                                                                      |
-| `avatar`                 | `string \| Blob`                       | URL stored as is, or an image uploaded (up to 5 MB). Not copied into the default Activity.                                      |
-| `banner`                 | `string \| Blob`                       | URL stored as is, or an image uploaded (up to 10 MB). Copied into the default Activity as its `image` (a file only up to 5 MB). |
+| `avatar`                 | `string \| Blob \| TypedBlobRef`       | URL stored as is, an image uploaded (up to 5 MB), or a `TypedBlobRef` reused in the same repo. Not copied into the default Activity. |
+| `banner`                 | `string \| Blob \| TypedBlobRef`       | URL stored as is, an image uploaded (up to 10 MB), or a `TypedBlobRef` reused in the same repo. Copied into the default Activity as its `image` (only up to 5 MB). |
 | `location`               | `LocationInput \| { uri }`             | New or existing `app.certified.location`. Not copied into the default Activity.                                                 |
 | `tags`                   | `(VocabularyTagInput \| { uri })[]`    | At most 20; vocabulary tags only. Not copied into the default Activity.                                                         |
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[]`            | Rich-text facets of `shortDescription`, passed as given. Copied into the default Activity.                                      |
@@ -121,7 +121,7 @@ const updated = await updateProject(context, {
 - `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `location`: new data | `{ uri }` | null
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
-- `avatar`, `banner`: `Blob`/`File` | URL string | null
+- `avatar`, `banner`: `Blob`/`File` | `TypedBlobRef` reused in the same repo (import it with `import type { TypedBlobRef } from "@atproto/lex";`; pass the inner ref, e.g. `banner: (storedActivity.image as { image: TypedBlobRef }).image`) | URL string | null. A valid ref skips `uploadBlob`, is wrapped as `smallImage`/`largeImage`; invalid MIME/size throws `TypeError` naming the field/limit before any write.
 - `{ uri }` values (`activities`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. The exception is an Activity the Project already lists (above). URL strings in `avatar` and `banner` are stored as given.
 - Doesn't touch `type`, `createdAt`, unknown fields, or non-Activity items (beyond the order below).
 - With `project.cid`: fails (`InvalidSwap`) unless the Project is that version, even if it changes during an upload; uploaded blobs stay ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
@@ -139,7 +139,7 @@ const updated = await updateProject(context, {
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`    | Optional. Cleared automatically if `shortDescription` changes or is cleared and you pass none.                |
 | `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
 | `langs`                  | `string[] \| null`                     | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                            |
-| `avatar` / `banner`      | `string \| Blob \| null`               | Optional. URL stored as is, uploaded image (5 MB / 10 MB), or `null` to clear.                                |
+| `avatar` / `banner`      | `string \| Blob \| TypedBlobRef \| null` | Optional. URL stored as is, uploaded image (5 MB / 10 MB), `TypedBlobRef` reused in the same repo, or `null` to clear. |
 | `location`               | `LocationInput \| { uri } \| null`     | Optional. New or existing `app.certified.location`, or `null` to clear.                                       |
 | `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20; `[]` stores an empty list; only `null` removes the field.                         |
 | `activities`             | `UpdateProjectActivityInput[]`         | Optional. Replaces the Project's Activity items; non-Activity items stay. At most 1000 in all. `{ activity, weight?: string \| null }`: a listed Activity keeps its stored weight (omitted `weight`), CID and fields; `null` removes the weight, a new Activity has none. `[]` removes the Activities and stores `items: []` if no other items remain. Not `null`. |

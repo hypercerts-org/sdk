@@ -134,8 +134,11 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * a new definition's icon, validate the records against their lexicons, write. Invalid input, a
  * refused issuer and an unreadable subject or definition stop before any upload. A rule of the
  * award's or the new definition's lexicon (for example a `note` over 500 characters) is found only
- * after the icon is uploaded. A new definition's `icon` is the only file uploaded. Blobs are
- * uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}.
+ * after the icon is uploaded. A new definition's `icon` is the only file uploaded when it is a
+ * `Blob`/`File`; a `TypedBlobRef` icon reuses a blob that must already exist in the target
+ * repository, is validated against the icon limits, and skips the upload (same-repository only).
+ * Blobs are uploaded before the write and are not rolled back if it fails; see
+ * {@link uploadBlob}.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated; the award, and a new definition, are created in that account's repo.

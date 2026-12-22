@@ -1,5 +1,6 @@
 import { l } from "@atproto/lex";
 import * as evaluation from "@hypercerts-org/lexicon/org/hypercerts/context/evaluation";
+import type { MediaInputValue } from "../internal/media.js";
 import { type RecordKind, recordKind, references } from "../internal/record-kind.js";
 import type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 import type { LocationInput } from "../location/create-location.js";
@@ -37,9 +38,10 @@ export interface EvaluationInput {
   subject?: ExistingRecord | undefined;
   /**
    * Detailed reports or methodology, at most 100, in order: each `Blob` or `File` (up to 10 MB, any
-   * type) is uploaded by the SDK, and each string is stored as a URL and never fetched.
+   * type) is uploaded by the SDK, each `TypedBlobRef` reuses a blob already in the target repository
+   * without uploading (pass the inner ref), and each string is stored as a URL and never fetched.
    */
-  content?: readonly (Blob | string)[] | undefined;
+  content?: readonly MediaInputValue[] | undefined;
   /**
    * The measurements the evaluation is based on, at most 100: each entry is the data of a new
    * measurement (created in the same write, with its own new `locations`) or `{ uri }` of an
@@ -113,7 +115,9 @@ const evaluationKind: RecordKind<EvaluationInput> = recordKind(
  * `value` must be from `min` to `max`, inclusive.
  *
  * `content` takes files and links in one array. A `Blob` or `File` is uploaded before the write and
- * needs a `type`; a string is stored as a URL and never fetched.
+ * needs a `type`; a `TypedBlobRef` reuses a blob that must already exist in the repository written
+ * to, is validated against the field's limits, and skips the upload (same-repository only); a
+ * string is stored as a URL and never fetched.
  *
  * Everything is created in one write: all the records exist afterwards, or none do. An evaluation
  * with no new measurement or location is a write of one record. One write holds at most 200
@@ -122,8 +126,11 @@ const evaluationKind: RecordKind<EvaluationInput> = recordKind(
  *
  * Files (`Blob` or `File` values) are uploaded: the `content` entries and a `{ blob }` in a new
  * location, whether it is the evaluation's or a new measurement's. Blobs are uploaded before the
- * write and are not rolled back if it fails; see {@link uploadBlob}. A lexicon rule that rejects a
- * record is found only after the uploads.
+ * write and are not rolled back if it fails; see {@link uploadBlob}. A `TypedBlobRef` in a media
+ * field reuses a blob that must already exist in the repository written to, is validated against
+ * the field's limits, and skips the upload; same-repository reuse only, and a missing blob surfaces
+ * the underlying PDS/CGS write error. A lexicon rule that rejects a record is found only after the
+ * uploads.
  *
  * Not supported: `signatures` in the input.
  *

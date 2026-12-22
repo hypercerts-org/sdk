@@ -43,12 +43,14 @@ export interface UpdateProfileInput {
   website?: string | null | undefined;
   /**
    * The avatar: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
-   * a URL string stored as it is, or `null` to clear it.
+   * a `TypedBlobRef` of a blob already in the target repository that is reused without uploading
+   * (pass the inner ref), a URL string stored as it is, or `null` to clear it.
    */
   avatar?: MediaPatch;
   /**
    * The banner: an image `Blob` or `File` (JPEG, PNG or WebP, up to 10 MB) that the SDK uploads,
-   * a URL string stored as it is, or `null` to clear it.
+   * a `TypedBlobRef` of a blob already in the target repository that is reused without uploading
+   * (pass the inner ref), a URL string stored as it is, or `null` to clear it.
    */
   banner?: MediaPatch;
 }
@@ -93,8 +95,8 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *   and `created`: `true` when the profile did not exist and the call created it, `false` when it
  *   updated the existing one.
  *
- * @throws {@link TypeError} Invalid input, unknown field, no fields to update, invalid blob
- *   size/type, a `profile.cid` that is not a CID string, or a resulting record that fails lexicon
+ * @throws {@link TypeError} Invalid input, unknown field, no fields to update, a `TypedBlobRef`
+ *   whose MIME type or size the field does not allow, invalid blob size/type, a `profile.cid` that is not a CID string, or a resulting record that fails lexicon
  *   validation. Scalar
  *   field and blob-limit checks run before any upload; nothing is written.
  * @throws {@link RecordResolutionError} The existing profile or repository PDS cannot be read
@@ -127,9 +129,12 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  * URL strings in `avatar`, `banner` and `website` are stored as given and never fetched. `Blob` or
  * `File` values in `avatar` (up to 5 MB) and `banner` (up to 10 MB) are uploaded only after the
  * current profile is read, `profile.cid` is checked, and scalar fields pass lexicon validation.
- * Uploaded blobs are not rolled back if the write fails; see {@link uploadBlob}. The profile is read
- * again before the write and `profile.cid` is checked again, so a change that lands during the
- * uploads fails after the blobs are uploaded.
+ * Uploaded blobs are not rolled back if the write fails; see {@link uploadBlob}. A `TypedBlobRef`
+ * in `avatar` or `banner` reuses a blob that must already exist in the target repository, is
+ * validated against the field's limits before the write, and skips the upload; reuse is
+ * same-repository only, and a missing blob surfaces the underlying PDS/CGS write error. The profile
+ * is read again before the write and `profile.cid` is checked again, so a change that lands during
+ * the uploads fails after the blobs are uploaded.
  *
  * Uses `putRecord` guarded by `swapRecord` (the existing CID when updating, or `null` when creating
  * on the account's own PDS), so unrelated writes to the repository do not conflict. With OAuth, the

@@ -37,14 +37,14 @@ collection.items[3]; // { uri, cid, type: "activity", created: false }
 - Order is kept. Nothing is deduplicated or searched for: the same `{ uri }` twice gives two items, the same data twice gives two records.
 - `location` and `tags` take new records or `{ uri }` like in `createFeature`. A new tag's key is `<category>.<key>`: a taken key throws `RecordAlreadyExistsError` before anything is uploaded or written, and two new tags with the same key anywhere in the call are a `TypeError` (create it first and pass its `uri`).
 - `description`: a string and a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`) stay inline in the Collection; `{ uri }` becomes a strong reference. The SDK never creates a document record.
-- `avatar` (image up to 5 MB) and `banner` (image up to 10 MB): a URL string is stored as it is, a `Blob`/`File` is uploaded.
+- `avatar` (image up to 5 MB) and `banner` (image up to 10 MB): a URL string is stored as it is, a `Blob`/`File` is uploaded, and a `TypedBlobRef` reuses a blob already in the target repo without uploading (pass the inner ref; validated against the image limits; same-repo reuse only).
 - The result mirrors the input: `result.items[i]`, `result.tags[i]`, `result.location` and, for a `description: { uri }`, `result.description` say what was created (`created: true`) or reused (`created: false`). Narrow an item on `created` and `type` to reach the nested results (`item.locations`, `item.items`, ...).
 - One write holds at most 200 records, the Collection and every nested Activity, location and tag included. A bigger call throws a `TypeError` before anything is read or uploaded; it is never split. Create some records first and pass their `uri`.
 - The session needs `create` on every collection the call writes to.
 
 ### Order of work and failures
 
-Validate all input and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad item, a wrong record type, or too many records fails with `TypeError`, and an unreadable `{ uri }` with `RecordResolutionError`, before any upload. A file the image limits reject, or a record the lexicon rejects (a title that is too long), is only found when that record is built, so files of other records may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+Validate all input and media limits and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad item, a wrong record type, too many records, or a Blob/`TypedBlobRef` the image limits reject fails with `TypeError` before any read or upload; an unreadable `{ uri }` fails with `RecordResolutionError` before any upload. A record the lexicon rejects (a title that is too long) is only found when that record is built, so files may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
 
 Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteOutcomeUnknownError`, `attempted` lists every new record, children before the records that point at them, the Collection **last**. The write is all-or-nothing, so check the Collection with `getRecord`; if it exists, everything does. **Do not retry blindly**: it would create every record again under new keys.
 
@@ -57,7 +57,7 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | `shortDescription`       | `string`                                 | At most 300 graphemes. `shortDescriptionFacets` holds its rich-text facets.     |
 | `description`            | `string \| LeafletDocument \| { uri }`   | Inline text or document, or a reference to a record of any type.                |
 | `langs`                  | `string[]`                               | Up to three BCP-47 tags.                                                        |
-| `avatar` / `banner`      | `string \| Blob`                          | URL stored as is, or an image uploaded.                                         |
+| `avatar` / `banner`      | `string \| Blob \| TypedBlobRef`          | URL stored as is, an image uploaded, or a `TypedBlobRef` reused in the same repo (pass inner ref). |
 | `location`               | `LocationInput \| { uri }`               | New or existing `app.certified.location`.                                       |
 | `tags`                   | `(VocabularyTagInput \| { uri })[]`       | At most 20; vocabulary tags only (a work-scope tag URI throws).                 |
 | `items`                  | `CollectionItemInput[]`                  | At most 1000. `{ activity \| feature \| collection \| uri, weight? }`.         |
@@ -164,7 +164,7 @@ const replaced = await updateCollection(context, {
   - A `{ uri }` the Collection already lists keeps what the Collection stores for it: its weight when `weight` is omitted (`null` removes it, a string sets it), the CID its item pins, and any other fields of the item (a field the SDK does not know, such as a `note`, survives a reorder). It is not read again, so a listed record that was deleted since can be kept. A new Activity, Feature or Collection, and a `{ uri }` the Collection does not list, have an identifier and the weight you give, nothing else.
   - A record listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the weight, CID and fields of the 1st stored item with that URI (no weight if that item has none), the 2nd entry the 2nd's. Entries beyond the stored count are new: read to pin their CID, no weight. An entry with its own `weight` still counts.
   - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) does not match its DID form, so nothing carries over from it. `removeCollectionItems` can remove it by that URI, and leaving it out of `items` removes it; to keep it, pass the DID form, with `weight` if it had one.
-- `avatar`, `banner`: `Blob`/`File` | URL string | null
+- `avatar`, `banner`: `Blob`/`File` | `TypedBlobRef` reused in the same repo (inner ref) | URL string | null
 - `{ uri }` values (`description`, `location`, `tags`, `items`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. The exception is an item `{ uri }` the Collection already lists (above). URL strings in `avatar` and `banner` are stored as given.
 - With `items` set, the result also has `items`: one entry per input item, in order, as in `createCollection` (`created`, `type`). It is absent when the call did not set `items`. The CID of an item that was already listed is the one the Collection stores for it, which can be older than the record's current CID. One call cannot refresh it: to pin the current CID, remove the item in one call and add it again in another.
 - Doesn't touch `type`, `createdAt` or unknown fields.
@@ -183,7 +183,7 @@ const replaced = await updateCollection(context, {
 | `shortDescriptionFacets` | `Facet[] \| null` | Optional. Cleared automatically if `shortDescription` changes or is cleared. |
 | `description` | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text/document, `{ uri }` strongRef, or `null` to clear. |
 | `langs` | `string[] \| null` | Optional. Up to 3 BCP-47 tags, or `null` to clear. |
-| `avatar` / `banner` | `string \| Blob \| null` | Optional. URL string, uploaded image (`5 MB` / `10 MB`), or `null` to clear. |
+| `avatar` / `banner` | `string \| Blob \| TypedBlobRef \| null` | Optional. URL string, uploaded image (`5 MB` / `10 MB`), `TypedBlobRef` reused in the same repo, or `null` to clear. |
 | `location` | `LocationInput \| { uri } \| null` | Optional. New or existing `app.certified.location`, or `null` to clear. |
 | `tags` | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20 vocabulary tags, `[]` to store empty, or `null` to clear. |
 | `items` | `UpdateCollectionItemInput[] \| null` | Optional. Replaces the whole list (at most 1000): `{ activity \| feature \| collection \| uri, weight?: string \| null }`. An omitted `weight` on `{ uri }` keeps the stored one, `null` removes it. `[]` stores an empty list, `null` removes the field. |

@@ -30,6 +30,7 @@ All four create functions write a TID-keyed record to the signed-in account's re
 | The fields of a record, in those same four       | A new record, created in the same write. Never mixed with `uri`.                                     |
 | A string in `content`, an acknowledgement's `context` | A URL/URI stored as it is, never fetched, no CID.                                                |
 | A `Blob`/`File` in `content`                     | Uploaded for you (any type, up to 10 MB; a `Blob` needs a `type`).                                   |
+| A `TypedBlobRef` in `content` (or a nested media field) | Reused without uploading; must already exist in the target repo (same-repo only; pass the inner ref), validated against the field's limits. |
 
 A subject is not limited to an Activity and is not changed: it does not learn about the attachment, measurement or evaluation, and nothing here links an existing record to its subject afterwards. Subject URIs must use a DID, not a handle. A bare string where `{ uri }` is required throws `TypeError`.
 
@@ -125,7 +126,7 @@ await createAcknowledgement(context, {
 | `title` | attachment | `string` | Required, ≤ 256. |
 | `subjects` | attachment, measurement | `{ uri }[]` | ≤ 100, any record type. |
 | `contentType` | attachment | `string` | ≤ 64. |
-| `content` | attachment, evaluation | `(Blob \| string)[]` | ≤ 100. Files uploaded, strings are URLs. |
+| `content` | attachment, evaluation | `(Blob \| TypedBlobRef \| string)[]` | ≤ 100. Files uploaded, `TypedBlobRef` reused in the same repo, strings are URLs. |
 | `shortDescription`, `description`, `langs` | attachment | `string`, `string \| LeafletDocument \| { uri }`, `string[]` | `description` is text, a Leaflet document or a reference to any record. |
 | `location` | attachment, evaluation | new location or `{ uri }` | |
 | `tags` | attachment | new vocabulary tags or `{ uri }`, ≤ 20 | |
@@ -149,9 +150,9 @@ Not supported: `shortDescriptionFacets` (on `createAttachment`) and `commentFace
 
 ## Failures
 
-Input errors, unresolved or wrongly typed `{ uri }` records and files the lexicon would reject fail before any record is written. Existing `{ uri }` records are read first (so a `getRecord` request can precede the error), and files are uploaded only after those reads succeed. See [Handle failures](../SKILL.md#6-handle-failures) for the write errors. After `WriteOutcomeUnknownError` the primary record is last in `attempted`, and calling again would create new records under new keys: check the URIs first.
+Input errors, unresolved or wrongly typed `{ uri }` records and Blob/`TypedBlobRef` values the lexicon limits reject fail before any record is written; media-limit errors fail before any read or upload, existing `{ uri }` records are read before files upload, and files are uploaded only after those reads succeed. A record the lexicon rejects is found at build time, after files may be uploaded. See [Handle failures](../SKILL.md#6-handle-failures) for the write errors. After `WriteOutcomeUnknownError` the primary record is last in `attempted`, and calling again would create new records under new keys: check the URIs first.
 
-Files (`content`, a new tag's `referenceDocument`, a new location's `{ blob }`) are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+Files (`content`, a new tag's `referenceDocument`, a new location's `{ blob }`) are uploaded before the write and are not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A `TypedBlobRef` in any media field reuses a blob already in the target repository, is validated against the field's limits, and skips the upload (same-repo reuse only; a missing blob surfaces the PDS/CGS write error). In `updateAttachment`/`updateEvaluation`, `content` entries may also be `TypedBlobRef`s; `{ blobCid }` still preserves a stored entry.
 
 ## `updateAttachment`
 
@@ -174,7 +175,7 @@ const updated = await updateAttachment(context, {
 
 - At least one field besides `attachment`. `title` can't be `null`.
 - `attachment`: `{ uri, cid? }`, not the whole result of `createAttachment` (`TypeError`).
-- `content`: (`Blob`/`File` | URL string | `{ blobCid }`)[] | null. Replaces the list, in order (at most 100): a file you leave out is dropped. `{ blobCid }` keeps a file already stored in this Attachment without uploading it again; a CID not stored there throws `TypeError` before any upload.
+- `content`: (`Blob`/`File` | `TypedBlobRef` | URL string | `{ blobCid }`)[] | null. Replaces the list, in order (at most 100): a file you leave out is dropped. A `TypedBlobRef` reuses a blob already in the target repo without uploading (pass the inner ref; same-repo only, validated against the limits); `{ blobCid }` keeps a file already stored in this Attachment without uploading it again; a CID not stored there throws `TypeError` before any upload.
 - `subjects`: `{ uri }[]` | null. Replaces the list (at most 100, any record type).
 - `contentType`, `capturedAt` (ISO 8601 with timezone), `langs`: value | null
 - `location`: new data | `{ uri }` | null
@@ -197,7 +198,7 @@ const updated = await updateAttachment(context, {
 | `title`                  | `string`                                  | Optional. At most 256 chars; cannot be `null`.                                                          |
 | `subjects`               | `{ uri }[] \| null`                       | Optional. At most 100, any record type. `[]` stores an empty list; only `null` removes the field.      |
 | `contentType`            | `string \| null`                          | Optional. At most 64 chars, or `null` to clear.                                                         |
-| `content`                | `(Blob \| string \| { blobCid })[] \| null` | Optional. At most 100, in order. `Blob`/`File` is uploaded (up to 10 MB), a string is a URL, `{ blobCid }` keeps a blob already stored in the Attachment. `[]` stores an empty list; only `null` removes the field. |
+| `content`                | `(Blob \| TypedBlobRef \| string \| { blobCid })[] \| null` | Optional. At most 100, in order. `Blob`/`File` is uploaded (up to 10 MB), a `TypedBlobRef` reuses a blob already in the target repo (inner ref; same-repo only, limits validated), a string is a URL, `{ blobCid }` keeps a blob already stored in the Attachment. `[]` stores an empty list; only `null` removes the field. |
 | `capturedAt`             | `string \| null`                          | Optional. ISO 8601 with timezone, or `null` to clear.                                                   |
 | `location`               | `LocationInput \| { uri } \| null`        | Optional. New location, or `{ uri }` of an existing one (read, CID pinned), or `null` to clear.         |
 | `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20; `{ uri }` entries are read and their CID pinned. `[]` stores an empty list; only `null` removes the field. |
@@ -266,7 +267,7 @@ updated.measurements; // [{ uri, cid, created: false }, { uri, cid, created: tru
 ```
 
 - `evaluators` (`{ did }[]`) and `summary`: replace; cannot be `null`.
-- `content`: (`Blob`/`File` | URL string | `{ blobCid }`)[] | `null`, as in `updateAttachment`: replaces the list in order, `{ blobCid }` keeps a file already stored in this Evaluation (a CID that is not stored there throws `TypeError` before any upload), `[]` stores an empty list.
+- `content`: (`Blob`/`File` | `TypedBlobRef` | URL string | `{ blobCid }`)[] | `null`, as in `updateAttachment`: replaces the list in order, a `TypedBlobRef` reuses a blob already in the target repo without uploading (inner ref; same-repo only, limits validated), `{ blobCid }` keeps a file already stored in this Evaluation (a CID that is not stored there throws `TypeError` before any upload), `[]` stores an empty list.
 - `measurements`: (new measurement | `{ uri }` of a measurement)[] | `null`, at most 100. A new measurement is created by every call; it takes the same fields as in `createEvaluation`.
 - `score`: `{ min, max, value }` decimal strings, `value` from `min` to `max`, | `null`. `location`: new location | `{ uri }` | `null`.
 

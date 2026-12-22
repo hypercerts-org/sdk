@@ -107,8 +107,9 @@ const SCALAR_FIELDS = ["category", "status"] as const;
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The tag's URI and new CID, plus `parent` and `supersededBy` when set by the call.
  *
- * @throws {@link TypeError} Invalid input, `key` passed, no fields to update, a `Blob` in
- *   `referenceDocument` with a missing MIME type or over 10 MB, a `parent` or `supersededBy` that
+ * @throws {@link TypeError} Invalid input, `key` passed, no fields to update, a `Blob` or
+ *   `TypedBlobRef` in `referenceDocument` with a missing/invalid MIME type or over 10 MB, a `parent`
+ *   or `supersededBy` that
  *   is not a tag's data or `{ uri }` (or combines `uri` with other fields, or points at another
  *   type of record), a reference to the tag itself, more than 200 records in one write, a URI that
  *   is not an `org.hypercerts.workscope.tag` record or belongs to another repository, or a
@@ -154,7 +155,10 @@ const SCALAR_FIELDS = ["category", "status"] as const;
  * `applyWrites` + `swapCommit` when creating them. Through CGS, a call that creates new tags is one
  * `applyWrites` with no per-record check and no default `swapCommit`: pass `swapCommit`
  * ({@link WriteOptions}) to guard it. A `Blob` in `referenceDocument` is uploaded before the write
- * and is not rolled back if it fails; see {@link uploadBlob}. The tag is read first, and read again
+ * and is not rolled back if it fails; see {@link uploadBlob}. A `TypedBlobRef` reuses a blob that
+ * must already exist in the target repository, validates it against the field's limits before the
+ * write, and skips the upload; reuse is same-repository only, and a missing blob surfaces the
+ * underlying PDS/CGS write error. The tag is read first, and read again
  * when the call uploads a blob or has other records to read or create (a `{ uri }` reference, a new
  * tag); `tag.cid` is checked on every read, so a change that lands during the upload fails after
  * the blob is uploaded.

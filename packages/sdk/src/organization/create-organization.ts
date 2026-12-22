@@ -141,7 +141,9 @@ const inputSchema = strictObject({
  * `profileIfMissing`, a read that fails, or too many records stops before any upload. Blobs (a
  * `Blob` or `File` logo, a new location's `{ blob }`, and the profile's images when the profile is
  * created) are uploaded before the write and are not rolled back if it fails; see
- * {@link uploadBlob}.
+ * {@link uploadBlob}. A `TypedBlobRef` in a media field reuses a blob that must already exist in
+ * the repository written to, is validated against the field's limits, and skips the upload;
+ * same-repository reuse only, with no cross-repository fetch or copy.
  *
  * The OAuth session needs `create` on `app.certified.actor.organization`, and on
  * `app.certified.actor.profile` and `app.certified.location` when this call creates them. Unlike
@@ -172,7 +174,8 @@ const inputSchema = strictObject({
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The organization's URI and CID, the profile's with whether it was created or reused,
  * and the locations. See {@link CreateOrganizationResult}.
- * @throws {@link TypeError} If `input` has an unknown field or a value the lexicons do not allow, a
+ * @throws {@link TypeError} If `input` has an unknown field, a `TypedBlobRef` whose MIME type or
+ * size the target field does not allow, or a value the lexicons do not allow, a
  * location that is a bare string or a `{ uri }` of another record type, `{ uri }` combined with
  * record fields, more new records than one write holds, or the account has no profile and
  * `profileIfMissing` is not set. The message names the field. Nothing was written. Blobs may already

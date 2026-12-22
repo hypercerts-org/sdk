@@ -32,7 +32,8 @@ export interface UpdateContributorInformationInput {
   displayName?: string | null | undefined;
   /**
    * A new picture: an image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads,
-   * a URL string stored as it is, or `null` to clear it.
+   * a `TypedBlobRef` of a blob already in the target repository that is reused without uploading
+   * (pass the inner ref), a URL string stored as it is, or `null` to clear it.
    */
   image?: MediaPatch;
 }
@@ -87,7 +88,10 @@ export interface UpdateContributorInformationInput {
  * {@link CreateSDKContextOptions.signer}.
  *
  * A `Blob` or `File` `image` is uploaded before the write and is not rolled back if it fails; see
- * {@link uploadBlob}. A URL string is stored as it is and never fetched. A call that uploads reads
+ * {@link uploadBlob}. A `TypedBlobRef` `image` reuses a blob that must already exist in the target
+ * repository, validates it against the field's limits before the write, and skips the upload;
+ * reuse is same-repository only, and a missing blob surfaces the underlying PDS/CGS write error.
+ * A URL string is stored as it is and never fetched. A call that uploads reads
  * the record again after the upload, and `contributorInformation.cid` is checked on both reads, so
  * a change that lands during the upload fails after the blob is uploaded.
  *

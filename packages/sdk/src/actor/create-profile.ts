@@ -4,7 +4,7 @@ import type { SDKContext } from "../context.js";
 import { RecordAlreadyExistsError } from "../errors.js";
 import { standaloneCreatorOf } from "../internal/create-record.js";
 import { optionalMedia, optionalText } from "../internal/input.js";
-import { mediaTransform } from "../internal/media.js";
+import { type MediaInputValue, mediaTransform } from "../internal/media.js";
 import { type RecordKind, recordKind } from "../internal/record-kind.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { WriteOptions } from "../write-options.js";
@@ -26,15 +26,17 @@ export interface ProfileInput {
   website?: string | undefined;
   /**
    * The picture shown next to the account's name (an organization should use its brandmark): an
-   * image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads, or a URL string
-   * that is stored as it is.
+   * image `Blob` or `File` (JPEG, PNG or WebP, up to 5 MB) that the SDK uploads, a `TypedBlobRef`
+   * of a blob already in the target repository that is reused without uploading (pass the inner
+   * ref), or a URL string stored as it is.
    */
-  avatar?: Blob | string | undefined;
+  avatar?: MediaInputValue | undefined;
   /**
    * The wide image shown behind the profile: an image `Blob` or `File` (JPEG, PNG or WebP, up to
-   * 10 MB) that the SDK uploads, or a URL string that is stored as it is.
+   * 10 MB) that the SDK uploads, a `TypedBlobRef` of a blob already in the target repository that
+   * is reused without uploading (pass the inner ref), or a URL string stored as it is.
    */
-  banner?: Blob | string | undefined;
+  banner?: MediaInputValue | undefined;
   /** An ISO 8601 date-time. Defaults to the time of the call. */
   createdAt?: string | undefined;
 }
@@ -89,7 +91,10 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * `createdAt` defaults to the time of the call. A `Blob` avatar or banner is uploaded before the
  * record is written; a URL string is stored as it is and never fetched. Blobs are uploaded before
  * the write and are not rolled back if it fails, including when the profile already exists; see
- * {@link uploadBlob}.
+ * {@link uploadBlob}. A `TypedBlobRef` avatar or banner reuses a blob that must already exist in
+ * the repository written to, is validated against the field's limits first, and skips the upload.
+ * Reuse is same-repository only: no cross-repository fetch or copy is attempted, and a missing
+ * blob surfaces the underlying PDS/CGS write error.
  *
  * With `{ repo }` (through CGS) the signed-in account, or the API key's member, must have the
  * `admin` role: CGS allows only an admin to create `app.certified.actor.profile` records, so a
@@ -101,7 +106,8 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, or a value the lexicon does not
+ * @throws {@link TypeError} If `input` has an unknown field, a `TypedBlobRef` whose MIME type or
+ * size the target field does not allow, or a value the lexicon does not
  * allow, for example more than three `langs` or an avatar that is not a JPEG, PNG or WebP image.
  * Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects the
  * record.

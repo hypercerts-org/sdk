@@ -2,7 +2,7 @@ import { l } from "@atproto/lex";
 import * as location from "@hypercerts-org/lexicon/app/certified/location";
 import type { SDKContext } from "../context.js";
 import type { BuildContext } from "../internal/build-context.js";
-import { compact, nullableText } from "../internal/input.js";
+import { compact, isBlob, nullableText } from "../internal/input.js";
 import { assertWithinLimits } from "../internal/media.js";
 import { applyNullableFields } from "../internal/patch.js";
 import type { RecordTarget } from "../internal/record-target.js";
@@ -96,7 +96,8 @@ const LOCATION_PATCH_SPEC = createRecordPatchSpec({
  * @throws {@link TypeError} Invalid input, no fields to update, location data in `input.location`
  *   instead of `input.data`, a `locationType` and data that break the `country-code` or
  *   `geojson-point` rule (see {@link UpdateLocationInput.locationType}), a blob with a missing
- *   MIME type or over 10 MB, a URI that is not an `app.certified.location` record or belongs to
+ *   MIME type or over 10 MB, a `TypedBlobRef` the blob field does not allow, a URI that is not an
+ *   `app.certified.location` record or belongs to
  *   another repository, or a resulting record that fails lexicon validation. Input and blob-limit
  *   checks run before the blob is uploaded; nothing is written.
  * @throws {@link RecordResolutionError} The location or a repository cannot be read, or the stored
@@ -132,7 +133,10 @@ const LOCATION_PATCH_SPEC = createRecordPatchSpec({
  *
  * `data` replaces the stored data. `{ uri }` is stored as a URL and never fetched. `{ blob }` is
  * uploaded (any type, up to 10 MB) after the location is read and the input checked, before the
- * write, and is not rolled back if the write fails; see {@link uploadBlob}. The location is read
+ * write, and is not rolled back if the write fails; see {@link uploadBlob}. A `TypedBlobRef` in
+ * `{ blob }` reuses a blob that must already exist in the target repository, is validated against
+ * the field's limits before the write, and skips the upload; same-repository reuse only, and a
+ * missing blob surfaces the underlying PDS/CGS write error. The location is read
  * again after the upload, and `location.cid` is checked again, so a change that lands during the
  * upload fails after the blob is uploaded. Nothing is geocoded, and only `country-code` and an
  * inline `geojson-point` are checked, as in {@link createLocation}. The check runs only when the
@@ -180,7 +184,7 @@ export async function updateLocation(
     return {
       slots: [],
       media: {},
-      extraBlobs: file !== undefined,
+      extraBlobs: file !== undefined && isBlob(file),
       uploadExtra:
         data === undefined ? undefined : () => storedLocationValue(build, "input.data", data),
       buildRecord: (current, _media, storedData: StoredLocationValue | undefined) => {

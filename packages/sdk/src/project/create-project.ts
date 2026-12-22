@@ -19,7 +19,8 @@ const OPERATION = "createProject";
  *
  * With `activities` omitted, one Activity is created from the Project. It copies the title,
  * `shortDescription` (and its facets), description and langs, and uses the banner as its image (a
- * file is uploaded once and reused, and skipped if over 5 MB). A missing `shortDescription`, or a
+ * file is uploaded once and reused, a `TypedBlobRef` is reused without uploading, and either is
+ * skipped if over 5 MB). A missing `shortDescription`, or a
  * title too long for an Activity, throws: the SDK never shortens a value. `activities: []` also
  * throws; omit `activities` for the default Activity.
  *
@@ -32,10 +33,15 @@ const OPERATION = "createProject";
  * A new tag's record key is `<category>.<key>`, so the SDK checks first that no such tag exists and
  * throws {@link RecordAlreadyExistsError} if one does; use the existing tag's `uri` instead.
  *
+ * A `TypedBlobRef` in `banner`, `avatar` or a nested media field reuses a blob that must already
+ * exist in the repository written to, is validated against the field's lexicon limits, and skips
+ * the upload. Same-repository reuse only: no cross-repository fetch or copy is attempted, and a
+ * missing blob surfaces the underlying PDS/CGS write error.
+ *
  * Order: validate input, count records, read existing records and tag keys, upload blobs, build,
- * write. Input and read errors stop before any upload; a rejected file or lexicon rule is found
- * at build time, after other files may have uploaded. Uploaded blobs are not rolled back; see
- * {@link uploadBlob}.
+ * write. Input, media-limit and read errors stop before any upload; a lexicon rule that rejects a
+ * record is found at build time, after files may have uploaded. Uploaded blobs are not rolled
+ * back; see {@link uploadBlob}.
  *
  * @param context - The shared context from {@link createSDKContext}, with an authenticated client.
  * @param input - The Project and its Activities. See {@link ProjectInput}.
@@ -44,7 +50,8 @@ const OPERATION = "createProject";
  * @returns The new Project's URI and CID, and what was created or reused. See
  * {@link CreateProjectResult}.
  * @throws {@link TypeError} If the input is not valid (the message names the field), including an
- * empty `activities`. Nothing was written.
+ * empty `activities` or a `TypedBlobRef` whose MIME type or size the target field does not allow.
+ * Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If a new tag's key is taken. Nothing was written.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new record's chosen key is free. `reason` says whether retrying

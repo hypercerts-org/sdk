@@ -23,8 +23,11 @@ import {
  * with only `create` it throws {@link WriteRejectedError}. Creating nested tags too needs only
  * `create`, and everything is created in one write of at most 200 records.
  *
- * `createdAt` defaults to the time of the call. A `Blob` in `referenceDocument` is uploaded. Blobs
- * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}.
+ * `createdAt` defaults to the time of the call. A `Blob` in `referenceDocument` is uploaded; a
+ * `TypedBlobRef` reuses a blob that must already exist in the target repository, is validated
+ * against the field's limits first, and skips the upload (same-repository only; no cross-repository
+ * fetch or copy). Blobs are uploaded before the write and are not rolled back if it fails; see
+ * {@link uploadBlob}.
  *
  * @param context - The shared context from {@link createSDKContext}. Its client must be
  * authenticated.

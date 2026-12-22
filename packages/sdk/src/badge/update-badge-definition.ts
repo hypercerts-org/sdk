@@ -1,8 +1,8 @@
 import { type DidString, l, type TypedBlobRef } from "@atproto/lex";
 import * as definition from "@hypercerts-org/lexicon/app/certified/badge/definition";
 import type { SDKContext } from "../context.js";
-import { blob, compact, nullableText, optionalText } from "../internal/input.js";
-import { resolvePatchedMedia, uploadField } from "../internal/media.js";
+import { blobOrRef, compact, isBlob, nullableText, optionalText } from "../internal/input.js";
+import { type BlobInput, isBlobRef, resolvePatchedMedia, uploadField } from "../internal/media.js";
 import * as patch from "../internal/patch.js";
 import type { RecordTarget } from "../internal/record-target.js";
 import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
@@ -35,10 +35,11 @@ export interface UpdateBadgeDefinitionInput {
   /** A new short statement of what the badge represents (at most 500 graphemes), or `null` to clear it. */
   description?: string | null | undefined;
   /**
-   * A new icon: a PNG, JPEG, WebP or SVG `Blob` or `File` of at most 1 MiB that the SDK uploads, or
-   * `null` to remove the icon. A URL is not accepted.
+   * A new icon: a PNG, JPEG, WebP or SVG `Blob` or `File` of at most 1 MiB that the SDK uploads,
+   * a `TypedBlobRef` of a blob already in the target repository that is reused without uploading
+   * (pass the inner ref), or `null` to remove the icon. A URL is not accepted.
    */
-  icon?: Blob | null | undefined;
+  icon?: BlobInput | null | undefined;
   /**
    * The accounts allowed to award the badge, as DIDs (at most 100), replacing the stored list.
    * `[]`: no one may award the badge. `null`: removes the list, so **anyone** may award it.
@@ -56,7 +57,7 @@ const DEFINITION_PATCH_SPEC = createRecordPatchSpec({
     title: optionalText,
     badgeType: optionalText,
     description: nullableText,
-    icon: l.optional(l.nullable(blob)),
+    icon: l.optional(l.nullable(blobOrRef)),
     allowedIssuers: l.optional(l.nullable(l.array(l.string({ format: "did" })))),
   },
 });
@@ -78,10 +79,13 @@ const DEFINITION_PATCH_SPEC = createRecordPatchSpec({
  * means **anyone** may award it: it does not lock the badge. Its entries are plain DIDs, stored as
  * given and never looked up.
  *
- * `icon` is uploaded before the record is written. The SDK checks its type and size against the
- * lexicon (PNG, JPEG, WebP or SVG, at most 1 MiB) first, so a file the record would reject is not
- * uploaded. Blobs are uploaded before the write and are not rolled back if it fails; see
- * {@link uploadBlob}. The definition is read first, and read again when the call uploads an icon,
+ * `icon` is uploaded before the record is written when it is a `Blob`/`File`. The SDK checks its
+ * type and size against the lexicon (PNG, JPEG, WebP or SVG, at most 1 MiB) first, so a value the
+ * record would reject is not uploaded. Blobs are uploaded before the write and are not rolled back
+ * if it fails; see {@link uploadBlob}. A `TypedBlobRef` icon reuses a blob that must already exist
+ * in the target repository, validates it against the icon limits first, and skips the upload;
+ * same-repository reuse only, and a missing blob surfaces the underlying PDS/CGS write error. The
+ * definition is read first, and read again when the call uploads an icon,
  * so a call without one reads once. A pinned `definition.cid` is checked on every read, so a change
  * that lands during the upload fails after the icon is uploaded, with `InvalidSwap`.
  *
@@ -101,7 +105,7 @@ const DEFINITION_PATCH_SPEC = createRecordPatchSpec({
  *
  * @throws {@link TypeError} Invalid input, no fields to update, `title` or `badgeType` as `null`, an
  *   `allowedIssuers` entry that is not a DID, an `icon` that is not a PNG, JPEG, WebP or SVG of at
- *   most 1 MiB, a URI that is not an `app.certified.badge.definition` record or belongs to another
+ *   most 1 MiB (or a `TypedBlobRef` the icon field does not accept), a URI that is not an `app.certified.badge.definition` record or belongs to another
  *   repository, or a resulting record that fails lexicon validation. Nothing is uploaded or written
  *   for input or icon errors.
  * @throws {@link RecordResolutionError} The definition or the repository cannot be read
@@ -159,8 +163,14 @@ export async function updateBadgeDefinition(
     return {
       slots: [],
       media: {},
-      extraBlobs: icon !== undefined,
-      uploadExtra: icon === undefined ? undefined : () => uploadField(build, "input.icon", icon),
+      extraBlobs: icon !== undefined && isBlob(icon),
+      uploadExtra:
+        icon === undefined
+          ? undefined
+          : () => {
+              if (isBlobRef(icon)) return Promise.resolve(icon);
+              return uploadField(build, "input.icon", icon);
+            },
       buildRecord: (
         current: definition.Main,
         _media: object,

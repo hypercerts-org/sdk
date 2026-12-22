@@ -33,7 +33,8 @@ export interface UpdateRightsInput {
   rightsDescription?: string | undefined;
   /**
    * A new document that defines the rights further: a `Blob` or `File` (up to 10 MB) that the SDK
-   * uploads, a URL string stored as it is, or `null` to clear it.
+   * uploads, a `TypedBlobRef` of a blob already in the target repository that is reused without
+   * uploading (pass the inner ref), a URL string stored as it is, or `null` to clear it.
    */
   attachment?: MediaPatch;
 }
@@ -85,7 +86,10 @@ export interface UpdateRightsInput {
  * {@link CreateSDKContextOptions.signer}.
  *
  * A `Blob` or `File` `attachment` is uploaded before the write and is not rolled back if it fails;
- * see {@link uploadBlob}. A URL string is stored as it is and never fetched. A call that uploads
+ * see {@link uploadBlob}. A `TypedBlobRef` `attachment` reuses a blob that must already exist in
+ * the target repository, validates it against the field's limits before the write, and skips the
+ * upload; reuse is same-repository only, and a missing blob surfaces the underlying PDS/CGS write
+ * error. A URL string is stored as it is and never fetched. A call that uploads
  * reads the record again after the upload, and `rights.cid` is checked on both reads, so a change
  * that lands during the upload fails after the blob is uploaded.
  *

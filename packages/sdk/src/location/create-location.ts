@@ -2,19 +2,20 @@ import { l } from "@atproto/lex";
 import * as location from "@hypercerts-org/lexicon/app/certified/location";
 import type { BuildContext } from "../internal/build-context.js";
 import { type StandaloneCreator, standaloneCreatorOf } from "../internal/create-record.js";
-import { blob, optionalText } from "../internal/input.js";
-import { mediaValue } from "../internal/media.js";
+import { blobOrRef, optionalText } from "../internal/input.js";
+import { assertWithinLimits, type BlobInput, mediaValue } from "../internal/media.js";
 import { type RecordKind, recordKind } from "../internal/record-kind.js";
 
 /**
  * Where a location's data is: a URI to external data, the data itself as a string, or a file the
- * SDK uploads.
+ * SDK uploads (or a `TypedBlobRef` of a blob already in the target repository that is reused
+ * without uploading).
  *
  * @remarks
  * `{ uri }` here is a URI to external data (for example a GeoJSON file). It is unrelated to the
  * `{ uri }` that refers to an existing record when it stands in the place of a whole location.
  */
-export type LocationValue = { uri: string } | { string: string } | { blob: Blob };
+export type LocationValue = { uri: string } | { string: string } | { blob: BlobInput };
 
 /** The data of a new `app.certified.location` record. */
 export interface LocationInput {
@@ -47,18 +48,27 @@ export const locationValue = l.custom<LocationValue>((value): value is LocationV
   const [[key, data] = []] = entries;
   if (entries.length !== 1) return false;
   return key === "blob"
-    ? blob.matches(data)
+    ? blobOrRef.matches(data)
     : (key === "uri" || key === "string") && typeof data === "string";
-}, "must be { uri: string } for external data, { string: string } for inline data, or { blob: Blob } to upload a file");
+}, "must be { uri: string } for external data, { string: string } for inline data, or { blob: Blob | TypedBlobRef } to upload a file or reuse an existing blob in the target repository");
 
 /**
  * Turns a location's data into the value the record stores: `{ string }` inline, `{ uri }` as a URL
  * that is never fetched, `{ blob }` as an uploaded file.
  */
-export function storedLocationValue(build: BuildContext, field: string, value: LocationValue) {
-  if ("string" in value) return Promise.resolve(location.string.build({ string: value.string }));
-  return mediaValue(build, field, "uri" in value ? value.uri : value.blob, "blob");
-}
+export const storedLocationValue = Object.assign(
+  function storedLocationValue(build: BuildContext, field: string, value: LocationValue) {
+    if ("string" in value) return Promise.resolve(location.string.build({ string: value.string }));
+    return mediaValue(build, field, "uri" in value ? value.uri : value.blob, "blob");
+  },
+  {
+    validate: (build: BuildContext, field: string, value: unknown) => {
+      if (typeof value === "object" && value !== null && "blob" in value) {
+        assertWithinLimits(build, field, (value as { blob: BlobInput }).blob, "blob");
+      }
+    },
+  },
+);
 
 /**
  * A rule between `locationType` and the data. `inline` is the data when the record holds it as a
@@ -150,7 +160,9 @@ function isGeoJsonPoint(value: string): boolean {
  * `location` says where the data is: `{ string }` stores it in the record, `{ uri }` points at
  * external data that is stored as a URL and never fetched, and `{ blob }` uploads a file (any type,
  * up to 10 MB) before the record is written. Blobs are uploaded before the write and are not
- * rolled back if it fails; see {@link uploadBlob}.
+ * rolled back if it fails; see {@link uploadBlob}. A `TypedBlobRef` in `{ blob }` reuses a blob
+ * that must already exist in the target repository, is validated against the field's limits
+ * first, and skips the upload; same-repository reuse only, with no cross-repository fetch or copy.
  *
  * The data is stored as you give it and nothing is geocoded. Only two types are checked:
  * `country-code` must be `{ string }` with an uppercase ISO 3166-1 alpha-2 code, as the lexicon
@@ -169,7 +181,8 @@ function isGeoJsonPoint(value: string): boolean {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The new record's URI and CID.
  * @throws {@link TypeError} If `input` has an unknown field, a `location` that is not exactly one
- * of `{ uri }`, `{ string }` and `{ blob }`, a `location` that does not match a `country-code` or
+ * of `{ uri }`, `{ string }` and `{ blob }`, a `{ blob }` whose `TypedBlobRef` the field does not
+ * allow, a `location` that does not match a `country-code` or
  * `geojson-point` `locationType` (see remarks), or a value the lexicon does not allow, for example a
  * `srs` that is not a URI. Nothing was written. Blobs may already have been uploaded when a
  * lexicon rule rejects the record.
