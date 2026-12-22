@@ -42,19 +42,6 @@ export const didListTransform: FieldTransform = (
   accounts: readonly { did: string }[],
 ) => Promise.resolve(accounts.map(({ did }) => ({ did })));
 
-const DECIMAL = /^-?\d+(\.\d+)?$/;
-
-/**
- * A decimal number written as a string, for example `"1234.56"` or `"-3"`. The lexicons store
- * measured values and scores as numeric strings so that no precision is lost; this rejects a
- * JavaScript number (which would be converted silently) and text such as `"1,234"` or `"1e3"`.
- * The string is kept as written. Its length is left to the lexicon.
- */
-export const decimalString = l.custom<string>(
-  (value): value is string => typeof value === "string" && DECIMAL.test(value),
-  'must be a decimal number written as a string, such as "1234.56" or "-3", not a JavaScript number',
-);
-
 /**
  * Input schema of a field that is `{ uri }` of an existing record, of any type. For a required
  * link: an optional one is declared by its `ReferenceField` alone.
@@ -78,4 +65,5 @@ export const locationsReference: ReferenceField = references.many(() => location
 
 /** Re-exported so the context records import everything they share from one place. */
 export { creatorOf, creatorWithoutCreatedOf } from "../internal/create-record.js";
+export { decimalString } from "../internal/input.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";

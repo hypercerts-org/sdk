@@ -145,6 +145,19 @@ export const weightString = (maxLength: number) =>
     },
   );
 
+const DECIMAL = /^-?\d+(\.\d+)?$/;
+
+/**
+ * A decimal number written as a string, for example `"1234.56"` or `"-3"`. The lexicons store
+ * measured values, scores and funding amounts as numeric strings so that no precision is lost;
+ * this rejects a JavaScript number (which would be converted silently) and text such as `"1,234"`
+ * or `"1e3"`. The string is kept as written. Its length is left to the lexicon.
+ */
+export const decimalString = l.custom<string>(
+  (value): value is string => typeof value === "string" && DECIMAL.test(value),
+  'must be a decimal number written as a string, such as "1234.56" or "-3", not a JavaScript number',
+);
+
 /** An optional string. The lexicon checks its length and format. */
 export const optionalText = l.optional(l.string());
 
