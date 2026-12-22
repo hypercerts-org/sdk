@@ -79,14 +79,14 @@ describe("reusing a blob in an organization's repository", () => {
     const image = blobIn(storedActivity.image, "image");
     const requests = watchCgs();
 
-    await updateProject(
+    const updated = await updateProject(
       owner.context,
       { project: { uri: project.uri, cid: project.cid }, banner: image },
       { repo: groupDid },
     );
 
     expect(uploadBlobRequests(requests)).toEqual([]);
-    const storedProject = await expectStored(owner.client, project);
+    const storedProject = await expectStored(owner.client, updated);
     const banner = blobIn(storedProject.banner, "image");
     expect(banner.ref.toString()).toBe(image.ref.toString());
     expect(banner.mimeType).toBe("image/png");
