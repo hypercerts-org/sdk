@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createProfile } from "../src/actor/index.js";
+import { InvalidInputError } from "../src/errors.js";
 import {
   createOrganization,
   OrganizationAlreadyExistsError,
@@ -125,7 +126,7 @@ describe("createOrganization", () => {
       organization: { legalName: unique("No profile"), location: coordinates },
     }).catch((e) => e);
 
-    expect(error).toBeInstanceOf(TypeError);
+    expect(error).toBeInstanceOf(InvalidInputError);
     await expectMissing(user.client, selfUri(collections.organization));
     await expectMissing(user.client, selfUri(collections.profile));
     expect(await countRecords(user.client, collections.location)).toBe(locations);

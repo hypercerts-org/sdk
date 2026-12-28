@@ -1,6 +1,7 @@
 import * as defs from "@hypercerts-org/lexicon/app/certified/defs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createActivity } from "../src/activity/index.js";
+import { InvalidInputError } from "../src/errors.js";
 import {
   followAccount,
   followEntity,
@@ -193,7 +194,7 @@ describe("undoing", () => {
     await expect(unlike(user.context, { like: liked })).resolves.toBeUndefined();
   });
 
-  it("throws TypeError, before sending anything, for another account's record", async () => {
+  it("throws InvalidInputError, before sending anything, for another account's record", async () => {
     const theirs = created.add(other, await like(other.context, { subject: { uri: subject.uri } }));
     const sent: string[] = [];
     const watched = await loginAs("user1", (path, init) => {
@@ -202,7 +203,7 @@ describe("undoing", () => {
     });
 
     await expect(unlike(watched.context, { like: { uri: theirs.uri } })).rejects.toBeInstanceOf(
-      TypeError,
+      InvalidInputError,
     );
 
     expect(sent).toEqual([]);

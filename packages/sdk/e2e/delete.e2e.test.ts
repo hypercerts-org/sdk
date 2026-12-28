@@ -27,6 +27,7 @@ import {
   deleteEvaluation,
   deleteMeasurement,
 } from "../src/context-records/index.js";
+import { InvalidInputError } from "../src/errors.js";
 import { createFeature, deleteFeature } from "../src/feature/index.js";
 import { createLocation, deleteLocation } from "../src/location/index.js";
 import { deleteOrganization, updateOrganization } from "../src/organization/index.js";
@@ -424,12 +425,12 @@ describe("deleting records", () => {
 
     await expect(
       deleteProject(user.context, { project: { uri: list.uri } }),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toBeInstanceOf(InvalidInputError);
 
     await expectStored(user.client, { uri: list.uri, cid: list.cid });
   });
 
-  it("throws TypeError before sending anything for another account's record", async () => {
+  it("throws InvalidInputError before sending anything for another account's record", async () => {
     const sent: string[] = [];
     const watched = await loginAs("user1", (path, init) => {
       sent.push(path);
@@ -438,7 +439,7 @@ describe("deleting records", () => {
 
     await expect(
       deleteActivity(watched.context, { activity: { uri: otherActivity.uri } }),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toBeInstanceOf(InvalidInputError);
 
     expect(sent).toEqual([]);
     await expectStored(other.client, otherActivity);

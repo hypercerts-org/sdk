@@ -9,6 +9,7 @@ import {
   updateRights,
   WriteRejectedError,
 } from "../src/activity/index.js";
+import { InvalidInputError } from "../src/errors.js";
 import { createLocation, updateLocation } from "../src/location/index.js";
 import { coordinates, PNG, png, rights, unique } from "./fixtures.js";
 import { blobIn, collections, expectBlobServed, expectStored, snapshotCounts } from "./records.js";
@@ -175,7 +176,7 @@ describe("updating the standalone records", () => {
 
     await expect(
       updateRights(user.context, { rights: { uri: created.uri }, rightsName: null } as never),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toBeInstanceOf(InvalidInputError);
     await expectStored(user.client, updated);
   });
 

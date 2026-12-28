@@ -395,7 +395,7 @@ describe("createActivity with invalid input", () => {
         },
       },
     ],
-  ])("throws a TypeError for %s and writes nothing", async (_, message, mistake) => {
+  ])("throws an InvalidInputError for %s and writes nothing", async (_, message, mistake) => {
     const before = await snapshotCounts(user.client);
 
     await expect(
@@ -406,7 +406,7 @@ describe("createActivity with invalid input", () => {
         contributors: [{ identity: { displayName: "Alice" }, details: { role: "Lead" } }],
         ...mistake,
       } as ActivityInput),
-    ).rejects.toMatchObject({ name: "TypeError", message: expect.stringMatching(message) });
+    ).rejects.toMatchObject({ name: "InvalidInputError", message: expect.stringMatching(message) });
 
     expect(await snapshotCounts(user.client)).toEqual(before);
   });
