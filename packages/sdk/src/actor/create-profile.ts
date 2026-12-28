@@ -83,7 +83,7 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * only; another implementation that ignores `swapRecord: null` would overwrite.
  *
  * The profile has the fixed key `self` (lexicon key rule `literal:self`), so `options.rkey` is not
- * accepted: supplying any `rkey` throws `TypeError` before any request is sent.
+ * accepted: supplying any `rkey` throws `InvalidInputError` before any request is sent.
  *
  * Because it uses `putRecord`, an OAuth session needs both the `create` and the `update`
  * permission on `app.certified.actor.profile` (for example the scope
@@ -110,11 +110,11 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: not accepted; the profile's key is fixed to `self`.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, a `TypedBlobRef` whose MIME type or
- * size the target field does not allow, a value the lexicon does not allow, for example more than
- * three `langs` or an avatar that is not a JPEG, PNG or WebP image, or `rkey` is supplied (the
- * profile's key is fixed to `self`). Nothing was written. Blobs may already have been uploaded when
- * a lexicon rule rejects the record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `TypedBlobRef` whose MIME
+ * type or size the target field does not allow, a value the lexicon does not allow, for example
+ * more than three `langs` or an avatar that is not a JPEG, PNG or WebP image, or `rkey` is supplied
+ * (the profile's key is fixed to `self`). Nothing was written. Blobs may already have been uploaded
+ * when a lexicon rule rejects the record.
  * @throws {@link RecordResolutionError} For organization writes through CGS, if the organization's
  * PDS cannot be found or the SDK cannot check whether the organization already has a profile.
  * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written, but the
@@ -156,7 +156,7 @@ const createStandaloneProfile = standaloneCreatorOf("createProfile", profileKind
  * ```ts
  * import { createProfile } from "@hypercerts-org/sdk/actor";
  *
- * // TypeError: the profile's lexicon fixes its key to self.
+ * // InvalidInputError: the profile's lexicon fixes its key to self.
  * await createProfile(context, { displayName: "Alice" }, { rkey: "alice" });
  * ```
  *

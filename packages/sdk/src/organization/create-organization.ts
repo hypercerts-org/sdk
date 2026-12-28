@@ -4,6 +4,7 @@ import * as profile from "@hypercerts-org/lexicon/app/certified/actor/profile";
 import { type ProfileInput, profileKind } from "../actor/create-profile.js";
 import type { SDKContext } from "../context.js";
 import {
+  InvalidInputError,
   RecordAlreadyExistsError,
   WriteOutcomeUnknownError,
   WriteRejectedError,
@@ -109,9 +110,9 @@ const inputSchema = strictObject({
  *   it, and its `avatar` and `banner` are not uploaded.
  * - The account has no profile and `profileIfMissing` is set: the profile is created from it, in
  *   the same write.
- * - The account has no profile and `profileIfMissing` is not set: a {@link TypeError}. The SDK
- *   does not create an empty profile. An explicit `profileIfMissing: {}` is data, and creates one
- *   with only its `createdAt`.
+ * - The account has no profile and `profileIfMissing` is not set: a {@link InvalidInputError}. The
+ *   SDK does not create an empty profile. An explicit `profileIfMissing: {}` is data, and creates
+ *   one with only its `createdAt`.
  *
  * A read that fails for any reason other than "the record does not exist" (a network error, a
  * server error, a refused permission) throws; it is never taken as "absent".
@@ -146,8 +147,8 @@ const inputSchema = strictObject({
  * same-repository reuse only, with no cross-repository fetch or copy.
  *
  * The organization record has the fixed key `self` (lexicon key rule `literal:self`), so
- * `options.rkey` is not accepted: supplying any `rkey` throws `TypeError` before any request is
- * sent. The profile, when created, is also at `self`.
+ * `options.rkey` is not accepted: supplying any `rkey` throws `InvalidInputError` before any
+ * request is sent. The profile, when created, is also at `self`.
  *
  * The OAuth session needs `create` on `app.certified.actor.organization`, and on
  * `app.certified.actor.profile` and `app.certified.location` when this call creates them. Unlike
@@ -179,13 +180,13 @@ const inputSchema = strictObject({
  *   `{ rkey }`: not accepted; the organization's key is fixed to `self`.
  * @returns The organization's URI and CID, the profile's with whether it was created or reused,
  * and the locations. See {@link CreateOrganizationResult}.
- * @throws {@link TypeError} If `input` has an unknown field, a `TypedBlobRef` whose MIME type or
- * size the target field does not allow, or a value the lexicons do not allow, a
- * location that is a bare string or a `{ uri }` of another record type, `{ uri }` combined with
- * record fields, `rkey` is supplied (the organization's key is fixed to `self`), more new records
- * than one write holds, or the account has no profile and `profileIfMissing` is not set. The
- * message names the field. Nothing was written. Blobs may already have been uploaded when a lexicon
- * rule rejects a record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `TypedBlobRef` whose MIME
+ * type or size the target field does not allow, or a value the lexicons do not allow, a location
+ * that is a bare string or a `{ uri }` of another record type, `{ uri }` combined with record
+ * fields, `rkey` is supplied (the organization's key is fixed to `self`), more new records than one
+ * write holds, or the account has no profile and `profileIfMissing` is not set. The message names
+ * the field. Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects
+ * a record.
  * @throws {@link RecordResolutionError} If the latest commit, the profile, the organization or an
  * existing record the input points at cannot be read, or the organization's PDS cannot be found.
  * `reason` says whether retrying can help (`"unavailable"`) or not. Nothing was written.
@@ -265,7 +266,7 @@ const inputSchema = strictObject({
  * ```ts
  * import { createOrganization } from "@hypercerts-org/sdk/organization";
  *
- * // TypeError: the organization's lexicon fixes its key to self.
+ * // InvalidInputError: the organization's lexicon fixes its key to self.
  * await createOrganization(
  *   context,
  *   { organization: { legalName: "Acme" }, profileIfMissing: { displayName: "Acme" } },
@@ -277,7 +278,7 @@ const inputSchema = strictObject({
  * ```ts
  * import { createOrganization } from "@hypercerts-org/sdk/organization";
  *
- * // TypeError if the account has no profile: the SDK does not create an empty one.
+ * // InvalidInputError if the account has no profile: the SDK does not create an empty one.
  * await createOrganization(context, { organization: { legalName: "Acme" } });
  * ```
  *
@@ -287,7 +288,7 @@ const inputSchema = strictObject({
  *
  * await createOrganization(context, {
  *   organization: {
- *     location: "at://did:plc:abc123/app.certified.location/3k2a4b5c6d7e8", // TypeError
+ *     location: "at://did:plc:abc123/app.certified.location/3k2a4b5c6d7e8", // InvalidInputError
  *   },
  *   profileIfMissing: { displayName: "Acme" },
  * });
@@ -446,8 +447,8 @@ function organizationExists(uri: string): OrganizationAlreadyExistsError {
   );
 }
 
-function missingProfile(uri: string): TypeError {
-  return new TypeError(
+function missingProfile(uri: string): InvalidInputError {
+  return new InvalidInputError(
     `${OPERATION}: the account has no profile (${uri} does not exist) and the input has no profileIfMissing to create one from, so nothing was uploaded or written. Pass profileIfMissing with the profile's data (for example { displayName: "Acme" }), or create the profile first with createProfile.`,
   );
 }

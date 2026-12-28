@@ -1,6 +1,6 @@
 import { isTypedBlobRef, type TypedBlobRef } from "@atproto/lex";
 import type { BlobData } from "../blob/upload-blob.js";
-import { ServiceAuthError } from "../errors.js";
+import { InvalidInputError, ServiceAuthError } from "../errors.js";
 import { describeError, describeValue } from "./describe.js";
 import { isBlob } from "./input.js";
 
@@ -54,7 +54,7 @@ function resolveMimeType(data: BlobData, mimeType: string | undefined): `${strin
   const tag = Object.prototype.toString.call(data);
   const blobData = isBlob(data);
   if (!blobData && tag !== "[object Uint8Array]" && tag !== "[object ArrayBuffer]") {
-    throw new TypeError(
+    throw new InvalidInputError(
       `uploadBlob: \`data\` must be a Blob, File, Uint8Array or ArrayBuffer, but received ${describeValue(data)}. ` +
         "The SDK does not read file paths, fetch URLs or accept streams: read the content into a Blob or Uint8Array first.",
     );
@@ -62,12 +62,12 @@ function resolveMimeType(data: BlobData, mimeType: string | undefined): `${strin
   // A Blob whose type the platform could not determine has `type === ""`.
   const type = mimeType ?? (blobData && data.type !== "" ? data.type : undefined);
   if (type === undefined) {
-    throw new TypeError(
+    throw new InvalidInputError(
       'uploadBlob: the content\'s MIME type is unknown. Pass it as `{ mimeType }`, for example `{ mimeType: "image/png" }`.',
     );
   }
   if (!isUploadMimeType(type)) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `uploadBlob: \`mimeType\` must look like \`type/subtype\` (for example \`image/png\`), but received ${JSON.stringify(type)}.`,
     );
   }

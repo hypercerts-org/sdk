@@ -17,8 +17,8 @@ import { tryParseRecordUri } from "./resolve-record-ref.js";
  * pins its current CID itself, and nothing checks whether it changed since you read it.
  *
  * Take `uri` and `cid` from the result of the create function; do not pass the whole result, which
- * is rejected with `TypeError` when it has fields besides `uri` and `cid`, as most create results
- * do.
+ * is rejected with `InvalidInputError` when it has fields besides `uri` and `cid`, as most create
+ * results do.
  *
  * `cid` is a guard, and its absence means something different for each kind of operation:
  *

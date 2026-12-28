@@ -28,13 +28,13 @@ All four create functions write a TID-keyed record to the signed-in account's re
 | Input                                            | Meaning                                                                                              |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
 | `{ uri }` in `subjects`, `subject`                | An existing record of **any** type. Read for its CID, stored as a strong reference, never modified.  |
-| `{ uri }` in `location`, `locations`, `tags`, `measurements` | An existing record of that field's type (`app.certified.location`, `org.hypercerts.vocab.tag`, `org.hypercerts.context.measurement`). Another type throws `TypeError`. |
+| `{ uri }` in `location`, `locations`, `tags`, `measurements` | An existing record of that field's type (`app.certified.location`, `org.hypercerts.vocab.tag`, `org.hypercerts.context.measurement`). Another type throws `InvalidInputError`. |
 | The fields of a record, in those same four       | A new record, created in the same write. Never mixed with `uri`.                                     |
 | A string in `content`, an acknowledgement's `context` | A URL/URI stored as it is, never fetched, no CID.                                                |
 | A `Blob`/`File` in `content`                     | Uploaded for you (any type, up to 10 MB; a `Blob` needs a `type`).                                   |
 | A `TypedBlobRef` in `content` (or a nested media field) | Reused without uploading; must already exist in the target repo (same-repo only; pass the inner ref), validated against the field's limits. |
 
-A subject is not limited to an Activity and is not changed: it does not learn about the attachment, measurement or evaluation, and nothing here links an existing record to its subject afterwards. Subject URIs must use a DID, not a handle. A bare string where `{ uri }` is required throws `TypeError`.
+A subject is not limited to an Activity and is not changed: it does not learn about the attachment, measurement or evaluation, and nothing here links an existing record to its subject afterwards. Subject URIs must use a DID, not a handle. A bare string where `{ uri }` is required throws `InvalidInputError`.
 
 ## createAttachment
 
@@ -57,7 +57,7 @@ attachment.tags?.[0]; // { uri, cid, created: true }
 ```
 
 - `subjects` is optional: omit it for an attachment recorded before the claim it supports.
-- `description` is a string (stored as `descriptionString`), a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`, stored as it is) or `{ uri }` of an existing record of any type (read, stored as a strong reference). The SDK never creates a document record.
+- `description` is a string (stored as `descriptionString`), a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`) or `{ uri }` of an existing record of any type (read, stored as a strong reference). The SDK never creates a document record.
 - A new tag's key is `<category>.<key>`; the SDK reads it first and a taken key throws `RecordAlreadyExistsError` with nothing written. Pass `{ uri }` to reuse a tag.
 
 ## createMeasurement
@@ -78,7 +78,7 @@ const measurement = await createMeasurement(context, {
 measurement.locations?.[0]; // { uri, cid, created: false }
 ```
 
-- `value` must be a decimal string: `"1234.56"`, `"-3"`, `"0.10"`. A JavaScript number, `"1,234"` and `"1e3"` throw `TypeError`. The string is stored exactly as written.
+- `value` must be a decimal string: `"1234.56"`, `"-3"`, `"0.10"`. A JavaScript number, `"1,234"` and `"1e3"` throw `InvalidInputError`. The string is stored exactly as written.
 - `measurers` and an evaluation's `evaluators` are accounts (`{ did }` objects, never bare strings) stored as declared data: no proof the account took part or consents, nobody is notified.
 - `endDate` before `startDate` throws. `methodURI` and `evidenceURI` entries are URIs, stored and never fetched.
 
@@ -176,14 +176,14 @@ const updated = await updateAttachment(context, {
 ```
 
 - At least one field besides `attachment`. `title` can't be `null`.
-- `attachment`: `{ uri, cid? }`, not the whole result of `createAttachment` (`TypeError`).
-- `content`: (`Blob`/`File` | `TypedBlobRef` | URL string | `{ blobCid }`)[] | null. Replaces the list, in order (at most 100): a file you leave out is dropped. A `TypedBlobRef` reuses a blob already in the target repo without uploading (pass the inner ref; same-repo only, validated against the limits); `{ blobCid }` keeps a file already stored in this Attachment without uploading it again; a CID not stored there throws `TypeError` before any upload.
+- `attachment`: `{ uri, cid? }`, not the whole result of `createAttachment` (`InvalidInputError`).
+- `content`: (`Blob`/`File` | `TypedBlobRef` | URL string | `{ blobCid }`)[] | null. Replaces the list, in order (at most 100): a file you leave out is dropped. A `TypedBlobRef` reuses a blob already in the target repo without uploading (pass the inner ref; same-repo only, validated against the limits); `{ blobCid }` keeps a file already stored in this Attachment without uploading it again; a CID not stored there throws `InvalidInputError` before any upload.
 - `subjects`: `{ uri }[]` | null. Replaces the list (at most 100, any record type).
 - `contentType`, `capturedAt` (ISO 8601 with timezone), `langs`: value | null
 - `location`: new data | `{ uri }` | null
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20). A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 - `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
-- `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`); facets for an Attachment that would have no `shortDescription` throw `TypeError`. (`createAttachment` has no facets; `updateAttachment` does.)
+- `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`); facets for an Attachment that would have no `shortDescription` throw `InvalidInputError`. (`createAttachment` has no facets; `updateAttachment` does.)
 - For every list (`content`, `subjects`, `tags`), `[]` stores an empty list; only `null` removes the field.
 - `{ uri }` values (`subjects`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `content` are stored as given.
 - Doesn't touch `createdAt` or unknown fields.
@@ -222,14 +222,14 @@ await deleteAttachment(context, { attachment: { uri, cid } }); // `cid` optional
 ```
 
 - Deletes only the Attachment record; subjects, locations, and replies/reactions are untouched.
-- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createAttachment`: `{ attachment: created }` throws `TypeError` when the result has `subjects`, `location`, `description` or `tags` (it has them when the input had them). `{ uri, cid }` always works.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createAttachment`: `{ attachment: created }` throws `InvalidInputError` when the result has `subjects`, `location`, `description` or `tags` (it has them when the input had them). `{ uri, cid }` always works.
 - Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
 ## Updating measurements, evaluations and acknowledgements
 
 `updateMeasurement`, `updateEvaluation` and `updateAcknowledgement` rewrite one record of your repo (or an organization's with `{ repo: orgDid }`) and work like `updateAttachment`: the record is `{ uri, cid? }` (not the whole create result), omitted fields keep their value, `null` clears an optional field, and a required field cannot be `null`. At least one field besides the record must be passed (passing a field's stored value is allowed). `createdAt` and fields the SDK does not know are kept. `cid` and `InvalidSwap` behave as in [`updateAttachment`](#updateattachment): a stale `cid` always fails, so pass the current one or none.
 
-- **The subject is fixed.** `subjects` (measurement), `subject` (evaluation, acknowledgement) and an acknowledgement's `context` are not inputs of these updates: passing one throws `TypeError`. They say what the record is about, so something else is a new record (create it, delete the old one if it is wrong). A pinned subject is not re-pinned to a newer version of its record.
+- **The subject is fixed.** `subjects` (measurement), `subject` (evaluation, acknowledgement) and an acknowledgement's `context` are not inputs of these updates: passing one throws `InvalidInputError`. They say what the record is about, so something else is a new record (create it, delete the old one if it is wrong). A pinned subject is not re-pinned to a newer version of its record.
 - **Nothing that points at the record is updated.** A record that holds a strong reference to the updated one (an Evaluation's `measurements`, an Acknowledgement's `subject`) keeps the CID it had; the SDK neither finds nor warns about such records. To point an Evaluation at an updated measurement, call `updateEvaluation` with `measurements` listing it as `{ uri }`. The list replaces the stored one (pass every measurement you want to keep), and every `{ uri }` is read and pinned at its current CID, also one the Evaluation already lists.
 - `{ uri }` values (`locations`, `measurements`, `location`) are strong references: read, CID pinned, an unreadable one stops the call (`RecordResolutionError`). `measurers`, `evaluators`, `methodURI` and `evidenceURI` are not references: accounts and URIs are stored as given and never looked up or fetched. New location or measurement data is created in the same `applyWrites` (guarded by the repository's latest commit on your own repo), as in `updateAttachment`. Without new records the update is one `putRecord` with `swapRecord`.
 
@@ -249,7 +249,7 @@ updated.locations; // [{ uri, cid, created: false }, { uri, cid, created: true }
 ```
 
 - `metric`, `unit`, `value`: replace; cannot be `null`. `value` must be a decimal string.
-- `startDate`, `endDate`, `methodType`, `methodURI`, `evidenceURI`, `measurers` (`{ did }[]`), `comment`: value | `null`. An `endDate` before the record's `startDate` throws `TypeError` when the call sets either date; a reversed range the record already has is not checked.
+- `startDate`, `endDate`, `methodType`, `methodURI`, `evidenceURI`, `measurers` (`{ did }[]`), `comment`: value | `null`. An `endDate` before the record's `startDate` throws `InvalidInputError` when the call sets either date; a reversed range the record already has is not checked.
 - `locations`: (new location | `{ uri }`)[] | `null`, at most 100; `[]` stores an empty list, only `null` removes the field.
 - Changing or clearing `comment` removes the stored `commentFacets`, so no stale byte offsets are left.
 
@@ -269,7 +269,7 @@ updated.measurements; // [{ uri, cid, created: false }, { uri, cid, created: tru
 ```
 
 - `evaluators` (`{ did }[]`) and `summary`: replace; cannot be `null`.
-- `content`: (`Blob`/`File` | `TypedBlobRef` | URL string | `{ blobCid }`)[] | `null`, as in `updateAttachment`: replaces the list in order, a `TypedBlobRef` reuses a blob already in the target repo without uploading (inner ref; same-repo only, limits validated), `{ blobCid }` keeps a file already stored in this Evaluation (a CID that is not stored there throws `TypeError` before any upload), `[]` stores an empty list.
+- `content`: (`Blob`/`File` | `TypedBlobRef` | URL string | `{ blobCid }`)[] | `null`, as in `updateAttachment`: replaces the list in order, a `TypedBlobRef` reuses a blob already in the target repo without uploading (inner ref; same-repo only, limits validated), `{ blobCid }` keeps a file already stored in this Evaluation (a CID that is not stored there throws `InvalidInputError` before any upload), `[]` stores an empty list.
 - `measurements`: (new measurement | `{ uri }` of a measurement)[] | `null`, at most 100. A new measurement is created by every call; it takes the same fields as in `createEvaluation`.
 - `score`: `{ min, max, value }` decimal strings, `value` from `min` to `max`, | `null`. `location`: new location | `{ uri }` | `null`.
 
@@ -299,7 +299,7 @@ await deleteAcknowledgement(context, { acknowledgement: { uri, cid } });
 
 - Each deletes only that record and returns `void`. Nothing cascades and nothing checks who points at it: an Evaluation that lists a deleted measurement, or an Acknowledgement of a deleted Evaluation, keeps a reference that no longer resolves. Delete or update those yourself.
 - Deleting an acknowledgement removes it; `acknowledged: false` (via `updateAcknowledgement`) keeps it as a rejection.
-- Pass `{ uri: created.uri, cid: created.cid }`, not the whole create result: `{ acknowledgement: created }` always throws `TypeError` (the result has `subject`), and the others when the result has `subjects`, `locations`, `subject`, `measurements` or `location`.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole create result: `{ acknowledgement: created }` always throws `InvalidInputError` (the result has `subject`), and the others when the result has `subjects`, `locations`, `subject`, `measurements` or `location`.
 - Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`. In an organization (`{ repo }`), deleting a record another member created needs the `admin` role.
 
 ## Pitfalls

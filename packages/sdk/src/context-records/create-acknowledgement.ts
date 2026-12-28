@@ -98,11 +98,11 @@ const acknowledgementKind: RecordKind<AcknowledgementInput> = recordKind(
  * version it was about. Both alternatives are optional.
  *
  * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
- * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
- * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
- * record), so acknowledging the same subject twice creates two records; nothing is looked up or
- * deduplicated. `createdAt` defaults to the time of the call.
- * An acknowledgement has no location or tag fields.
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `InvalidInputError`
+ * before any request, and a taken key throws `RecordAlreadyExistsError` without overwriting the
+ * existing record), so acknowledging the same subject twice creates two records; nothing is looked
+ * up or deduplicated. `createdAt` defaults to the time of the call. An acknowledgement has no
+ * location or tag fields.
  *
  * Not supported: `signatures` in the input.
  *
@@ -114,10 +114,11 @@ const acknowledgementKind: RecordKind<AcknowledgementInput> = recordKind(
  *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID, and the CIDs its `subject` and
  * `{ uri }` `context` were pinned at. See {@link CreateAcknowledgementResult}.
- * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `subject` that is not `{ uri }`, an
- * `acknowledged` that is not a boolean, a `context` that is neither a string nor `{ uri }` (or
- * combines `uri` with other fields), or any value the lexicon does not allow, for example a
- * `context` string that is not a URI. The message names the field. Nothing was written.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an invalid `rkey`, a `subject`
+ * that is not `{ uri }`, an `acknowledged` that is not a boolean, a `context` that is neither a
+ * string nor `{ uri }` (or combines `uri` with other fields), or any value the lexicon does not
+ * allow, for example a `context` string that is not a URI. The message names the field. Nothing was
+ * written.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an

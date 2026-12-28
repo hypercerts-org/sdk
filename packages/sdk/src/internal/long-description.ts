@@ -63,7 +63,7 @@ export const longDescriptionReference: ReferenceField = {
  * Plans the `description` of a record built by hand: the slot of the existing record for `{ uri }`,
  * `undefined` for a string, a Leaflet document or no value.
  *
- * Pair it with `longDescriptionValue`. Throws TypeError, naming `field`, for any other
+ * Pair it with `longDescriptionValue`. Throws InvalidInputError, naming `field`, for any other
  * value.
  */
 export function planLongDescription(

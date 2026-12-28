@@ -52,7 +52,7 @@ The display name, short description, website, avatar and banner belong to the **
 | --------------------------------------- | --------------------------------------------------------------------------------------------- |
 | Has a profile                           | Reused exactly as it is: `created: false`. `profileIfMissing` is **not** an update and its images are not uploaded. It is still validated, so a typo in it throws either way. |
 | No profile, `profileIfMissing` given    | Created in the same commit: `created: true`.                                         |
-| No profile, no `profileIfMissing`       | `TypeError` naming `profileIfMissing`. Nothing is uploaded or written. The SDK never creates an empty profile. |
+| No profile, no `profileIfMissing`       | `InvalidInputError` naming `profileIfMissing`. Nothing is uploaded or written. The SDK never creates an empty profile. |
 
 To update an existing profile or organization, use `updateProfile` ([profile.md](profile.md)) or `updateOrganization` below.
 
@@ -75,9 +75,9 @@ A failed read of the profile or the organization (network error, 5xx, 403) throw
 
 ## Locations and the long description
 
-- `location` (primary) and each entry of `additionalLocations` are either the fields of a **new** location or `{ uri }` of an **existing** `app.certified.location`, which is read and reused unchanged. A bare string such as `location: "at://…"` throws `TypeError`; write `{ uri: "at://…" }`.
+- `location` (primary) and each entry of `additionalLocations` are either the fields of a **new** location or `{ uri }` of an **existing** `app.certified.location`, which is read and reused unchanged. A bare string such as `location: "at://…"` throws `InvalidInputError`; write `{ uri: "at://…" }`.
 - Order is kept, the primary location stays separate from the additional ones, and nothing is deduplicated: the SDK does not notice the primary location repeated in `additionalLocations`.
-- `longDescription` is a string (stored inline as plain text or Markdown), a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`, stored inline as it is), or `{ uri }` of an existing record of any type (stored as a strong reference with the CID read first). The SDK never creates a document record. The result's `longDescription` carries the pinned reference only for `{ uri }`.
+- `longDescription` is a string (stored inline as plain text or Markdown), a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`, stored inline), or `{ uri }` of an existing record of any type (stored as a strong reference with the CID read first). The SDK never creates a document record. The result's `longDescription` carries the pinned reference only for `{ uri }`.
 
 ## Concurrent writes (`InvalidSwap`)
 
@@ -96,7 +96,7 @@ A `Blob`/`File` logo, a new location's `{ blob }` and (when `createOrganization`
 ## Pitfalls (`createOrganization`)
 
 - For `createOrganization`, the session needs `create` on `app.certified.actor.organization`, and on `app.certified.actor.profile` and `app.certified.location` when the call creates them (no `update` is needed). For `updateOrganization`, the session needs both `create` and `update` on `app.certified.actor.organization` (plus `create` on `app.certified.location` when creating new locations).
-- One write holds at most 200 records: the organization, a created profile and every new location. More is a `TypeError`; create some locations first and pass their `{ uri }`.
+- One write holds at most 200 records: the organization, a created profile and every new location. More is an `InvalidInputError`; create some locations first and pass their `{ uri }`.
 - An explicit `profileIfMissing: {}` is data: it creates a profile with only `createdAt`.
 
 ## `OrganizationInput` (`app.certified.actor.organization`)
@@ -136,7 +136,7 @@ const updated = await updateOrganization(context, {
 updated.created; // false: the organization existed and was updated; true when the call created it at `self`
 ```
 
-- At least one field besides `organization` (`{}` or `{ organization }` alone throws `TypeError`).
+- At least one field besides `organization` (`{}` or `{ organization }` alone throws `InvalidInputError`).
 - `organization`: `{ cid }` only | omitted. Not `{ uri }`: the organization is always `self` in your repo.
 - `legalName`, `publicEmail`, `foundedDate`, `visibility`, `langs`: value | null (limits in the table)
 - `organizationType`: string[] | null. `urls`: `OrganizationUrl[]` | null. Both replace the list.
@@ -185,7 +185,7 @@ await deleteOrganization(context, undefined, { repo: orgDid }); // an organizati
 ```
 
 - Deletes only the organization record. The account, its profile (`deleteProfile` from `@hypercerts-org/sdk/actor`), the locations and long description record it pointed at (they may be shared), its other records and, with `{ repo }`, the group and its members stay. A new organization can be created afterwards with `createOrganization`.
-- `organization`: `{ cid }` only | omitted. Not `{ uri }`: the organization is always `self` in the repository written to. Pass `{ organization: { cid: updated.cid } }`, not `{ organization: updated }`: that type-checks, then throws `TypeError` because the create or update result has a `uri`.
+- `organization`: `{ cid }` only | omitted. Not `{ uri }`: the organization is always `self` in the repository written to. Pass `{ organization: { cid: updated.cid } }`, not `{ organization: updated }`: that type-checks, then throws `InvalidInputError` because the create or update result has a `uri`.
 - With `organization.cid`: fails (`InvalidSwap`) if the stored organization has another CID, and it stays. A stale `cid` fails while the organization exists (if it is already gone, the delete succeeds): read the organization for its current CID, or leave `organization` out. Without it the organization is deleted whatever its version.
 - Nothing is read first, and nothing that references the organization is checked. Blobs it pointed at are not touched.
 - Idempotent if already gone, with or without `cid`. After `WriteOutcomeUnknownError`, repeat only with `cid`: without it, a repeat also deletes a new organization another writer created at `self` since. Read it with `com.atproto.repo.getRecord` first and pass its `cid` only if you mean to delete that version.

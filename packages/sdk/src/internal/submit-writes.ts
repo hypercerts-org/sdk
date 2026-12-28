@@ -1,4 +1,5 @@
 import type { CidString } from "@atproto/lex";
+import { InvalidInputError } from "../errors.js";
 import type { BuildContext } from "./build-context.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import type { CommitGuard, DeleteTarget, PlannedUpdate } from "./write-target.js";
@@ -57,11 +58,11 @@ const MAX_WRITES_PER_REQUEST = 200;
  * The SDK never splits a call into several requests: the records reference each other
  * and are committed together or not at all, which several requests could not guarantee.
  *
- * Throws TypeError, so the caller learns to shrink the input and that nothing was written.
+ * Throws InvalidInputError, so the caller learns to shrink the input and that nothing was written.
  */
 export function assertWithinWriteLimit(operation: string, count: number): void {
   if (count <= MAX_WRITES_PER_REQUEST) return;
-  throw new TypeError(
+  throw new InvalidInputError(
     `${operation}: this call would write ${count} records, but one write holds at most ${MAX_WRITES_PER_REQUEST}. Nothing was written. Create some records first and pass them as { uri }.`,
   );
 }
@@ -168,7 +169,7 @@ export function submitCreateOnly(
  *
  * Throws WriteRejectedError (with `code` `InvalidSwap` when the record no longer has `target.cid`
  * or the repo has moved past `build.swapCommit`, so it was not deleted) or
- * WriteOutcomeUnknownError. Throws TypeError when `target.uri` is not a record URI.
+ * WriteOutcomeUnknownError. Throws InvalidInputError when `target.uri` is not a record URI.
  */
 export function submitDelete(
   build: BuildContext,

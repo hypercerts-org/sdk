@@ -41,12 +41,12 @@ const OPERATION = "createProject";
  *
  * The Project's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. A
  * Project's lexicon key rule is `tid`, so a supplied key must be a valid TID; the Activities and
- * other records it creates keep their own keys. An invalid key throws `TypeError` before any
- * request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
- * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while
- * the record at that key exists (see {@link CreateOptions}). On your own repository, a call with
- * `rkey` that creates only the Project uses `putRecord`, so the OAuth session also needs `update` on
- * `org.hypercerts.collection`.
+ * other records it creates keep their own keys. An invalid key throws `InvalidInputError` before
+ * any request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
+ * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe
+ * while the record at that key exists (see {@link CreateOptions}). On your own repository, a call
+ * with `rkey` that creates only the Project uses `putRecord`, so the OAuth session also needs
+ * `update` on `org.hypercerts.collection`.
  *
  * Order: validate input, count records, read existing records and tag keys, upload blobs, build,
  * write. Input, media-limit and read errors stop before any upload; a lexicon rule that rejects a
@@ -60,9 +60,9 @@ const OPERATION = "createProject";
  *   `{ rkey }`: the Project's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Project's URI and CID, and what was created or reused. See
  * {@link CreateProjectResult}.
- * @throws {@link TypeError} If the input is not valid (the message names the field), including an
- * empty `activities`, a `TypedBlobRef` whose MIME type or size the target field does not allow,
- * or an invalid `rkey`. Nothing was written.
+ * @throws {@link InvalidInputError} If the input is not valid (the message names the field),
+ * including an empty `activities`, a `TypedBlobRef` whose MIME type or size the target field does
+ * not allow, or an invalid `rkey`. Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` or a new tag's key is taken. A
  * confirmed refusal writes nothing and leaves the existing record unchanged; an identical keyed
  * retry on your own repository (same content/CID) is a no-op returning the existing record instead.
@@ -103,7 +103,7 @@ const OPERATION = "createProject";
  * const project = await createProject(
  *   context,
  *   { title: "Phobjikha valley restoration", shortDescription: "Restoring forests." },
- *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws TypeError
+ *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws InvalidInputError
  * );
  * console.log(project.uri); // at://<did>/org.hypercerts.collection/3k2a4b5c6d7ef
  * ```

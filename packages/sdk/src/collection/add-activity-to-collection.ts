@@ -111,8 +111,8 @@ export interface AddActivityToCollectionResult extends StrongRef {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Collection's new version as `uri` and `cid`, the Activity as `activity` (`created`
  * is `false` for `{ uri }`), and `added` and `skipped` (`1` or `0`).
- * @throws {@link TypeError} If the input is invalid or the Collection is not your own. Nothing
- * was written.
+ * @throws {@link InvalidInputError} If the input is invalid or the Collection is not your own.
+ * Nothing was written.
  * @throws {@link RecordResolutionError} If the Collection, the repository's latest commit or an
  * existing record the input points at cannot be read, or the Collection is not a valid collection
  * record (`"invalid"`). `reason` says whether retrying can help (`"unavailable"`) or not. Nothing

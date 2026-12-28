@@ -95,7 +95,8 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *   and `created`: `true` when the profile did not exist and the call created it, `false` when it
  *   updated the existing one.
  *
- * @throws {@link TypeError} Invalid input, unknown field, no fields to update, a `TypedBlobRef`
+ * @throws {@link InvalidInputError} Invalid input, unknown field, no fields to update, a
+ * `TypedBlobRef`
  *   whose MIME type or size the field does not allow, invalid blob size/type, a `profile.cid` that is not a CID string, or a resulting record that fails lexicon
  *   validation. Scalar
  *   field and blob-limit checks run before any upload; nothing is written.

@@ -33,20 +33,20 @@ collection.items[0]; // { uri, cid, type: "activity", created: true, locations: 
 collection.items[3]; // { uri, cid, type: "activity", created: false }
 ```
 
-- An item is **exactly one** of `{ activity }`, `{ feature }`, `{ collection }` (the data of a new record, same input as `createActivity`, `createFeature` and `createCollection`) or `{ uri }`, plus an optional `weight`. The SDK never guesses from the fields: a bare Activity (`{ title, shortDescription }`) is a `TypeError`.
-- `{ uri }` may point to a record of **any** lexicon (`at://<did>/<collection>/<rkey>` with a DID, not a handle) — for example an Activity, Feature, Collection, profile (`app.certified.actor.profile` / `app.bsky.actor.profile`) or badge award (`app.certified.badge.award`). It is read for its CID and reused unchanged; it may belong to another account if public. Another account's PDS is found with the context's `didResolver` ([SKILL.md](../SKILL.md#2-create-the-context-once)). Results report `type: "activity" | "feature" | "collection"` for those lexicons and `type: "record"` for any other lexicon. A handle or malformed URI is a `TypeError` naming the item.
+- An item is **exactly one** of `{ activity }`, `{ feature }`, `{ collection }` (the data of a new record, same input as `createActivity`, `createFeature` and `createCollection`) or `{ uri }`, plus an optional `weight`. The SDK never guesses from the fields: a bare Activity (`{ title, shortDescription }`) is an `InvalidInputError`.
+- `{ uri }` may point to a record of **any** lexicon (`at://<did>/<collection>/<rkey>` with a DID, not a handle) — for example an Activity, Feature, Collection, profile (`app.certified.actor.profile` / `app.bsky.actor.profile`) or badge award (`app.certified.badge.award`). It is read for its CID and reused unchanged; it may belong to another account if public. Another account's PDS is found with the context's `didResolver` ([SKILL.md](../SKILL.md#2-create-the-context-once)). Results report `type: "activity" | "feature" | "collection"` for those lexicons and `type: "record"` for any other lexicon. A handle or malformed URI is an `InvalidInputError` naming the item.
 - `weight` is a positive decimal string (`"2"`, `"0.50"`), stored exactly as you pass it, at most 100 characters. Weights need not add up to anything.
 - Order is kept. Nothing is deduplicated or searched for: the same `{ uri }` twice gives two items, the same data twice gives two records.
-- `location` and `tags` take new records or `{ uri }` like in `createFeature`. A new tag's key is `<category>.<key>`: a taken key throws `RecordAlreadyExistsError` before anything is uploaded or written, and two new tags with the same key anywhere in the call are a `TypeError` (create it first and pass its `uri`).
+- `location` and `tags` take new records or `{ uri }` like in `createFeature`. A new tag's key is `<category>.<key>`: a taken key throws `RecordAlreadyExistsError` before anything is uploaded or written, and two new tags with the same key anywhere in the call are an `InvalidInputError` (create it first and pass its `uri`).
 - `description`: a string and a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`) stay inline in the Collection; `{ uri }` becomes a strong reference. The SDK never creates a document record.
 - `avatar` (image up to 5 MB) and `banner` (image up to 10 MB): a URL string is stored as it is, a `Blob`/`File` is uploaded, and a `TypedBlobRef` reuses a blob already in the target repo without uploading (pass the inner ref; validated against the image limits; same-repo reuse only).
 - The result mirrors the input: `result.items[i]`, `result.tags[i]`, `result.location` and, for a `description: { uri }`, `result.description` say what was created (`created: true`) or reused (`created: false`). Narrow an item on `created` and `type` to reach the nested results (`item.locations`, `item.items`, ...).
-- One write holds at most 200 records, the Collection and every nested Activity, location and tag included. A bigger call throws a `TypeError` before anything is read or uploaded; it is never split. Create some records first and pass their `uri`.
+- One write holds at most 200 records, the Collection and every nested Activity, location and tag included. A bigger call throws an `InvalidInputError` before anything is read or uploaded; it is never split. Create some records first and pass their `uri`.
 - The session needs `create` on every collection the call writes to. On your own repository, when `rkey` is supplied and the Collection is the only new record, the write is one `putRecord`, so the OAuth session also needs `update` on `org.hypercerts.collection`.
 
 ### Order of work and failures
 
-Validate all input and media limits and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad item, a wrong record type, too many records, or a Blob/`TypedBlobRef` the image limits reject fails with `TypeError` before any read or upload; an unreadable `{ uri }` fails with `RecordResolutionError` before any upload. A record the lexicon rejects (a title that is too long) is only found when that record is built, so files may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
+Validate all input and media limits and count the records, read every `{ uri }` and every new tag's key, upload files, build the records, one write. A bad item, a wrong record type, too many records, or a Blob/`TypedBlobRef` the image limits reject fails with `InvalidInputError` before any read or upload; an unreadable `{ uri }` fails with `RecordResolutionError` before any upload. A record the lexicon rejects (a title that is too long) is only found when that record is built, so files may already be uploaded. Uploads are not rolled back if the write fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write).
 
 Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteOutcomeUnknownError`, `attempted` lists every new record, children before the records that point at them, the Collection **last**. The write is all-or-nothing, so read the Collection with `getRecord` and compare its CID with the Collection entry of `attempted`, plus every other entry in `attempted`, before treating the records as created; mere existence at the key is inconclusive when another call may have used the same `rkey`. Without `rkey`, **do not retry blindly**: it would create every record again under new keys. With a supplied `rkey`, a retry is safe while the Collection exists at that key: it either creates everything or fails with `RecordAlreadyExistsError`; if that record was deleted in between, a retry writes new supporting records too.
 
@@ -100,9 +100,9 @@ const again = await addActivityToCollection(context, {
 again.skipped; // 1 when that Activity was already an item of the Collection (then `added` is 0)
 ```
 
-- `collection.uri` must be `at://<did>/org.hypercerts.collection/<rkey>` with **your** DID. Another type of record, a handle, or another account's Collection throws `TypeError` before anything is sent. With `collection.cid` the call fails (`InvalidSwap`) unless the Collection still has that version, on both reads; a stale `cid` always fails, so pass the current one or none.
+- `collection.uri` must be `at://<did>/org.hypercerts.collection/<rkey>` with **your** DID. Another type of record, a handle, or another account's Collection throws `InvalidInputError` before anything is sent. With `collection.cid` the call fails (`InvalidSwap`) unless the Collection still has that version, on both reads; a stale `cid` always fails, so pass the current one or none.
 - `activity` is the Activity's own data or `{ uri }`, not wrapped in another `{ activity }`, and `uri` is never mixed with Activity fields. `weight` goes next to `activity`, not inside it, and is a positive decimal string of at most 100 characters.
-- `activity: { uri }` must be an Activity (a Feature or a Collection is a `TypeError`) with a DID. It is read once for its CID, which the item stores (a strong reference), and never changed. It may belong to another account if public; the PDS is found with the context's `didResolver` ([SKILL.md](../SKILL.md#2-create-the-context-once)).
+- `activity: { uri }` must be an Activity (a Feature or a Collection is an `InvalidInputError`) with a DID. It is read once for its CID, which the item stores (a strong reference), and never changed. It may belong to another account if public; the PDS is found with the context's `didResolver` ([SKILL.md](../SKILL.md#2-create-the-context-once)).
 - The item is appended last. Everything else in the Collection (`createdAt`, existing items, unknown fields) is kept as it was.
 - A Collection that holds 1000 items is full: `Error` that says to remove items or use another Collection, nothing written. A Collection that does not exist or is not a valid `org.hypercerts.collection` record: `RecordResolutionError` (`reason` `"not_found"` or `"invalid"`), nothing written. The repository's latest commit and the second read of the Collection come after a new Activity's uploads, so a `RecordResolutionError` from either leaves those blobs uploaded.
 - Deduplication (`deduplicate`, default `true`, as in `addCollectionItems`): an `activity: { uri }` whose URI is already an item is **skipped**. The URI is compared as a string with the Collection the call reads first, so the Activity is not read, nothing is written, and the call returns `skipped: 1` (and `added: 0`) with the Collection as read. The check runs again on the read before the write, in case another writer listed it meanwhile: the Activity has been read by then, but nothing is written. A new Activity (its data) is never skipped: a second call creates a second Activity and a second item. Pass `deduplicate: false` to append an existing Activity that is already listed, which lists it twice. A full Collection (1000 items) still lets a listed Activity be skipped.
@@ -157,7 +157,7 @@ const replaced = await updateCollection(context, {
 ```
 
 - At least one field besides `collection`. `title` can't be `null`. `type` can't be changed.
-- `collection`: `{ uri, cid? }`, not the whole result of `createCollection` (`TypeError`).
+- `collection`: `{ uri, cid? }`, not the whole result of `createCollection` (`InvalidInputError`).
 - `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`; keeping the same text keeps them. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
 - `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `location`: new data | `{ uri }` | null
@@ -208,7 +208,7 @@ const res = await addCollectionItems(context, {
 // res: { uri, cid, added, skipped, items }
 ```
 
-- `collection`: `{ uri, cid? }`. `items`: `CollectionItemInput[]`, at least one: `{ activity | feature | collection | uri, weight? }`. All entries are validated before any request, so a bad URI or weight throws `TypeError` even for an entry that would be skipped.
+- `collection`: `{ uri, cid? }`. `items`: `CollectionItemInput[]`, at least one: `{ activity | feature | collection | uri, weight? }`. All entries are validated before any request, so a bad URI or weight throws `InvalidInputError` even for an entry that would be skipped.
 - `deduplicate` (default `true`): a `{ uri }` item already in the Collection, or listed earlier in `items`, is skipped without being read. Nothing is written when every item is skipped (`added: 0`). New inline items are never skipped; `deduplicate: false` appends duplicates.
 - Each `{ uri }` item that is appended is a strong reference: the SDK reads the record and pins its CID, so an unreadable one stops the call.
 - At most 1000 items after deduplication and 200 new records per call, checked before any upload.
@@ -240,7 +240,7 @@ const res = await removeCollectionItems(context, {
 // res: { uri, cid, removed }
 ```
 
-- `items`: `{ uri }[]`, at least one, strictly `{ uri }`: `{ uri, cid }` (for example `item.itemIdentifier`) throws `TypeError`; pass `{ uri: item.itemIdentifier.uri }`. Any AT-URI works, handle form included (`updateCollection` and `addCollectionItems` take DIDs only, so this is how to remove an item another app stored with a handle). URIs are compared with the stored `itemIdentifier.uri` strings; the referenced records are not read or deleted.
+- `items`: `{ uri }[]`, at least one, strictly `{ uri }`: `{ uri, cid }` (for example `item.itemIdentifier`) throws `InvalidInputError`; pass `{ uri: item.itemIdentifier.uri }`. Any AT-URI works, handle form included (`updateCollection` and `addCollectionItems` take DIDs only, so this is how to remove an item another app stored with a handle). URIs are compared with the stored `itemIdentifier.uri` strings; the referenced records are not read or deleted.
 - Removes every matching entry. Returns `removed: 0` without writing when none match. Removing the last item stores `items: []`.
 - Doesn't touch the Collection's other fields or the records the items point at.
 - With `collection.cid`: fails (`InvalidSwap`) unless the Collection is that version. A stale `cid` always fails: pass the current one, or none.
@@ -266,6 +266,6 @@ await deleteCollection(context, { collection: { uri, cid } }); // `cid` optional
 ```
 
 - Deletes only the Collection record; items and supporting records are untouched.
-- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createCollection`: `{ collection: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createCollection`: `{ collection: created }` throws `InvalidInputError` because the result has more fields than `uri` and `cid`.
 - Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
 - Use `deleteProject` from `@hypercerts-org/sdk/project` if you want to guard against deleting non-project collections.

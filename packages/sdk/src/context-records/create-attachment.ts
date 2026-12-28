@@ -129,9 +129,9 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  *
  * @remarks
  * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
- * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
- * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
- * record), and `createdAt` defaults to the time of the call.
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `InvalidInputError`
+ * before any request, and a taken key throws `RecordAlreadyExistsError` without overwriting the
+ * existing record), and `createdAt` defaults to the time of the call.
  *
  * `subjects` is optional and is not limited to Activities: each entry is `{ uri }` of an existing
  * record of any type. The SDK reads each one for its current CID and stores a strong reference
@@ -178,13 +178,13 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Attachment's URI and CID, and the references of its
  * location and tags. See {@link CreateAttachmentResult}.
- * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `content` entry
- * that is not a `Blob`, a `TypedBlobRef` or a string, a file or reference the lexicon does not
- * allow (over 10 MB), a mixed or wrongly typed
- * entry (a `tags` URI that points at another record type, `{ uri }` combined with record fields,
- * a `subjects` entry that is not `{ uri }`), two new tags with the same key, more new records than
- * one write holds, or any value the lexicon does not allow. The message names the field. Nothing
- * was written. Blobs may already have been uploaded when a lexicon rule rejects a record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an invalid `rkey`, a `content`
+ * entry that is not a `Blob`, a `TypedBlobRef` or a string, a file or reference the lexicon does
+ * not allow (over 10 MB), a mixed or wrongly typed entry (a `tags` URI that points at another
+ * record type, `{ uri }` combined with record fields, a `subjects` entry that is not `{ uri }`),
+ * two new tags with the same key, more new records than one write holds, or any value the lexicon
+ * does not allow. The message names the field. Nothing was written. Blobs may already have been
+ * uploaded when a lexicon rule rejects a record.
  * @throws {@link RecordResolutionError} If a `subjects` or other existing record cannot be read, or
  * the SDK cannot check whether a new tag's key is free. `reason` says whether retrying can help
  * (`"unavailable"`) or not. Nothing was written.
@@ -247,7 +247,7 @@ const attachmentKind: RecordKind<AttachmentInput> = recordKind(
  *
  * await createAttachment(context, {
  *   title: "Comment",
- *   // TypeError: subjects[0] must be { uri } of an existing record
+ *   // InvalidInputError: subjects[0] must be { uri } of an existing record
  *   subjects: ["at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8"],
  * });
  * ```

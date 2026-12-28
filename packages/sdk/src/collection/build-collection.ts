@@ -8,6 +8,7 @@ import {
   type CreateActivityResult,
   planActivitySlot,
 } from "../activity/create-activity.js";
+import { InvalidInputError } from "../errors.js";
 import {
   type CreateFeatureResult,
   type FeatureInput,
@@ -272,7 +273,7 @@ export interface PlannedReplacementItem extends Planned<CreateCollectionItemResu
  *
  * `names` renames the items in messages. It applies to this Collection only, not to child ones.
  *
- * Throws TypeError, naming the field, for any problem in the data.
+ * Throws InvalidInputError, naming the field, for any problem in the data.
  */
 export function planCollection(
   build: BuildContext,
@@ -385,7 +386,8 @@ export function planCollectionItem(
 /**
  * Like {@link planCollectionItem}, for an item of a list that replaces the stored items
  * (`updateCollection`): `weight` may also be `null`, which the caller reads as "no weight", while
- * an omitted `weight` is left for the caller to resolve. Throws TypeError, naming the field.
+ * an omitted `weight` is left for the caller to resolve. Throws InvalidInputError, naming the
+ * field.
  */
 export function planReplacementItem(
   build: BuildContext,
@@ -406,7 +408,7 @@ function planItemChoice(
 ): Planned<CreateCollectionItemResult> {
   const given = ITEM_CHOICES.filter((choice) => item[choice] !== undefined);
   if (given.length !== 1) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} must have exactly one of activity, feature, collection or uri, but has ${given.length === 0 ? "none" : given.join(" and ")}. Use { activity }, { feature } or { collection } with the data of a new record, or { uri } of an existing one, and an optional weight.`,
     );
   }

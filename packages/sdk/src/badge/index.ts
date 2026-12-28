@@ -1,6 +1,7 @@
 // Entry point for @hypercerts-org/sdk/badge.
 
 export {
+  InvalidInputError,
   PermissionError,
   RecordAlreadyExistsError,
   RecordResolutionError,

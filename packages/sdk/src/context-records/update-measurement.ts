@@ -1,6 +1,7 @@
 import { l } from "@atproto/lex";
 import * as measurement from "@hypercerts-org/lexicon/org/hypercerts/context/measurement";
 import type { SDKContext } from "../context.js";
+import { InvalidInputError } from "../errors.js";
 import {
   compact,
   endsBeforeStart,
@@ -136,7 +137,8 @@ const MEASUREMENT_PATCH_SPEC = createRecordPatchSpec({
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Measurement's URI and new CID, plus `locations` when set by the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a `null` for `metric`, `unit` or
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a `null` for `metric`,
+ * `unit` or
  *   `value`, a `value` that is not a decimal string, an `endDate` before the record's `startDate`
  *   (checked when the call sets either), more than 100 `locations`, more than 200 records in one
  *   write, a `measurers` entry that is not `{ did }` with a DID, a URI that is not an
@@ -212,11 +214,11 @@ const MEASUREMENT_PATCH_SPEC = createRecordPatchSpec({
  *
  * await updateMeasurement(context, {
  *   measurement: { uri: created.uri },
- *   value: 1300, // TypeError: must be a decimal number written as a string
+ *   value: 1300, // InvalidInputError: must be a decimal number written as a string
  * });
  * await updateMeasurement(context, {
  *   measurement: { uri: created.uri },
- *   // TypeError when the stored startDate is later than this endDate.
+ *   // InvalidInputError when the stored startDate is later than this endDate.
  *   endDate: "2025-01-01T00:00:00.000Z",
  * });
  * ```
@@ -270,7 +272,7 @@ function assertDatesInOrder(
   { startDate, endDate }: Pick<measurement.Main, "startDate" | "endDate">,
 ): void {
   if (!endsBeforeStart({ startDate, endDate })) return;
-  throw new TypeError(
+  throw new InvalidInputError(
     `${operation}: the updated Measurement would have an endDate (${endDate}) before its startDate (${startDate}). Pass dates in order: a date you leave out keeps its stored value. Nothing was written.`,
   );
 }

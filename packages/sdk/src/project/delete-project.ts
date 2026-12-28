@@ -13,7 +13,7 @@ export interface DeleteProjectInput {
   /**
    * The project record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
    * {@link CreateProjectResult} object from {@link createProject}, which carries extra fields and
-   * is rejected with `TypeError`).
+   * is rejected with `InvalidInputError`).
    */
   project: RecordTarget;
 }
@@ -48,7 +48,7 @@ async function ensureProject(
  *
  * @remarks
  * Reads the collection first to confirm its `type` is `"project"`; a collection of another type
- * (such as favorites or a portfolio) is refused with a `TypeError` and left untouched. Use
+ * (such as favorites or a portfolio) is refused with an `InvalidInputError` and left untouched. Use
  * `deleteCollection` from `@hypercerts-org/sdk/collection` to delete any collection. Without
  * `project.cid`, that pre-read is not atomic with the delete (a concurrent edit changing `type` in
  * between is only blocked when `cid` is given).
@@ -73,9 +73,9 @@ async function ensureProject(
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `project.uri` is not an `org.hypercerts.collection` URI in the
- * repository written to, points at a Collection whose `type` is not `"project"`, `project.cid` is
- * not a valid CID, or `input` or `input.project` has unknown fields (such as passing a full
+ * @throws {@link InvalidInputError} If `project.uri` is not an `org.hypercerts.collection` URI in
+ * the repository written to, points at a Collection whose `type` is not `"project"`, `project.cid`
+ * is not a valid CID, or `input` or `input.project` has unknown fields (such as passing a full
  * {@link CreateProjectResult}). Nothing was deleted.
  * @throws {@link RecordResolutionError} If the record or its PDS could not be read before
  * checking its `type` (other than `RecordNotFound` on the record itself, which succeeds as a
@@ -100,7 +100,7 @@ async function ensureProject(
  * ```ts
  * import { deleteProject } from "@hypercerts-org/sdk/project";
  *
- * // Throws TypeError when the collection's type is not "project" (use deleteCollection instead):
+ * // Throws InvalidInputError when the collection's type is not "project" (use deleteCollection instead):
  * await deleteProject(context, { project: { uri: favoritesUri } });
  * ```
  */

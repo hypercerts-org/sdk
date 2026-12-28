@@ -77,8 +77,9 @@ export interface AddGroupMemberResult {
  * @param input - The group, the member DID and the role to assign. See {@link AddGroupMemberInput}.
  * @returns The added member as CGS stored it: `memberDid`, `role`, `addedBy` and `addedAt`. See
  *   {@link AddGroupMemberResult}.
- * @throws {@link TypeError} If `input` has an unknown field, `repo` or `memberDid` is not a DID,
- * `role` is not `"member"` or `"admin"`, or the context has no `cgs`. Nothing was sent.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, `repo` or `memberDid` is not a
+ * DID, or `role` is not `"member"` or `"admin"`. Nothing was sent.
+ * @throws {@link TypeError} If the context has no `cgs`. Nothing was sent.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
  * @throws {@link ServiceAuthError} For a session context, if the account's PDS refuses or fails to
  * issue a service-auth token. The message names the required
@@ -125,7 +126,7 @@ export interface AddGroupMemberResult {
  * import { addGroupMember } from "@hypercerts-org/sdk/group";
  *
  * await addGroupMember(context, { repo: groupDid, memberDid, role: "owner" });
- * // TypeError: invalid input: Expected one of "member" or "admin" (got "owner") at $.role.
+ * // InvalidInputError: invalid input: Expected one of "member" or "admin" (got "owner") at $.role.
  * ```
  */
 export async function addGroupMember(

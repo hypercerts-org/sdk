@@ -25,10 +25,10 @@ import {
  * Omitted (`undefined`) fields keep their existing values, `createdAt` and any extra fields on the
  * stored record included; `null` removes an optional field.
  *
- * `category` and `key` cannot be changed, and passing them throws `TypeError`: a tag's record key
- * is fixed at update time (by default `<category>.<key>`, or the `rkey` supplied when it was
- * created), so another category or key is another tag. To rename a term, create the tag under its
- * new key with {@link createVocabularyTag} and set `supersededBy` on this one.
+ * `category` and `key` cannot be changed, and passing them throws `InvalidInputError`: a tag's
+ * record key is fixed at update time (by default `<category>.<key>`, or the `rkey` supplied when it
+ * was created), so another category or key is another tag. To rename a term, create the tag under
+ * its new key with {@link createVocabularyTag} and set `supersededBy` on this one.
  */
 export interface UpdateVocabularyTagInput extends TagPatchFields {
   /**
@@ -105,7 +105,8 @@ const VOCABULARY_TAG_PATCH_SPEC = createRecordPatchSpec({
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The tag's URI and new CID, plus `broader` and `supersededBy` when set by the call.
  *
- * @throws {@link TypeError} Invalid input, `category` or `key` passed, no fields to update, a
+ * @throws {@link InvalidInputError} Invalid input, `category` or `key` passed, no fields to update,
+ * a
  *   `Blob` or `TypedBlobRef` in `referenceDocument` with a missing/invalid MIME type or over 10 MB,
  *   more than 20 `broader`
  *   entries, an entry that is not a tag's data or `{ uri }` (or combines `uri` with other fields,
@@ -186,7 +187,7 @@ const VOCABULARY_TAG_PATCH_SPEC = createRecordPatchSpec({
  * ```ts
  * import { createVocabularyTag, updateVocabularyTag } from "@hypercerts-org/sdk/tag";
  *
- * // Wrong: category cannot change on an existing tag, so this throws TypeError.
+ * // Wrong: category cannot change on an existing tag, so this throws InvalidInputError.
  * await updateVocabularyTag(context, { tag: { uri: created.uri }, key: "red-mangrove" });
  *
  * // Right: create the tag under the new key, then point the old one at it.

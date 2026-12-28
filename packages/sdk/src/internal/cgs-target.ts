@@ -81,7 +81,7 @@ type CgsOptions<M extends CgsMethod> = XrpcOptions<M> & { params: { repo: DidStr
  * Boundaries:
  * - Atomic. `submit` sends the creates, then the updates, in plan order, as one `applyWrites`
  *   request that CGS commits all at once or not at all, so a failure leaves the repo as it was.
- *   It never splits a plan: more than 200 writes throw TypeError before anything is sent.
+ *   It never splits a plan: more than 200 writes throw InvalidInputError before anything is sent.
  * - `plan.swapCommit` is forwarded when the plan has one and never added by the target. It is
  *   repo-wide, so another member's write since the head was read fails the request with
  *   `InvalidSwap` (CGS passes the PDS's HTTP 400 on, so it is a rejection, not an unknown

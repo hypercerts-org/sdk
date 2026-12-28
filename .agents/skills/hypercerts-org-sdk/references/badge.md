@@ -23,7 +23,7 @@ const definition = await createBadgeDefinition(context, {
 ```
 
 - `allowedIssuers`: omitted means **anyone** may award the badge; `[]` means **no one** may. You do not have to be on the list to create the definition, only to award it.
-- `icon` is a `Blob`/`File` or a `TypedBlobRef` already in the target repository (reused without uploading; pass the inner ref); a URL is not accepted. A type or size the lexicon refuses, an invalid `TypedBlobRef`, and a `Blob` with an empty `type` throw `TypeError` before anything is uploaded or written; for an empty `type`, wrap the file in a `Blob` or `File` that has one. A `TypedBlobRef` must point at a blob already in the target repo (same-repo reuse only); a missing blob surfaces the PDS/CGS write error.
+- `icon` is a `Blob`/`File` or a `TypedBlobRef` already in the target repository (reused without uploading; pass the inner ref); a URL is not accepted. A type or size the lexicon refuses, an invalid `TypedBlobRef`, and a `Blob` with an empty `type` throw `InvalidInputError` before anything is uploaded or written; for an empty `type`, wrap the file in a `Blob` or `File` that has one. A `TypedBlobRef` must point at a blob already in the target repo (same-repo reuse only); a missing blob surfaces the PDS/CGS write error.
 - Nothing is deduplicated: two calls create two definitions.
 
 ## updateBadgeDefinition
@@ -47,8 +47,8 @@ await updateBadgeDefinition(context, { definition: { uri: created.uri }, allowed
 
 - **Awards already made do not change.** An award pins the definition's URI and the CID of the version it was made with. After an update they still point at the old CID, and the SDK neither finds nor re-pins them. `allowedIssuers` is checked when an award is made, so the new list applies only to later awards.
 - `allowedIssuers` replaces the whole list. `[]` means **no one** may award; `null` removes the list, so **anyone** may. To lock a badge, pass `[]`, not `null`. Entries are plain DIDs, stored as given and never looked up.
-- `title` and `badgeType` are required on the record: `null` throws `TypeError`; omit them to keep them. An update that sets no field throws `TypeError`.
-- Pass `{ uri, cid }`, not the `definition` entry of an `awardBadge` result (it also has `created`): extra fields throw `TypeError`.
+- `title` and `badgeType` are required on the record: `null` throws `InvalidInputError`; omit them to keep them. An update that sets no field throws `InvalidInputError`.
+- Pass `{ uri, cid }`, not the `definition` entry of an `awardBadge` result (it also has `created`): extra fields throw `InvalidInputError`.
 - A new `icon` is uploaded before the write when it is a `Blob`/`File`, or reused without uploading when it is a `TypedBlobRef` already in the target repo; the SDK checks its type and size first, like `createBadgeDefinition`. With `cid`, a stale one fails with `WriteRejectedError` (`InvalidSwap`) before the upload, and a change that lands during the upload fails after it.
 
 ## awardBadge
@@ -78,7 +78,7 @@ await awardBadge(context, {
 
 - `subject` is `{ did }` (an account) or `{ uri }` (a record, identified by a DID, not a handle). You never build a strong reference or DID object: the SDK reads the record and pins its current CID.
 - The award pins the definition by the CID it read. The repo written to (the signed-in account, or `{ repo }`, see [org-writes.md](org-writes.md)) must be in **that version's** `allowedIssuers` (omitted: anyone, `[]`: no one), otherwise `PermissionError` and nothing is written or uploaded.
-- `validFrom` defaults to `createdAt` (which defaults to the time of the call). A `validUntil` earlier than `validFrom`, or than `createdAt` when `validFrom` is omitted, throws `TypeError`. Timestamps are stored as given. `validUntil` marks the award expired; it is not revocation.
+- `validFrom` defaults to `createdAt` (which defaults to the time of the call). A `validUntil` earlier than `validFrom`, or than `createdAt` when `validFrom` is omitted, throws `InvalidInputError`. Timestamps are stored as given. `validUntil` marks the award expired; it is not revocation.
 - Awarding does not accept the badge for the recipient; they use `respondToBadgeAward`.
 - The new definition and the award are one `applyWrites` commit: both exist, or neither does.
 - After `WriteOutcomeUnknownError`, `attempted` lists the new definition (if any) first, then the award. Without `rkey`, calling again is not safe: it would create a second award. With a supplied `rkey`, a retry is safe while the award exists at that key: it either creates the definition (if any) and award or fails with `RecordAlreadyExistsError`; if that record was deleted in between, a retry writes new supporting records too. Compare the stored CID with the award entry of `attempted` (and the definition entry, if any) before treating the records as created.
@@ -100,7 +100,7 @@ await respondToBadgeAward(context, { award: { uri: awardUri }, response: "reject
 ```
 
 - The recipient must be the repo written to (the signed-in account, or `{ repo }`). The recipient of an award to an account is that account. For an award to a record it is the account whose repository holds the record (the SDK's rule; the lexicon does not say). Any other repo written to (the signed-in account or `{ repo }`), the issuer included, gets a `PermissionError` and nothing is written.
-- `weight` only goes with `"accepted"`; with `"rejected"` it throws `TypeError`. It must be a positive decimal number written as a string of at most 50 characters and is stored exactly as written (`"007.50"` stays `"007.50"`).
+- `weight` only goes with `"accepted"`; with `"rejected"` it throws `InvalidInputError`. It must be a positive decimal number written as a string of at most 50 characters and is stored exactly as written (`"007.50"` stays `"007.50"`).
 - Nothing is deduplicated or overwritten: every call creates a response under a new key. Responding twice leaves two responses. Without `rkey`, calling again after `WriteOutcomeUnknownError` is not safe: it would create a second response. With a supplied `rkey`, a retry is safe while the response exists at that key: it either creates the response or fails with `RecordAlreadyExistsError`. Compare the stored CID with `attempted` before treating the response as created.
 - To remove or change a response, use `deleteBadgeResponse` (below). There is no edit.
 
@@ -124,7 +124,7 @@ await respondToBadgeAward(context, { award: { uri: awardUri }, response: "reject
 ```
 
 - Deletes only the response; the award and the definition stay. It is a **delete and a new create, not one atomic change**: between the two calls the award has no response from this delete (unless the recipient made other responses, which stay), and the new response has a new key and `createdAt`. `respondToBadgeAward` does not look for an earlier response, so skipping the delete leaves both.
-- The response is in the recipient's repo, so it must be that repo's own record: the issuer's context, or another account's response URI, throws `TypeError` before anything is sent. The award URI is not the response URI (`TypeError`).
+- The response is in the recipient's repo, so it must be that repo's own record: the issuer's context, or another account's response URI, throws `InvalidInputError` before anything is sent. The award URI is not the response URI (`InvalidInputError`).
 - Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`. An optional `cid` makes the delete conditional on that version (`InvalidSwap` otherwise).
 
 ## Uploads are outside the commit
@@ -171,7 +171,7 @@ await deleteBadgeAward(context, { award: { uri, cid } }); // `cid` optional: gua
 ```
 
 - Deletes only the award record; the badge definition, subject, and recipient's responses are untouched.
-- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `awardBadge`: `{ award: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `awardBadge`: `{ award: created }` throws `InvalidInputError` because the result has more fields than `uri` and `cid`.
 - Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
 ## deleteBadgeDefinition
@@ -186,13 +186,13 @@ await deleteBadgeDefinition(context, { definition: { uri: created.uri, cid: crea
 
 - **Awards that use the definition are not deleted or changed**; they keep pointing at the deleted record (a dangling reference). The SDK does not look for them (they are in the issuers' repos) and does not check before deleting. Revoke an award with `deleteBadgeAward`.
 - `awardBadge` with the deleted definition's `{ uri }` fails with `RecordResolutionError` (`reason: "not_found"`). To stop new awards but keep the definition, use `updateBadgeDefinition` with `allowedIssuers: []`.
-- Pass `{ uri, cid }`, not a full result. An award URI instead of the definition URI throws `TypeError` before anything is sent.
+- Pass `{ uri, cid }`, not a full result. An award URI instead of the definition URI throws `InvalidInputError` before anything is sent.
 - Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
 ## Pitfalls
 
-- `definition: { uri, title }` (a mix of an existing URI and new fields) throws `TypeError`. Pass one or the other.
-- A definition `{ uri }` must be an `app.certified.badge.definition`; another type of record throws `TypeError`.
+- `definition: { uri, title }` (a mix of an existing URI and new fields) throws `InvalidInputError`. Pass one or the other.
+- A definition `{ uri }` must be an `app.certified.badge.definition`; another type of record throws `InvalidInputError`.
 - An empty `allowedIssuers` is not "no restriction": it makes the badge impossible to award.
 - `allowedIssuers: null` in `updateBadgeDefinition` opens the badge to everyone; `[]` closes it.
 - Editing or deleting a definition does not touch awards already made: they pin the old version (or a deleted record). Do not expect an award's `badge.cid` to equal the definition's current CID after an edit.

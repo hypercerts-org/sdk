@@ -1,6 +1,7 @@
 import { l, type RecordKeyString } from "@atproto/lex";
 import * as vocabularyTag from "@hypercerts-org/lexicon/org/hypercerts/vocab/tag";
 import * as workScopeTag from "@hypercerts-org/lexicon/org/hypercerts/workscope/tag";
+import { InvalidInputError } from "../errors.js";
 import type { BuildContext } from "../internal/build-context.js";
 import {
   nullableMedia,
@@ -278,7 +279,7 @@ export function patchTagFields<T extends TagPatchFields & Record<string, unknown
 /**
  * Fails when an update points a tag at itself: a reference pins the CID of the version it points
  * at, and the same write replaces that version. `noun` names the tag in the message; `slots` are
- * the planned `broader`, `parent` and `supersededBy` references. Throws `TypeError`.
+ * the planned `broader`, `parent` and `supersededBy` references. Throws `InvalidInputError`.
  */
 export function assertNoSelfReference(
   build: BuildContext,
@@ -288,7 +289,7 @@ export function assertNoSelfReference(
 ): void {
   for (const slot of collectSlots(...slots)) {
     if (slot.choice.kind === "existing" && slot.choice.uri === uri) {
-      throw new TypeError(
+      throw new InvalidInputError(
         `${build.operation}: ${slot.field} is the ${noun} itself (${uri}). A ${noun} cannot point at itself: the reference would pin the version this update replaces. Pass another tag. Nothing was sent.`,
       );
     }

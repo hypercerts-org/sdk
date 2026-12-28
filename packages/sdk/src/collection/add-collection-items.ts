@@ -88,7 +88,8 @@ const addCollectionItemsSpec = {
  * @returns The Collection's URI and CID, `added` and `skipped` counts, and the appended items'
  *   results in input order.
  *
- * @throws {@link TypeError} Invalid input, empty `items`, invalid item shape or URI, an item that is
+ * @throws {@link InvalidInputError} Invalid input, empty `items`, invalid item shape or URI, an
+ * item that is
  *   the Collection itself, duplicate new
  *   vocabulary tag keys, more than 200 records in one write, a Collection URI of another lexicon or
  *   repository, or a resulting record that fails lexicon validation. Input and write-limit checks
@@ -126,10 +127,10 @@ const addCollectionItemsSpec = {
  *
  * Every `{ uri }` item that is appended (not skipped as a duplicate) is a strong reference: the SDK
  * reads the record to pin its current CID. All items in `input.items` are validated before any
- * network request (so malformed URIs or weights fail with `TypeError` even if they would have been
- * deduplicated). With `deduplicate: true` (the default), skipped duplicate `{ uri }` items are not
- * fetched; if every item is skipped, no write is sent and the Collection's existing `{ uri, cid }`
- * is returned with `added: 0`.
+ * network request (so malformed URIs or weights fail with `InvalidInputError` even if they would
+ * have been deduplicated). With `deduplicate: true` (the default), skipped duplicate `{ uri }`
+ * items are not fetched; if every item is skipped, no write is sent and the Collection's existing
+ * `{ uri, cid }` is returned with `added: 0`.
  *
  * When all appended items are existing `{ uri }` references, the SDK sends a single `putRecord`
  * guarded by `swapRecord`. When any item creates new records, it sends one atomic `applyWrites`

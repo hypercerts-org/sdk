@@ -4,6 +4,7 @@
 // errors a write can end with.
 export type { ProfileInput } from "../actor/create-profile.js";
 export {
+  InvalidInputError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,

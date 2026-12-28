@@ -111,11 +111,11 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  *
  * The response's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. A
  * response's lexicon key rule is `tid`, so a supplied key must be a valid TID. An invalid key throws
- * `TypeError` before any request; a taken key throws {@link RecordAlreadyExistsError} without
- * overwriting the existing response. With a supplied `rkey`, calling again after
- * {@link WriteOutcomeUnknownError} is safe while the record at that key exists (see
- * {@link CreateOptions}). On your own repository, a keyed response writes one record with
- * `putRecord`, so the OAuth session also needs `update` on `app.certified.badge.response`.
+ * `InvalidInputError` before any request; a taken key throws {@link RecordAlreadyExistsError}
+ * without overwriting the existing response. With a supplied `rkey`, calling again after {@link
+ * WriteOutcomeUnknownError} is safe while the record at that key exists (see {@link
+ * CreateOptions}). On your own repository, a keyed response writes one record with `putRecord`, so
+ * the OAuth session also needs `update` on `app.certified.badge.response`.
  *
  * Nothing is deduplicated or overwritten: every call creates a response under a new record key, so
  * responding twice, even with a different answer, leaves two responses. The SDK does not check for
@@ -130,10 +130,11 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: the response's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new response's URI and CID.
- * @throws {@link TypeError} If `award.uri` is not `at://<did>/app.certified.badge.award/<rkey>`, if
- * `response` is not `"accepted"` or `"rejected"`, if `weight` is given with a rejected response or
- * is not a positive decimal number of at most 50 characters, if `rkey` is invalid, if `input` has
- * an unknown field, or if a value is not allowed by the lexicon. Nothing was written.
+ * @throws {@link InvalidInputError} If `award.uri` is not
+ * `at://<did>/app.certified.badge.award/<rkey>`, if `response` is not `"accepted"` or `"rejected"`,
+ * if `weight` is given with a rejected response or is not a positive decimal number of at most 50
+ * characters, if `rkey` is invalid, if `input` has an unknown field, or if a value is not allowed
+ * by the lexicon. Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an
@@ -176,7 +177,7 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  * await respondToBadgeAward(
  *   context,
  *   { award: { uri: "at://did:plc:issuer/app.certified.badge.award/3k2a4b5c6d7e8" }, response: "accepted" },
- *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws TypeError
+ *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws InvalidInputError
  * );
  * ```
  *
@@ -186,7 +187,7 @@ function recipientOf({ subject }: award.Main, uri: string): DidString {
  *
  * await respondToBadgeAward(context, {
  *   award: { uri: "at://did:plc:issuer/app.certified.badge.award/3k2a4b5c6d7e8" },
- *   response: "rejected", // a weight here throws a TypeError
+ *   response: "rejected", // a weight here throws an InvalidInputError
  * });
  * ```
  */

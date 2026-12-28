@@ -180,7 +180,7 @@ export const getLatestCommit = l.query(
  * `InvalidSwap` has two causes: the key is read to tell them apart (taken: RecordAlreadyExistsError,
  * else the commit is stale: WriteRejectedError). Calling again after an unknown outcome is safe: the
  * key is the same and the write is only made if absent. The plan must hold exactly one create and no
- * updates, else TypeError.
+ * updates, else InvalidInputError.
  *
  * `delete` uses `deleteRecord`, with `swapRecord: target.cid` when given, and `swapCommit` when the
  * caller passed one. With a CID it never deletes a record that has another version: the PDS refuses
@@ -188,8 +188,8 @@ export const getLatestCommit = l.query(
  * `swapCommit`, the delete is unconditional. The reference PDS treats an already-missing record as
  * nothing to do and answers success whatever `swapRecord` or `swapCommit` says (checked against
  * it and CGS), so calling again after any outcome is safe. `attempted` of the errors is
- * `[{ uri, cid }]` with a CID and empty without one. Throws TypeError when `target.uri` is not a
- * record URI.
+ * `[{ uri, cid }]` with a CID and empty without one. Throws InvalidInputError when `target.uri` is
+ * not a record URI.
  */
 export function pdsTarget(context: SessionContext, did: DidString, operation: string): WriteTarget {
   return {

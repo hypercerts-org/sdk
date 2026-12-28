@@ -2,6 +2,7 @@
 export type { ActivityEntryResult } from "../activity/activity-entry.js";
 export type { ActivityInput, CreateActivityResult } from "../activity/create-activity.js";
 export {
+  InvalidInputError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,

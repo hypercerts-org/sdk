@@ -7,7 +7,7 @@ export interface DeleteEvaluationInput {
   /**
    * The evaluation record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
    * {@link CreateEvaluationResult} object from {@link createEvaluation}, which can carry extra fields and is
-   * rejected with `TypeError`).
+   * rejected with `InvalidInputError`).
    */
   evaluation: RecordTarget;
 }
@@ -35,9 +35,10 @@ export interface DeleteEvaluationInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `evaluation.uri` is not an `org.hypercerts.context.evaluation` URI in the
- * repository written to, `evaluation.cid` is not a valid CID, or `input` or `input.evaluation` has unknown
- * fields (such as passing a full {@link CreateEvaluationResult}). Nothing was sent.
+ * @throws {@link InvalidInputError} If `evaluation.uri` is not an
+ * `org.hypercerts.context.evaluation` URI in the repository written to, `evaluation.cid` is not a
+ * valid CID, or `input` or `input.evaluation` has unknown fields (such as passing a full {@link
+ * CreateEvaluationResult}). Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -58,7 +59,7 @@ export interface DeleteEvaluationInput {
  * ```ts
  * import { deleteEvaluation } from "@hypercerts-org/sdk/context";
  *
- * // Wrong: throws TypeError when `created` has fields besides `{ uri, cid }` (`subject`, `measurements` or `location`, when the input had them).
+ * // Wrong: throws InvalidInputError when `created` has fields besides `{ uri, cid }` (`subject`, `measurements` or `location`, when the input had them).
  * await deleteEvaluation(context, { evaluation: created });
  *
  * // Right: pass only the URI and CID.

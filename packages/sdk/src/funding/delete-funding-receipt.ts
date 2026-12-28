@@ -7,7 +7,7 @@ export interface DeleteFundingReceiptInput {
   /**
    * The funding receipt to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
    * {@link CreateFundingReceiptResult} or {@link UpdateFundingReceiptResult}, which can carry extra
-   * `from`, `to`, `via` or `for` fields and are rejected with `TypeError`).
+   * `from`, `to`, `via` or `for` fields and are rejected with `InvalidInputError`).
    */
   receipt: RecordTarget;
 }
@@ -35,9 +35,9 @@ export interface DeleteFundingReceiptInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  * `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `receipt.uri` is not an `org.hypercerts.funding.receipt` URI in the
- * repository written to, `receipt.cid` is not a valid CID, or `input` or `input.receipt` has unknown
- * fields (such as passing a full create or update result). Nothing was sent.
+ * @throws {@link InvalidInputError} If `receipt.uri` is not an `org.hypercerts.funding.receipt` URI
+ * in the repository written to, `receipt.cid` is not a valid CID, or `input` or `input.receipt` has
+ * unknown fields (such as passing a full create or update result). Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -58,7 +58,7 @@ export interface DeleteFundingReceiptInput {
  * ```ts
  * import { deleteFundingReceipt } from "@hypercerts-org/sdk/funding";
  *
- * // Wrong: throws TypeError when `created` has fields besides `{ uri, cid }` (`for` or a `{ uri }`
+ * // Wrong: throws InvalidInputError when `created` has fields besides `{ uri, cid }` (`for` or a `{ uri }`
  * // party, when the input had them).
  * await deleteFundingReceipt(context, { receipt: created });
  *

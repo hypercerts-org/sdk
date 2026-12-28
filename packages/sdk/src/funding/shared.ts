@@ -2,6 +2,7 @@ import { type DidString, isDidString, l } from "@atproto/lex";
 import * as certifiedDefs from "@hypercerts-org/lexicon/app/certified/defs";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import * as receipt from "@hypercerts-org/lexicon/org/hypercerts/funding/receipt";
+import { InvalidInputError } from "../errors.js";
 import type { BuildContext } from "../internal/build-context.js";
 import { decimalString } from "../internal/input.js";
 import type { FieldTransform, ReferenceField } from "../internal/record-kind.js";
@@ -151,12 +152,12 @@ export function assertUpdatedAmountCurrencies(
   },
 ): void {
   if (record.amount !== undefined && record.currency === undefined) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${operation}: the updated funding receipt would have an amount (${record.amount}) without a currency. Pass currency together with amount (the currency of amount, for example "USD" or "USDC"), or clear amount with null. No record was written.`,
     );
   }
   if (record.netAmount !== undefined && record.netCurrency === undefined) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${operation}: the updated funding receipt would have a netAmount (${record.netAmount}) without a netCurrency. Pass netCurrency together with netAmount (the currency of netAmount, for example "EUR" or "USDC"), or clear netAmount with null. No record was written.`,
     );
   }

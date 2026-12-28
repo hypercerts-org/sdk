@@ -7,7 +7,8 @@ export interface DeleteWorkScopeTagInput {
   /**
    * The work-scope tag to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
    * {@link CreateWorkScopeTagResult} object from {@link createWorkScopeTag}, which carries extra
-   * fields when the tag had `parent` or `supersededBy`, and is then rejected with `TypeError`).
+   * fields when the tag had `parent` or `supersededBy`, and is then rejected with
+   * `InvalidInputError`).
    */
   tag: RecordTarget;
 }
@@ -38,10 +39,10 @@ export interface DeleteWorkScopeTagInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `tag.uri` is not an `org.hypercerts.workscope.tag` URI in the
- * repository written to (a vocabulary tag is another collection), `tag.cid` is not a valid CID, or
- * `input` or `input.tag` has unknown fields (such as passing a full
- * {@link CreateWorkScopeTagResult}). Nothing was sent.
+ * @throws {@link InvalidInputError} If `tag.uri` is not an `org.hypercerts.workscope.tag` URI in
+ * the repository written to (a vocabulary tag is another collection), `tag.cid` is not a valid CID,
+ * or `input` or `input.tag` has unknown fields (such as passing a full {@link
+ * CreateWorkScopeTagResult}). Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -62,7 +63,7 @@ export interface DeleteWorkScopeTagInput {
  * ```ts
  * import { deleteWorkScopeTag } from "@hypercerts-org/sdk/tag";
  *
- * // Wrong: this is a vocabulary tag, so this throws TypeError and nothing is sent. Use
+ * // Wrong: this is a vocabulary tag, so this throws InvalidInputError and nothing is sent. Use
  * // deleteVocabularyTag for it.
  * await deleteWorkScopeTag(context, {
  *   tag: { uri: "at://did:plc:abc123/org.hypercerts.vocab.tag/zone-role.site" },

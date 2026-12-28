@@ -157,15 +157,15 @@ function isGeoJsonPoint(value: string): boolean {
  *
  * @remarks
  * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
- * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
- * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
- * record), and `createdAt` defaults to the time of the call.
- * `location` says where the data is: `{ string }` stores it in the record, `{ uri }` points at
- * external data that is stored as a URL and never fetched, and `{ blob }` uploads a file (any type,
- * up to 10 MB) before the record is written. Blobs are uploaded before the write and are not
- * rolled back if it fails; see {@link uploadBlob}. A `TypedBlobRef` in `{ blob }` reuses a blob
- * that must already exist in the target repository, is validated against the field's limits
- * first, and skips the upload; same-repository reuse only, with no cross-repository fetch or copy.
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `InvalidInputError`
+ * before any request, and a taken key throws `RecordAlreadyExistsError` without overwriting the
+ * existing record), and `createdAt` defaults to the time of the call. `location` says where the
+ * data is: `{ string }` stores it in the record, `{ uri }` points at external data that is stored
+ * as a URL and never fetched, and `{ blob }` uploads a file (any type, up to 10 MB) before the
+ * record is written. Blobs are uploaded before the write and are not rolled back if it fails; see
+ * {@link uploadBlob}. A `TypedBlobRef` in `{ blob }` reuses a blob that must already exist in the
+ * target repository, is validated against the field's limits first, and skips the upload;
+ * same-repository reuse only, with no cross-repository fetch or copy.
  *
  * The data is stored as you give it and nothing is geocoded. Only two types are checked:
  * `country-code` must be `{ string }` with an uppercase ISO 3166-1 alpha-2 code, as the lexicon
@@ -184,11 +184,11 @@ function isGeoJsonPoint(value: string): boolean {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `location` that
- * is not exactly one of `{ uri }`, `{ string }` and `{ blob }`, a `{ blob }` whose `TypedBlobRef`
- * the field does not allow, a `location` that does not match a `country-code` or
- * `geojson-point` `locationType` (see remarks), or a value the lexicon does not allow, for example a
- * `srs` that is not a URI. Nothing was written. Blobs may already have been uploaded when a
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an invalid `rkey`, a
+ * `location` that is not exactly one of `{ uri }`, `{ string }` and `{ blob }`, a `{ blob }` whose
+ * `TypedBlobRef` the field does not allow, a `location` that does not match a `country-code` or
+ * `geojson-point` `locationType` (see remarks), or a value the lexicon does not allow, for example
+ * a `srs` that is not a URI. Nothing was written. Blobs may already have been uploaded when a
  * lexicon rule rejects the record.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your

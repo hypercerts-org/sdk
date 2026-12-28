@@ -183,12 +183,12 @@ const FUNDING_RECEIPT_PATCH_SPEC = createRecordPatchSpec({
  * the repository's latest commit is still this one.
  * @returns The receipt's URI (unchanged) and new CID, plus any `{ uri }` party or `for` reference
  * set by the call. See {@link UpdateFundingReceiptResult}.
- * @throws {@link TypeError} Invalid input, no fields to update, `to` as `null`, an unknown field
- * (including `createdAt` or `signatures`), an invalid party or DID, `amount` or `netAmount` not a
- * decimal string, a resulting record with an `amount` and no `currency` (or `netAmount` and no
- * `netCurrency`), `for` not `{ uri }`, a URI that is not an
- * `org.hypercerts.funding.receipt` record in the repository written to, or a resulting record that
- * fails lexicon validation. Nothing was written.
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, `to` as `null`, an unknown
+ * field (including `createdAt` or `signatures`), an invalid party or DID, `amount` or `netAmount`
+ * not a decimal string, a resulting record with an `amount` and no `currency` (or `netAmount` and
+ * no `netCurrency`), `for` not `{ uri }`, a URI that is not an `org.hypercerts.funding.receipt`
+ * record in the repository written to, or a resulting record that fails lexicon validation. Nothing
+ * was written.
  * @throws {@link RecordResolutionError} The receipt or a `{ uri }` party or `for` record cannot be
  * read (`reason: "not_found"`, `"invalid"`, or `"unavailable"`), or the stored receipt is not a
  * valid `org.hypercerts.funding.receipt` record (`reason: "invalid"`). Nothing was written.
@@ -239,7 +239,7 @@ const FUNDING_RECEIPT_PATCH_SPEC = createRecordPatchSpec({
  *
  * await updateFundingReceipt(context, {
  *   receipt: { uri: receipt.uri },
- *   // TypeError when the receipt has no currency; pass currency or clear amount.
+ *   // InvalidInputError when the receipt has no currency; pass currency or clear amount.
  *   netAmount: "145.20",
  * });
  * ```

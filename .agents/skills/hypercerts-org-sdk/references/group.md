@@ -12,7 +12,7 @@ Five helpers for groups managed by the Certified Group Service (CGS). They reuse
 | `removeGroupMember(context, input)` | `app.certified.group.member.remove` | an `admin` or `owner` to remove another member; a member may remove themselves; not the `owner` | `{ repo, memberDid }` |
 | `setGroupMemberRole(context, input)` | `app.certified.group.role.set` | the `owner` | `{ repo, memberDid, role }` |
 
-`repo` and `memberDid` must be DIDs (`did:plc:...` or `did:web:...`), never handles. The assignable roles are only `"member"` and `"admin"`; `"owner"` is rejected with `TypeError` before any request. CGS is the authority on roles: the SDK does not check membership or roles before sending, and CGS refuses calls that lack the required role. A plain member can remove themselves (`removeGroupMember(context, { repo, memberDid: myDid })`) to leave a group; removing another member needs `admin` or `owner`.
+`repo` and `memberDid` must be DIDs (`did:plc:...` or `did:web:...`), never handles. The assignable roles are only `"member"` and `"admin"`; `"owner"` is rejected with `InvalidInputError` before any request. CGS is the authority on roles: the SDK does not check membership or roles before sending, and CGS refuses calls that lack the required role. A plain member can remove themselves (`removeGroupMember(context, { repo, memberDid: myDid })`) to leave a group; removing another member needs `admin` or `owner`.
 
 `repo` and `memberDid` are **plain DIDs**: the SDK validates their DID format, sends them as given, and never resolves or looks them up (no DID document, account or group lookup). CGS checks that `repo` is a group it hosts and enforces the caller's role; for `memberDid`, CGS checks only the DID format (there is no account-existence lookup), so a well-formed DID for an account that does not exist is accepted.
 
@@ -122,7 +122,7 @@ The installed `certified-group-service` bindings (0.3.1) require `updatedAt` in 
 | ----- | ------- | ---- | ----- |
 | `repo` | list members, add, remove, set role | `string` (DID) | Required. Plain DID sent as given and never looked up by the SDK; not a handle. |
 | `memberDid` | add, remove, set role | `string` (DID) | Required. Plain DID sent as given and never looked up by the SDK; CGS checks only the DID format and does not look up whether the account exists. |
-| `role` | add, set role | `"member" \| "admin"` | Required. `"owner"` throws `TypeError`. |
+| `role` | add, set role | `"member" \| "admin"` | Required. `"owner"` throws `InvalidInputError`. |
 | `limit` | both lists | `number` | Optional integer 1-100; omit it and the SDK leaves it unset, so CGS applies its default 50. |
 | `cursor` | both lists | `string` | Optional, from the previous page. |
 
@@ -134,7 +134,7 @@ The installed `certified-group-service` bindings (0.3.1) require `updatedAt` in 
 | `removeGroupMember` | `void` |
 | `setGroupMemberRole` | `{ memberDid, role, updatedAt? }` |
 
-Unknown fields and malformed values throw `TypeError` before any request.
+Unknown fields and malformed values throw `InvalidInputError` before any request.
 
 ## Errors
 
@@ -142,7 +142,8 @@ These helpers throw the shared SDK errors from `@hypercerts-org/sdk/group` and t
 
 | Error | When | What to do |
 | ----- | ---- | ---------- |
-| `TypeError` | Unknown input field, non-DID `repo`/`memberDid`, role not `"member"` or `"admin"`, `limit` outside 1-100, missing `cgs`, or `listGroupMemberships` with an API-key context. | Fix the input or context; nothing was sent. |
+| `InvalidInputError` | Unknown input field, non-DID `repo`/`memberDid`, role not `"member"` or `"admin"`, or `limit` outside 1-100. | Fix the input; nothing was sent. |
+| `TypeError` | Missing `cgs`, or `listGroupMemberships` with an API-key context. | Fix the context; nothing was sent. |
 | `Error` | No authenticated client, or a list got no usable answer (network failure, 5xx, unreadable response). | Sign in or call again; no change was made. |
 | `ServiceAuthError` | The PDS refused or failed `getServiceAuth`. `lxm` names the method and the message names the exact `rpc:` scope. | Add the scope to the session/reauth; the CGS request was not sent. |
 | `WriteRejectedError` | CGS answered 4xx: `401` for an unknown/revoked key or an unaccepted session; `403` for a missing role, membership or API-key RPC scope; `400` (or other 4xx) with `MemberAlreadyExists`, `MemberNotFound`, `CannotRemoveOwner`, `CannotModifyOwner`, `CannotPromoteToOwner` or `InvalidRole`. | Read the message for the cause and next step; `status` and `code` are set. CGS is authoritative for roles. |

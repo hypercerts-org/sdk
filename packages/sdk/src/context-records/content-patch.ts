@@ -1,6 +1,6 @@
 import { isTypedBlobRef, l, type TypedBlobRef, type UriString } from "@atproto/lex";
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
-import { WriteRejectedError } from "../errors.js";
+import { InvalidInputError, WriteRejectedError } from "../errors.js";
 import { type BuildContext, nothingWritten } from "../internal/build-context.js";
 import { cidString, isBlob, strictObject } from "../internal/input.js";
 import { assertWithinLimits, mediaRefValue, mediaValue } from "../internal/media.js";
@@ -75,7 +75,7 @@ export interface ContentPatch {
  * `target` names the record in messages: `noun` its kind (for example `Attachment`) and `uri` its
  * URI.
  *
- * Throws TypeError, naming `input.content[i]`, for a file the lexicon does not allow.
+ * Throws InvalidInputError, naming `input.content[i]`, for a file the lexicon does not allow.
  */
 export function planContentPatch(
   build: BuildContext,
@@ -178,7 +178,7 @@ function resolveContentItem(
     return mediaRefValue(context.build, `input.content[${i}]`, item, "blob");
   }
   if (!isKeptBlob(item)) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${context.build.operation}: input.content[${i}] is not a Blob, TypedBlobRef, URL string or { blobCid }. Nothing was written.`,
     );
   }
@@ -187,16 +187,17 @@ function resolveContentItem(
   return kept;
 }
 
-// A `{ blobCid }` the first read does not hold is the caller's mistake (`TypeError`). One the first
-// read held and the second does not is a change made by someone else during the call, the conflict
-// a pinned `cid` reports as `InvalidSwap`, so a caller that reads again on it also catches this.
+// A `{ blobCid }` the first read does not hold is the caller's mistake (`InvalidInputError`). One
+// the first read held and the second does not is a change made by someone else during the call, the
+// conflict a pinned `cid` reports as `InvalidSwap`, so a caller that reads again on it also catches
+// this.
 function missingKeptBlob(
   field: string,
   blobCid: string,
   { build, noun, uri, secondRead }: ContentResolution,
-): TypeError | WriteRejectedError {
+): InvalidInputError | WriteRejectedError {
   if (!secondRead) {
-    return new TypeError(
+    return new InvalidInputError(
       `${build.operation}: ${field}.blobCid (${blobCid}) is not present in the stored ${noun}'s content. Pass a new Blob to upload or omit it. Nothing was written.`,
     );
   }

@@ -12,7 +12,7 @@ export interface DeleteOrganizationInput {
    * Not `{ uri }`: the organization is always `app.certified.actor.organization/self` in the
    * repository written to. Pass `{ cid: created.cid }`, not the whole result of
    * {@link createOrganization} or {@link updateOrganization}, which carries a `uri` and is rejected
-   * with `TypeError`.
+   * with `InvalidInputError`.
    */
   organization?: { cid: string } | undefined;
 }
@@ -56,7 +56,8 @@ export interface DeleteOrganizationInput {
  *   Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the organization is gone.
- * @throws {@link TypeError} If `input` has a field other than `organization`, `organization` has a
+ * @throws {@link InvalidInputError} If `input` has a field other than `organization`,
+ * `organization` has a
  *   field other than `cid` (such as the `uri` of a whole create or update result), or
  *   `organization.cid` is not a CID string. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -93,7 +94,7 @@ export interface DeleteOrganizationInput {
  *
  * const updated = await updateOrganization(context, { legalName: "Phobjikha Conservation Society" });
  *
- * // Wrong: `updated` has a `uri`, which this function does not take, so this throws TypeError.
+ * // Wrong: `updated` has a `uri`, which this function does not take, so this throws InvalidInputError.
  * await deleteOrganization(context, { organization: updated });
  *
  * // Right: pass only the CID.

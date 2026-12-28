@@ -19,7 +19,7 @@ import type { WriteOptions } from "../write-options.js";
 export interface UpdateRightsInput {
   /**
    * The rights record to update, as `{ uri, cid? }`, for example the `{ uri, cid }` returned by
-   * {@link createRights}. An object with other fields is rejected with `TypeError`.
+   * {@link createRights}. An object with other fields is rejected with `InvalidInputError`.
    */
   rights: RecordTarget;
   /** The new human-readable name (at most 100 characters). Required on the record, so cannot be `null`. */
@@ -54,7 +54,8 @@ export interface UpdateRightsInput {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The rights record's URI and its new CID.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a required field set to `null`, an
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a required field set to
+ * `null`, an
  *   `attachment` that is not an allowed file (over 10 MB, or a `Blob` with no type), a URI that is
  *   not an `org.hypercerts.claim.rights` record or belongs to another repository, or a resulting
  *   record that fails lexicon validation. These checks run before the `attachment` upload; nothing
@@ -115,7 +116,7 @@ export interface UpdateRightsInput {
  * import { updateRights } from "@hypercerts-org/sdk/activity";
  *
  * // Wrong: `rightsName` is required on the record. `null` does not type-check and throws
- * // TypeError, because it would clear the field.
+ * // InvalidInputError, because it would clear the field.
  * await updateRights(context, { rights: license, rightsName: null });
  *
  * // Right: leave it out to keep it, or pass a new value. Only `attachment` can be `null`.

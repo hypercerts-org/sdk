@@ -27,9 +27,9 @@ feature.tags[0]; // { uri, cid, created: true }
 feature.locations[0]; // { uri, cid, created: true }
 ```
 
-- `description`: a string is stored as `descriptionString`; a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`) as it is, validated by the lexicon; `{ uri }` becomes a strong reference to that record (any type, CID read first). The SDK never creates a document record.
+- `description`: a string is stored as `descriptionString`; a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`) inline, validated by the lexicon; `{ uri }` becomes a strong reference to that record (any type, CID read first). The SDK never creates a document record.
 - `locations` are alternative representations of one subject, **most preferred first**; order is kept, empty is allowed.
-- Before uploading or writing, the SDK reads each new vocabulary tag's key. A taken key throws `RecordAlreadyExistsError` naming the URI and nothing is written. Two new tags with the same key in one call are a `TypeError`; create the shared tag first and pass its `uri`.
+- Before uploading or writing, the SDK reads each new vocabulary tag's key. A taken key throws `RecordAlreadyExistsError` naming the URI and nothing is written. Two new tags with the same key in one call are an `InvalidInputError`; create the shared tag first and pass its `uri`.
 - One `applyWrites` creates everything. The session needs `create` on the Feature, vocabulary tag and location collections. On your own repository, a call with `rkey` that creates only the Feature (no new tags or locations) uses `putRecord`, so the session also needs `update` on `org.hypercerts.entity.feature`.
 
 ## updateFeature
@@ -78,7 +78,7 @@ await deleteFeature(context, { feature: { uri: feature.uri, cid: feature.cid } }
 ```
 
 - Deletes only the Feature record. Its tags and locations are untouched, and so are collections that list it and records about it: their strong references no longer resolve.
-- Pass `{ uri: feature.uri, cid: feature.cid }`, not the whole result of `createFeature`: `{ feature: created }` throws `TypeError` because the result has `tags` and `locations`.
+- Pass `{ uri: feature.uri, cid: feature.cid }`, not the whole result of `createFeature`: `{ feature: created }` throws `InvalidInputError` because the result has `tags` and `locations`.
 - Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
 ## Relationships
@@ -91,7 +91,7 @@ Every field that points at a record takes either the fields of a new record or `
 | `locations[]` | locations (`app.certified.location`)                     |
 | `description` | `{ uri }` of any record (never created by the SDK)      |
 
-New records nest to any depth, and the result mirrors the input (`feature.tags[0].broader[0]`). An existing `{ uri }` must be of the right collection (a work-scope tag is not a vocabulary tag) and use a DID, or the call throws a `TypeError` naming the field. Order is kept and nothing is deduplicated. More than 200 new records in one call is a `TypeError` (the reference PDS's `applyWrites` limit); the SDK does not split it.
+New records nest to any depth, and the result mirrors the input (`feature.tags[0].broader[0]`). An existing `{ uri }` must be of the right collection (a work-scope tag is not a vocabulary tag) and use a DID, or the call throws an `InvalidInputError` naming the field. Order is kept and nothing is deduplicated. More than 200 new records in one call is an `InvalidInputError` (the reference PDS's `applyWrites` limit); the SDK does not split it.
 
 ## Pitfalls
 

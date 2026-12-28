@@ -21,7 +21,7 @@ export interface UpdateBadgeDefinitionInput {
   /**
    * The badge definition to update: `{ uri, cid? }`. Pass `{ uri, cid }`, not the `definition`
    * entry of an {@link awardBadge} result, which also has `created` and is rejected with
-   * `TypeError`.
+   * `InvalidInputError`.
    */
   definition: RecordTarget;
   /** The new display title (at most 256 characters). Required on the record, so cannot be `null`. */
@@ -103,7 +103,8 @@ const DEFINITION_PATCH_SPEC = createRecordPatchSpec({
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The definition's URI and new CID.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, `title` or `badgeType` as `null`, an
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, `title` or `badgeType` as
+ * `null`, an
  *   `allowedIssuers` entry that is not a DID, an `icon` that is not a PNG, JPEG, WebP or SVG of at
  *   most 1 MiB (or a `TypedBlobRef` the icon field does not accept), a URI that is not an `app.certified.badge.definition` record or belongs to another
  *   repository, or a resulting record that fails lexicon validation. Nothing is uploaded or written

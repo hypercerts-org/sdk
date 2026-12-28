@@ -117,5 +117,5 @@ Resolving `entry.key` makes your server fetch a host the record's author chose. 
 
 ## What the SDK leaves out
 
-- Input `signatures`: operations reject them with a `TypeError`. To add an `#inline` signature or a reference to a proof record, build the record yourself, sign it with `signRecord` and write it with your own client.
+- Input `signatures`: operations reject them with an `InvalidInputError`. To add an `#inline` signature or a reference to a proof record, build the record yourself, sign it with `signRecord` and write it with your own client.
 - Verification, key resolution and trust: left to the verifier.

@@ -130,7 +130,8 @@ const FEATURE_PATCH_SPEC = createRecordPatchSpec({
  * @returns The Feature's URI and new CID, plus `description`, `locations` and `tags` when set by
  *   the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a `description` that is none of the
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a `description` that is
+ * none of the
  *   three forms, more than 20 `tags` or 1000 `locations`, an entry that is not a record's data or
  *   `{ uri }` (or combines `uri` with other fields, or points at another type of record), two new
  *   tags with the same key, more than 200 records in one write, a URI that is not an

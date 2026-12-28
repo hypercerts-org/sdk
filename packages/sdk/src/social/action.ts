@@ -88,8 +88,8 @@ export interface UnrepostInput {
 }
 
 /**
- * The hint the undo functions add to their wrong-collection `TypeError`: the record to pass is the
- * one the account created, not the record or account it points at.
+ * The hint the undo functions add to their wrong-collection `InvalidInputError`: the record to pass
+ * is the one the account created, not the record or account it points at.
  */
 export function undoCollectionHint(collection: string): string {
   return `Pass the URI of the ${collection} record the account created (for example the \`uri\` its create function returned), not the URI of its subject.`;

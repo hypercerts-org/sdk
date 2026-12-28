@@ -122,7 +122,8 @@ const EVALUATION_PATCH_SPEC = createRecordPatchSpec({
  * @returns The Evaluation's URI and new CID, plus `measurements` and `location` when set by the
  *   call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a `null` for `evaluators` or
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a `null` for `evaluators`
+ * or
  *   `summary`, a `score` that is not decimal strings or has a `value` outside `min` to `max`,
  *   a `TypedBlobRef` whose MIME type or size the field does not allow, invalid blob size (over
  *   10 MB), a `{ blobCid }` that is not present in the stored Evaluation's
@@ -210,7 +211,7 @@ const EVALUATION_PATCH_SPEC = createRecordPatchSpec({
  *
  * await updateEvaluation(context, {
  *   evaluation: { uri: created.uri },
- *   // TypeError: has a field the SDK does not know. Create a new evaluation to evaluate another record.
+ *   // InvalidInputError: has a field the SDK does not know. Create a new evaluation to evaluate another record.
  *   subject: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e9" },
  * });
  * ```

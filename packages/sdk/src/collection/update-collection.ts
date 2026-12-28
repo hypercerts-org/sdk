@@ -193,7 +193,8 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  * @returns The Collection's URI and new CID, plus `description`, `location`, `tags` and `items`
  *   when set by the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME type
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME
+ * type
  *   or size the field does not allow, invalid blob size/type, more than
  *   20 tags or 1,000 items, an invalid item, an item that is the Collection itself, more than 200
  *   records in one write, duplicate new tag keys, a URI that is not an `org.hypercerts.collection`

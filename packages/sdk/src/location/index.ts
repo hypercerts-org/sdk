@@ -1,6 +1,7 @@
 // Entry point for @hypercerts-org/sdk/location.
 
 export {
+  InvalidInputError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,

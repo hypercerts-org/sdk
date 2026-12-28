@@ -67,9 +67,10 @@ export interface ListGroupMembershipsResult {
  *   {@link ListGroupMembershipsInput}.
  * @returns One page of memberships as `items`, with the `cursor` for the next page when there is
  * one. See {@link ListGroupMembershipsResult}.
- * @throws {@link TypeError} If `input` has an unknown field, `limit` is not an integer from 1 to
- * 100, `cursor` is not a string, the context has no `cgs`, or the context uses a CGS API key
- * instead of a signed-in account. Nothing was sent.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, `limit` is not an integer from
+ * 1 to 100, or `cursor` is not a string. Nothing was sent.
+ * @throws {@link TypeError} If the context has no `cgs`, or uses a CGS API key instead of a
+ * signed-in account. Nothing was sent.
  * @throws {@link Error} If the context's client is not authenticated, or the Certified Group
  * Service gave no usable answer (network failure, 5xx or an unreadable response). No change was
  * made; call again to read the page.

@@ -13,6 +13,7 @@ export type {
 export { createSDKContext } from "./context.js";
 export type { RecordResolutionReason } from "./errors.js";
 export {
+  InvalidInputError,
   PermissionError,
   RecordAlreadyExistsError,
   RecordResolutionError,

@@ -39,7 +39,7 @@ const followEntityAction: SocialAction<RecordActionInput> = {
  * ATProto lets a DID dangle, so the SDK does not check that the account exists or has a Certified
  * profile. The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the
  * lexicon key rule is `tid`, so a supplied key must be a valid TID; an invalid key throws
- * `TypeError` before any request, and a taken key throws `RecordAlreadyExistsError` without
+ * `InvalidInputError` before any request, and a taken key throws `RecordAlreadyExistsError` without
  * overwriting the existing record), and `createdAt` defaults to the time of the call.
  *
  * Nothing is deduplicated: calling this again for an account that is already followed creates a
@@ -57,9 +57,9 @@ const followEntityAction: SocialAction<RecordActionInput> = {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: the follow's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, a `subject.did` that is not a DID (a
- * handle, for example), a `via.uri` that is not a record URI, an invalid `rkey`, or a `createdAt`
- * the lexicon rejects. Nothing was written.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `subject.did` that is not a
+ * DID (a handle, for example), a `via.uri` that is not a record URI, an invalid `rkey`, or a
+ * `createdAt` the lexicon rejects. Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an
@@ -94,7 +94,7 @@ const followEntityAction: SocialAction<RecordActionInput> = {
  * ```ts
  * import { followAccount } from "@hypercerts-org/sdk/social";
  *
- * // TypeError: `subject.did` must be a DID. Resolve the handle to a DID yourself first.
+ * // InvalidInputError: `subject.did` must be a DID. Resolve the handle to a DID yourself first.
  * await followAccount(context, { subject: { did: "alice.bsky.social" } });
  * ```
  *
@@ -102,7 +102,7 @@ const followEntityAction: SocialAction<RecordActionInput> = {
  * ```ts
  * import { followAccount } from "@hypercerts-org/sdk/social";
  *
- * // TypeError: `subject` is `{ did }`, not the DID itself.
+ * // InvalidInputError: `subject` is `{ did }`, not the DID itself.
  * await followAccount(context, { subject: "did:plc:abc123" });
  * ```
  */
@@ -137,9 +137,9 @@ export const followAccount = createAction(followAccountAction);
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Nothing. It resolves when the PDS confirmed the deletion or that the record is absent.
- * @throws {@link TypeError} If `input` has an unknown field, a `follow.uri` that is not a full record
- * URI, one whose collection is not `app.certified.graph.follow` or that is in another account's
- * repository, or a `cid` that is not a CID string. Nothing was sent.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `follow.uri` that is not a
+ * full record URI, one whose collection is not `app.certified.graph.follow` or that is in another
+ * account's repository, or a `cid` that is not a CID string. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
@@ -163,7 +163,7 @@ export const followAccount = createAction(followAccountAction);
  * ```ts
  * import { unfollowAccount } from "@hypercerts-org/sdk/social";
  *
- * // TypeError: `follow.uri` is the URI of the follow record, not the DID of the followed account.
+ * // InvalidInputError: `follow.uri` is the URI of the follow record, not the DID of the followed account.
  * await unfollowAccount(context, { follow: { uri: "did:plc:abc123" } });
  * ```
  */
@@ -186,8 +186,8 @@ export const unfollowAccount = deleterOf<UnfollowAccountInput>(
  * created all the same. (A like or a repost differs: see {@link like}, which stores a CID and so
  * pins the version it read.) The record key is a new TID chosen by the SDK, or `options.rkey` when
  * supplied (the lexicon key rule is `tid`, so a supplied key must be a valid TID; an invalid key
- * throws `TypeError` before any request, and a taken key throws `RecordAlreadyExistsError` without
- * overwriting the existing record), and `createdAt` defaults to the time of the call.
+ * throws `InvalidInputError` before any request, and a taken key throws `RecordAlreadyExistsError`
+ * without overwriting the existing record), and `createdAt` defaults to the time of the call.
  *
  * Nothing is deduplicated: calling this again for the same record creates a second follow.
  * {@link unfollowEntity} deletes only the record whose URI it is given, so each duplicate has to be
@@ -204,9 +204,9 @@ export const unfollowAccount = deleterOf<UnfollowAccountInput>(
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: the follow's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
- * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, an
- * invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `subject.uri` that is not a
+ * full record URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a
+ * record URI, an invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an
@@ -241,7 +241,7 @@ export const unfollowAccount = deleterOf<UnfollowAccountInput>(
  * ```ts
  * import { followAccount, followEntity } from "@hypercerts-org/sdk/social";
  *
- * await followEntity(context, { subject: { uri: "did:plc:abc123" } }); // TypeError
+ * await followEntity(context, { subject: { uri: "did:plc:abc123" } }); // InvalidInputError
  * await followAccount(context, { subject: { did: "did:plc:abc123" } }); // follow an account like this
  * ```
  */
@@ -277,9 +277,9 @@ export const followEntity = createAction(followEntityAction);
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Nothing. It resolves when the PDS confirmed the deletion or that the record is absent.
- * @throws {@link TypeError} If `input` has an unknown field, a `follow.uri` that is not a full record
- * URI, one whose collection is not `app.certified.graph.entityFollow` or that is in another
- * account's repository, or a `cid` that is not a CID string. Nothing was sent.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `follow.uri` that is not a
+ * full record URI, one whose collection is not `app.certified.graph.entityFollow` or that is in
+ * another account's repository, or a `cid` that is not a CID string. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
@@ -305,7 +305,7 @@ export const followEntity = createAction(followEntityAction);
  * ```ts
  * import { unfollowEntity } from "@hypercerts-org/sdk/social";
  *
- * // TypeError: this is the followed activity, not an app.certified.graph.entityFollow record.
+ * // InvalidInputError: this is the followed activity, not an app.certified.graph.entityFollow record.
  * await unfollowEntity(context, {
  *   follow: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" },
  * });

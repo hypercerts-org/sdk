@@ -167,7 +167,8 @@ const PATCH_FIELDS = [
  *   `false` when it updated the existing one), plus `location`, `additionalLocations` and
  *   `{ uri }` `longDescription` when set.
  *
- * @throws {@link TypeError} Invalid input, unknown field, no fields to update, a `TypedBlobRef`
+ * @throws {@link InvalidInputError} Invalid input, unknown field, no fields to update, a
+ * `TypedBlobRef`
  *   whose MIME type or size the field does not allow, invalid blob size/type, more than 1,000 `additionalLocations`, more than 200 records in one write, an
  *   `organization.cid` that is not a CID string, or a resulting record that fails lexicon
  *   validation. Input, scalar-field and supporting-record checks run before `logo` upload; nothing

@@ -60,7 +60,8 @@ const PATCHED_FIELDS = ["acknowledged", "comment"] as const;
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Acknowledgement's URI and new CID.
  *
- * @throws {@link TypeError} Invalid input (including `subject` or `context`, which cannot be
+ * @throws {@link InvalidInputError} Invalid input (including `subject` or `context`, which cannot
+ * be
  *   changed), no fields to update, a `null` for `acknowledged`, a URI that is not an
  *   `org.hypercerts.context.acknowledgement` record or belongs to another repository, or a
  *   resulting record that fails lexicon validation. Nothing is written.
@@ -111,7 +112,7 @@ const PATCHED_FIELDS = ["acknowledged", "comment"] as const;
  *
  * await updateAcknowledgement(context, {
  *   acknowledgement: { uri: created.uri },
- *   // TypeError: has a field the SDK does not know. Create a new acknowledgement for another subject.
+ *   // InvalidInputError: has a field the SDK does not know. Create a new acknowledgement for another subject.
  *   subject: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e9" },
  * });
  * ```

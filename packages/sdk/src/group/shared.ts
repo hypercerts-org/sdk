@@ -11,7 +11,12 @@ import {
   type XrpcResponseBody,
 } from "@atproto/lex";
 import type { ResolvedCgsConfig, SDKContext } from "../context.js";
-import { ServiceAuthError, WriteOutcomeUnknownError, WriteRejectedError } from "../errors.js";
+import {
+  InvalidInputError,
+  ServiceAuthError,
+  WriteOutcomeUnknownError,
+  WriteRejectedError,
+} from "../errors.js";
 import { type CgsRequestAuth, cgsRequestAuth } from "../internal/cgs-auth.js";
 import { postCgs } from "../internal/cgs-post.js";
 import { describeError, property } from "../internal/describe.js";
@@ -103,11 +108,13 @@ export function startGroupCall(
   return { context, cgs, operation, action, auth: cgsRequestAuth(context, cgs, operation) };
 }
 
-/** Validates an operation's input schema, naming the operation and field in the TypeError. */
+/** Validates an operation's input schema, naming the operation and field in the InvalidInputError. */
 export function parseGroupInput<T>(operation: string, schema: l.Schema<T>, input: unknown): T {
   const result = schema.safeValidate(input);
   if (result.success) return result.value as T;
-  throw new TypeError(`${operation}: invalid input: ${describeError(result)}.`, { cause: result });
+  throw new InvalidInputError(`${operation}: invalid input: ${describeError(result)}.`, {
+    cause: result,
+  });
 }
 
 /**

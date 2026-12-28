@@ -61,8 +61,9 @@ export interface RemoveGroupMemberInput {
  *   either an authenticated client or a CGS API key.
  * @param input - The group and the member DID to remove. See {@link RemoveGroupMemberInput}.
  * @returns Resolves when the member was removed. CGS answers this procedure with an empty object.
- * @throws {@link TypeError} If `input` has an unknown field, `repo` or `memberDid` is not a DID,
- * or the context has no `cgs`. Nothing was sent.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, or `repo` or `memberDid` is
+ * not a DID. Nothing was sent.
+ * @throws {@link TypeError} If the context has no `cgs`. Nothing was sent.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
  * @throws {@link ServiceAuthError} For a session context, if the account's PDS refuses or fails to
  * issue a service-auth token. The message names the required

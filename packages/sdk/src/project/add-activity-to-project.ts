@@ -42,8 +42,8 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * `deduplicate` (the default), an Activity whose URI is already an item of the Project is not added
  * again: nothing is written and the call returns the Project as read with `skipped: 1`. It also
  * checks that the Collection's type is `project`, before anything else; a Collection of another
- * type is refused with a `TypeError`. If it stops being a Project while the call runs, the second
- * read fails with `"InvalidSwap"` instead.
+ * type is refused with an `InvalidInputError`. If it stops being a Project while the call runs, the
+ * second read fails with `"InvalidSwap"` instead.
  *
  * With `{ repo: orgDid }` the Project must be in the organization's repository. A new Activity
  * and the Project replacement go in one atomic `applyWrites` through the Certified Group Service:
@@ -66,7 +66,8 @@ export type AddActivityToProjectResult = AddActivityToCollectionResult;
  * `false` for `{ uri }`), and `added` and `skipped` (`1` or `0`). When `skipped` is `1`, the
  * Activity was already an item and nothing was written: `uri` and `cid` are the Project as read,
  * and `activity` is the item as the Project lists it.
- * @throws {@link TypeError} If the input is invalid, or the Collection is not your own Project.
+ * @throws {@link InvalidInputError} If the input is invalid, or the Collection is not your own
+ * Project.
  * @throws {@link RecordResolutionError} If the Project, the repository's latest commit or an
  * existing record the input points at cannot be read, or the Project is not a valid collection
  * record (`"invalid"`). `reason` says whether retrying can help (`"unavailable"`) or not. Nothing

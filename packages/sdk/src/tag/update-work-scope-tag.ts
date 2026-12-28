@@ -25,10 +25,10 @@ import {
  * Omitted (`undefined`) fields keep their existing values, `createdAt` and any extra fields on the
  * stored record included; `null` removes an optional field.
  *
- * `key` cannot be changed, and passing it throws `TypeError`: CEL expressions name the tag by it,
- * so a record with another key would no longer match the expressions written for it. To rename a
- * scope, create the tag under its new key with {@link createWorkScopeTag} and set `supersededBy`
- * on this one.
+ * `key` cannot be changed, and passing it throws `InvalidInputError`: CEL expressions name the tag
+ * by it, so a record with another key would no longer match the expressions written for it. To
+ * rename a scope, create the tag under its new key with {@link createWorkScopeTag} and set
+ * `supersededBy` on this one.
  */
 export interface UpdateWorkScopeTagInput extends TagPatchFields {
   /**
@@ -107,14 +107,13 @@ const SCALAR_FIELDS = ["category", "status"] as const;
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The tag's URI and new CID, plus `parent` and `supersededBy` when set by the call.
  *
- * @throws {@link TypeError} Invalid input, `key` passed, no fields to update, a `Blob` or
- *   `TypedBlobRef` in `referenceDocument` with a missing/invalid MIME type or over 10 MB, a `parent`
- *   or `supersededBy` that
- *   is not a tag's data or `{ uri }` (or combines `uri` with other fields, or points at another
- *   type of record), a reference to the tag itself, more than 200 records in one write, a URI that
- *   is not an `org.hypercerts.workscope.tag` record or belongs to another repository, or a
- *   resulting record that fails lexicon validation. Input and blob-limit checks run before the
- *   blob is uploaded; nothing is written.
+ * @throws {@link InvalidInputError} Invalid input, `key` passed, no fields to update, a `Blob` or
+ *   `TypedBlobRef` in `referenceDocument` with a missing/invalid MIME type or over 10 MB, a
+ *   `parent` or `supersededBy` that is not a tag's data or `{ uri }` (or combines `uri` with other
+ *   fields, or points at another type of record), a reference to the tag itself, more than 200
+ *   records in one write, a URI that is not an `org.hypercerts.workscope.tag` record or belongs to
+ *   another repository, or a resulting record that fails lexicon validation. Input and blob-limit
+ *   checks run before the blob is uploaded; nothing is written.
  * @throws {@link RecordResolutionError} The tag, a referenced `{ uri }` record or a repository
  *   cannot be read, or the SDK cannot read the repository's latest commit (`reason: "not_found"`,
  *   `"invalid"`, or `"unavailable"`); or the stored tag is not a valid
@@ -185,7 +184,7 @@ const SCALAR_FIELDS = ["category", "status"] as const;
  *
  * await updateWorkScopeTag(context, {
  *   tag: { uri: created.uri },
- *   // TypeError: this field holds org.hypercerts.workscope.tag
+ *   // InvalidInputError: this field holds org.hypercerts.workscope.tag
  *   parent: { uri: "at://did:plc:abc123/org.hypercerts.vocab.tag/zone-role.site" },
  * });
  * ```

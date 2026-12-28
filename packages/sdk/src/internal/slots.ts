@@ -1,6 +1,6 @@
 import { isDidString, l, type NsidString, type RecordKeyString } from "@atproto/lex";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
-import { RecordAlreadyExistsError } from "../errors.js";
+import { InvalidInputError, RecordAlreadyExistsError } from "../errors.js";
 import { type BuildContext, parseInput } from "./build-context.js";
 import { describeError, describeValue } from "./describe.js";
 import { type PreparedRecord, validateCreateRkey } from "./prepare-record.js";
@@ -132,7 +132,7 @@ const isSlotList = (target: Slot | readonly Slot[]): target is readonly Slot[] =
  * `uri` and `inline` are never mixed with record fields, because it would be unclear whether the
  * caller wants to create or to reuse.
  *
- * Throws TypeError, naming `field`, for anything that is not one of the three, for a URI of
+ * Throws InvalidInputError, naming `field`, for anything that is not one of the three, for a URI of
  * another record type, and for any problem in new record data.
  */
 export function toSlot<T extends { createdAt?: string | undefined }>(
@@ -145,7 +145,7 @@ export function toSlot<T extends { createdAt?: string | undefined }>(
   const collection = kind.schema.$type;
   const expected = `the fields of a new ${collection} record, { uri } of an existing one${inline ? ", or { inline }" : ""}`;
   if (!isInputObject(value)) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} must be ${expected}, but received ${describeValue(value)}.`,
     );
   }
@@ -154,7 +154,7 @@ export function toSlot<T extends { createdAt?: string | undefined }>(
   assertNotMixed(build, field, value, tag, expected);
   if (tag === "inline") {
     if (!inline) {
-      throw new TypeError(
+      throw new InvalidInputError(
         `${build.operation}: ${field} does not accept { inline }: this field holds a reference to a ${collection} record. Pass ${expected}.`,
       );
     }
@@ -172,8 +172,8 @@ export function toSlot<T extends { createdAt?: string | undefined }>(
  * unless `collections` lists the ones that are, in which case the slot's `collection` is the one
  * the URI points at.
  *
- * Throws TypeError, naming `field`, when `value` is not `{ uri }` of a record, or of a record of
- * another type than `collections`.
+ * Throws InvalidInputError, naming `field`, when `value` is not `{ uri }` of a record, or of a
+ * record of another type than `collections`.
  */
 export function toExistingSlot(build: BuildContext, field: string, value: unknown): Slot;
 export function toExistingSlot<TCollection extends NsidString>(
@@ -190,7 +190,7 @@ export function toExistingSlot(
 ): Slot {
   const expected = "{ uri } of an existing record";
   if (!isExistingRecord(value)) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} must be ${expected}, but received ${describeValue(value)}.`,
     );
   }
@@ -205,7 +205,7 @@ export function toExistingSlot(
  * request: validates the input, and plans every record that the input's reference fields point at,
  * at any depth, so every problem in the data is found before the first request.
  *
- * Throws TypeError, naming `field`, for any problem in the data.
+ * Throws InvalidInputError, naming `field`, for any problem in the data.
  */
 export function planNew<T extends { createdAt?: string | undefined }>(
   build: BuildContext,
@@ -295,7 +295,7 @@ function assertNotMixed(
   expected: string,
 ): void {
   if (Object.keys(value).length > 1) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} combines \`${tag}\` with other fields. Pass ${expected}, not a mix: \`uri\` reuses an existing record and the record's own fields create a new one.`,
     );
   }
@@ -317,7 +317,7 @@ function existing(
   // are checked here so a wrong one fails before any request, naming the field.
   const authority = uri.split("/")[2];
   if (authority === undefined || !isDidString(authority)) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} must use a DID as the authority, not a handle: ${uri}. Expected at://<did>/<collection>/<rkey>.`,
     );
   }
@@ -330,7 +330,7 @@ function existing(
     `this field holds ${allowed?.join(", ") ?? "a record"}`,
   );
   if (tryParseRecordUri(uri) === undefined) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} is not a record URI: ${uri}. Expected at://<did>/${actual}/<rkey>.`,
     );
   }
@@ -358,7 +358,7 @@ const newSlots = (slots: readonly Slot[]): NewSlot[] => slots.filter(isNew);
  * Fails when two records the call creates would have the same URI, because they chose the same
  * record key: the second could not be created, and the call could not say which was meant.
  *
- * Throws TypeError, naming both fields.
+ * Throws InvalidInputError, naming both fields.
  */
 function assertDistinctKeys(build: BuildContext, slots: readonly NewSlot[]): void {
   const seen = new Map<string, NewSlot>();
@@ -367,7 +367,7 @@ function assertDistinctKeys(build: BuildContext, slots: readonly NewSlot[]): voi
     const uri = `at://${build.did}/${slot.collection}/${slot.choice.key}`;
     const first = seen.get(uri);
     if (first !== undefined) {
-      throw new TypeError(
+      throw new InvalidInputError(
         `${build.operation}: ${first.field} and ${slot.field} are both new ${slot.collection} records with the key ${slot.choice.key}, so they would be the same record (${uri}). A call can create a key once. To use one record in several places, create it separately first and pass { uri } in the other places.`,
       );
     }
@@ -539,8 +539,8 @@ interface PreparedSlots {
  * the key is free (`createOnly` in the result is then true): the caller writes it with
  * `submitCreateOnly`, which reports an existing record even when two calls race.
  *
- * Throws TypeError for two new records with the same key or more records than one write holds, and
- * what `readBeforeWriting` and `prepareNew` throw.
+ * Throws InvalidInputError for two new records with the same key or more records than one write
+ * holds, and what `readBeforeWriting` and `prepareNew` throw.
  */
 export async function prepareSlots(
   build: BuildContext,

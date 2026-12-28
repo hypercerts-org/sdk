@@ -15,10 +15,10 @@ import {
  * To reuse a tag, pass its URI in `usedTags` of {@link createActivity}.
  *
  * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
- * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
- * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
- * record). On your own repository, a call with `rkey` that creates only the tag uses `putRecord`, so
- * the OAuth session also needs `update` on `org.hypercerts.workscope.tag`.
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `InvalidInputError`
+ * before any request, and a taken key throws `RecordAlreadyExistsError` without overwriting the
+ * existing record). On your own repository, a call with `rkey` that creates only the tag uses
+ * `putRecord`, so the OAuth session also needs `update` on `org.hypercerts.workscope.tag`.
  *
  * `parent` and `supersededBy` take a new work-scope tag's fields or `{ uri }` of an existing one,
  * nested to any depth. Everything is created in one write of at most 200 records: all of it exists
@@ -37,10 +37,11 @@ import {
  *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new tag's URI and CID, and the results for the tags it points
  * at. See {@link CreateWorkScopeTagResult}.
- * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `parent` or `supersededBy` that is
- * not a tag's data or `{ uri }` (or combines `uri` with other fields, or points at another type of
- * record), more new records than one write holds, or a value the lexicon does not allow. Nothing
- * was written. Blobs may already have been uploaded when a lexicon rule rejects a record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an invalid `rkey`, a `parent`
+ * or `supersededBy` that is not a tag's data or `{ uri }` (or combines `uri` with other fields, or
+ * points at another type of record), more new records than one write holds, or a value the lexicon
+ * does not allow. Nothing was written. Blobs may already have been uploaded when a lexicon rule
+ * rejects a record.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an
@@ -89,7 +90,7 @@ import {
  * await createWorkScopeTag(context, {
  *   key: "site",
  *   name: "Site",
- *   // TypeError: this field holds org.hypercerts.workscope.tag
+ *   // InvalidInputError: this field holds org.hypercerts.workscope.tag
  *   parent: { uri: "at://did:plc:abc123/org.hypercerts.vocab.tag/zone-role.site" },
  * });
  * ```

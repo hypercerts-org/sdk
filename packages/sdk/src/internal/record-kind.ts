@@ -167,8 +167,8 @@ export function recordKeyOf<T>(
  * Builds and validates a record of `kind` from validated input, without writing it. Transforms
  * (uploads) run in parallel, and `createdAt` defaults to the call's timestamp.
  *
- * Throws TypeError, naming `field`, when the record is not valid for its lexicon, and whatever a
- * transform throws.
+ * Throws InvalidInputError, naming `field`, when the record is not valid for its lexicon, and
+ * whatever a transform throws.
  */
 export async function buildRecord<T extends { createdAt?: string | undefined }>(
   kind: RecordKind<T>,

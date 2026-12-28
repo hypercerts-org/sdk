@@ -2,7 +2,7 @@ import { type DidString, l } from "@atproto/lex";
 import * as definition from "@hypercerts-org/lexicon/app/certified/badge/definition";
 import * as certifiedDefs from "@hypercerts-org/lexicon/app/certified/defs";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
-import { PermissionError, RecordResolutionError } from "../errors.js";
+import { InvalidInputError, PermissionError, RecordResolutionError } from "../errors.js";
 import { type BuildContext, describeWrittenRepo, parseInput } from "../internal/build-context.js";
 import { describeError, describeValue } from "../internal/describe.js";
 import { strictObject } from "../internal/input.js";
@@ -97,7 +97,7 @@ export function parseSubject(
     parseRecordUri(subject.uri, build.operation);
     return subject;
   }
-  throw new TypeError(
+  throw new InvalidInputError(
     `${build.operation}: subject must be { did } for an account or { uri } for a record, but received ${describeValue(value)}.`,
   );
 }

@@ -113,10 +113,10 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  *
  * The Feature's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. A
  * Feature's lexicon key rule is `any`, so a supplied key may be any valid AT Protocol record key;
- * new tags and locations keep their own keys. An invalid key throws `TypeError` before any request;
- * a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing record. With
- * a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while the record
- * at that key exists (see {@link CreateOptions}).
+ * new tags and locations keep their own keys. An invalid key throws `InvalidInputError` before any
+ * request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
+ * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe
+ * while the record at that key exists (see {@link CreateOptions}).
  *
  * A new tag's record key is `<category>.<key>`, so the SDK checks first that no such tag exists and
  * throws {@link RecordAlreadyExistsError} if one does. To use an existing tag, pass its `uri`.
@@ -143,12 +143,12 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  *   `{ rkey }`: the Feature's record key; must be a valid AT Protocol record key (`any` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Feature's URI and CID, and the references of the tags and locations in input
  * order. See {@link CreateFeatureResult}.
- * @throws {@link TypeError} If `input` has an unknown field, a mixed or wrongly typed entry (a
- * `tags` URI that points at another record type, `{ uri }` combined with record fields), a `description` that is none of the three
- * forms or not valid for the lexicon, a tag `category` or `key` with a dot, an invalid `rkey`, two
- * new tags with the same key, more new records than one write holds, or any value the lexicons do
- * not allow. The message names the field. Nothing was written. Blobs may already have been
- * uploaded when a lexicon rule rejects a record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a mixed or wrongly typed entry
+ * (a `tags` URI that points at another record type, `{ uri }` combined with record fields), a
+ * `description` that is none of the three forms or not valid for the lexicon, a tag `category` or
+ * `key` with a dot, an invalid `rkey`, two new tags with the same key, more new records than one
+ * write holds, or any value the lexicons do not allow. The message names the field. Nothing was
+ * written. Blobs may already have been uploaded when a lexicon rule rejects a record.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new tag's key is free. `reason` says whether retrying can help
  * (`"unavailable"`) or not. Nothing was written.
@@ -227,7 +227,7 @@ const createFeatureTree = creatorOf<FeatureInput, FeatureTree>("createFeature", 
  *
  * await createFeature(context, {
  *   title: "Phobjikha restoration zone",
- *   // TypeError: this field holds org.hypercerts.vocab.tag
+ *   // InvalidInputError: this field holds org.hypercerts.vocab.tag
  *   tags: [{ uri: "at://did:plc:abc123/org.hypercerts.workscope.tag/3k2a4b5c6d7e8" }],
  * });
  * ```

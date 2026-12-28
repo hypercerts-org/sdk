@@ -49,9 +49,9 @@ receipt.uri; // the new receipt
 receipt.for; // { uri, cid, created: false }
 ```
 
-- `for` is `{ uri }` of an existing record of any type (the funded Activity, Project or Organization). It is a strong reference: read first, pinned by its current CID, never modified. In the stored record it is `{ uri, cid }` (no `$type`). A bare string throws `TypeError`.
-- `amount` and `netAmount` are numeric strings (for example `"1000.50"`), stored exactly as written. JavaScript numbers (`1000`), `"1,000"` and `"1e3"` throw `TypeError`.
-- Each amount needs its currency: `amount` requires `currency`; `netAmount` requires `netCurrency`. Setting one without the other throws `TypeError` before anything is read or written.
+- `for` is `{ uri }` of an existing record of any type (the funded Activity, Project or Organization). It is a strong reference: read first, pinned by its current CID, never modified. In the stored record it is `{ uri, cid }` (no `$type`). A bare string throws `InvalidInputError`.
+- `amount` and `netAmount` are numeric strings (for example `"1000.50"`), stored exactly as written. JavaScript numbers (`1000`), `"1,000"` and `"1e3"` throw `InvalidInputError`.
+- Each amount needs its currency: `amount` requires `currency`; `netAmount` requires `netCurrency`. Setting one without the other throws `InvalidInputError` before anything is read or written.
 - `type` and `paymentRail` have known values but accept others (`donation`, `match`, `grant`; `onchain`, `bank_transfer`, `card`, `direct_debit`, `mobile_money`, `payment_processor`, `cash`, `check`).
 - `createdAt` defaults to the time of the call. `signatures` is not accepted as input; a `signer` on the context adds the `createdVia` signature for you.
 - Writes one record to the signed-in account's repo, or to an organization's with `{ repo: orgDid }`. Not safe to repeat after `WriteOutcomeUnknownError`: a retry creates a second receipt under a new key, so check `attempted` first.
@@ -92,10 +92,10 @@ updated.uri === created.uri; // true, same record URI
 updated.cid !== created.cid; // true, new version
 ```
 
-- At least one field besides `receipt`. `receipt` is `{ uri, cid? }`, not the whole create result (`TypeError`).
+- At least one field besides `receipt`. `receipt` is `{ uri, cid? }`, not the whole create result (`InvalidInputError`).
 - `from`, `to`, `via`: a party or `null` to clear (`to` cannot be `null`). `from: { did: "..." }` can name a donor on a receipt created anonymously. `{ uri }` parties and `for` are read and pinned at their current CID.
 - `type`, `amount`, `currency`, `netAmount`, `netCurrency`, `paymentRail`, `paymentNetwork`, `transactionId`, `notes`, `occurredAt`: value or `null` to clear. `amount` and `netAmount` keep the decimal-string rule.
-- If the call touches an amount or currency and the resulting receipt would have `amount` without `currency` or `netAmount` without `netCurrency`, it throws `TypeError`. Pass the currency, or clear the amount with `null`.
+- If the call touches an amount or currency and the resulting receipt would have `amount` without `currency` or `netAmount` without `netCurrency`, it throws `InvalidInputError`. Pass the currency, or clear the amount with `null`.
 - `createdAt` and unknown fields on the stored record are preserved.
 - The old `createdVia` signature is removed and, with a `signer` on the context, the new version is signed before its CID is computed. Other signature entries are kept.
 - Sends one `putRecord` guarded by `swapRecord`. A stale `receipt.cid` fails with `WriteRejectedError` (`code: "InvalidSwap"`); call again with the current CID or none. Through `{ repo }`, it is the same `putRecord`; a member without permission gets `WriteRejectedError` 403.
@@ -125,13 +125,13 @@ await deleteFundingReceipt(context, { receipt: { uri: created.uri, cid: created.
 - Deletes only the receipt record; Activities, Projects, Organizations and other pointed-at records are untouched.
 - With `receipt.cid`, the PDS deletes only if the receipt still has that CID (`swapRecord`), failing with `InvalidSwap` otherwise. Without `cid`, it deletes whatever version is stored.
 - Idempotent if already gone; safe to repeat after `WriteOutcomeUnknownError`. Works for your own repo and an organization's with `{ repo: orgDid }`; in an organization, deleting another member's receipt needs the `admin` role (CGS 403 otherwise).
-- Pass `{ uri: created.uri, cid: created.cid }`, not the whole create or update result: `{ receipt: created }` throws `TypeError` when it has `from`, `to`, `via` or `for` refs.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole create or update result: `{ receipt: created }` throws `InvalidInputError` when it has `from`, `to`, `via` or `for` refs.
 
 ## Pitfalls
 
-- `from: "Anonymous"`, `to: "did:plc:..."` or `for: "at://..."` throw `TypeError`. Parties use `{ text }`, `{ did }` or `{ uri }`; `for` uses `{ uri }`.
+- `from: "Anonymous"`, `to: "did:plc:..."` or `for: "at://..."` throw `InvalidInputError`. Parties use `{ text }`, `{ did }` or `{ uri }`; `for` uses `{ uri }`.
 - `amount: 100` and `netAmount: 9.5` throw. Pass strings.
-- Setting `amount` without `currency`, or `netAmount` without `netCurrency`, throws `TypeError` on create and update.
+- Setting `amount` without `currency`, or `netAmount` without `netCurrency`, throws `InvalidInputError` on create and update.
 - `updateFundingReceipt` with `to: null` throws; `to` is required on the record.
 - `deleteFundingReceipt` takes `receipt: { uri, cid? }`, not the whole create or update result.
 - Not supported: `signatures` as input, wallet links, standalone signature proofs, and importing grants from external tools.

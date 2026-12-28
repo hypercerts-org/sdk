@@ -88,11 +88,11 @@ export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
  * A definition says what a badge is and who may award it; {@link awardBadge} then awards it to an
  * account or a record. The record key is a new TID chosen by the SDK, or `options.rkey` when
  * supplied (the lexicon key rule is `tid`, so a supplied key must be a valid TID; an invalid key
- * throws `TypeError` before any request, and a taken key throws `RecordAlreadyExistsError`), and
- * `createdAt` defaults to the time of the call. Nothing is deduplicated: calling this twice creates
- * two definitions. Change
- * a definition later with {@link updateBadgeDefinition} and remove it with
- * {@link deleteBadgeDefinition}; awards already made pin the version they were made with.
+ * throws `InvalidInputError` before any request, and a taken key throws
+ * `RecordAlreadyExistsError`), and `createdAt` defaults to the time of the call. Nothing is
+ * deduplicated: calling this twice creates two definitions. Change a definition later with {@link
+ * updateBadgeDefinition} and remove it with {@link deleteBadgeDefinition}; awards already made pin
+ * the version they were made with.
  *
  * `allowedIssuers` takes plain DIDs. The SDK stores them as the lexicon's DID objects and does not
  * check that the accounts exist. Left out, anyone may award the badge; an empty array means no one
@@ -116,10 +116,11 @@ export const badgeDefinitionKind: RecordKind<BadgeDefinitionInput> = recordKind(
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, an `allowedIssuers` entry that is not
- * a DID, an `icon` that is not a PNG, JPEG, WebP or SVG of at most 1 MiB, or a value the lexicon
- * does not allow (for example a `title` over 256 characters). Nothing was written. Blobs may
- * already have been uploaded when a lexicon rule other than the icon's rejects the record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an invalid `rkey`, an
+ * `allowedIssuers` entry that is not a DID, an `icon` that is not a PNG, JPEG, WebP or SVG of at
+ * most 1 MiB, or a value the lexicon does not allow (for example a `title` over 256 characters).
+ * Nothing was written. Blobs may already have been uploaded when a lexicon rule other than the
+ * icon's rejects the record.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an

@@ -7,7 +7,7 @@ export interface DeleteBadgeDefinitionInput {
   /**
    * The badge definition to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the
    * `definition` entry of an {@link AwardBadgeResult}, which also has `created` and is rejected with
-   * `TypeError`).
+   * `InvalidInputError`).
    */
   definition: RecordTarget;
 }
@@ -41,10 +41,10 @@ export interface DeleteBadgeDefinitionInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `definition.uri` is not an `app.certified.badge.definition` URI in
- * the repository written to, `definition.cid` is not a valid CID, or `input` or `input.definition`
- * has unknown fields (such as the `definition` of an {@link AwardBadgeResult}, which also has
- * `created`). Nothing was sent.
+ * @throws {@link InvalidInputError} If `definition.uri` is not an `app.certified.badge.definition`
+ * URI in the repository written to, `definition.cid` is not a valid CID, or `input` or
+ * `input.definition` has unknown fields (such as the `definition` of an {@link AwardBadgeResult},
+ * which also has `created`). Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -66,7 +66,7 @@ export interface DeleteBadgeDefinitionInput {
  * import { deleteBadgeDefinition } from "@hypercerts-org/sdk/badge";
  *
  * // `context` comes from createSDKContext; `awardUri` is the URI of an award that uses the
- * // definition. Throws TypeError before sending anything: pass the definition URI. To take an
+ * // definition. Throws InvalidInputError before sending anything: pass the definition URI. To take an
  * // award back, use deleteBadgeAward.
  * await deleteBadgeDefinition(context, { definition: { uri: awardUri } });
  * ```

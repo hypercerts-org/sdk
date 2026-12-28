@@ -34,7 +34,7 @@ export const clearableEntryWeight = l.optional(l.nullable(weightString(WEIGHT_MA
  * The slot of an existing Activity: `value` is `{ uri }`, and the URI must name an Activity (not a
  * Feature or a Collection) and use a DID.
  *
- * Throws TypeError, naming `field.uri`, for any other URI.
+ * Throws InvalidInputError, naming `field.uri`, for any other URI.
  */
 export const existingActivitySlot = (build: BuildContext, field: string, value: unknown): Slot =>
   toExistingSlot(build, `${field}.uri`, value, [activity.main.$type]);
@@ -43,7 +43,7 @@ export const existingActivitySlot = (build: BuildContext, field: string, value: 
  * Validates an Activity given as the data of a new one or as `{ uri }` of an existing one, and plans
  * it, without sending any request.
  *
- * `field` names the Activity in messages, for example `input.activity`. Throws TypeError,
+ * `field` names the Activity in messages, for example `input.activity`. Throws InvalidInputError,
  * naming the field, for any problem in it.
  */
 export function planActivityEntry(

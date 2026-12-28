@@ -7,7 +7,7 @@ export interface DeleteFeatureInput {
   /**
    * The Feature to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
    * {@link CreateFeatureResult} object from {@link createFeature}, which carries `tags` and
-   * `locations` and is rejected with `TypeError`).
+   * `locations` and is rejected with `InvalidInputError`).
    */
   feature: RecordTarget;
 }
@@ -37,8 +37,8 @@ export interface DeleteFeatureInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `feature.uri` is not an `org.hypercerts.entity.feature` URI in the
- * repository written to, `feature.cid` is not a valid CID, or `input` or `input.feature` has
+ * @throws {@link InvalidInputError} If `feature.uri` is not an `org.hypercerts.entity.feature` URI
+ * in the repository written to, `feature.cid` is not a valid CID, or `input` or `input.feature` has
  * unknown fields (such as passing a full {@link CreateFeatureResult}). Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
@@ -60,7 +60,7 @@ export interface DeleteFeatureInput {
  * ```ts
  * import { deleteFeature } from "@hypercerts-org/sdk/feature";
  *
- * // Wrong: `created` has `tags` and `locations` besides `{ uri, cid }`, so this throws TypeError.
+ * // Wrong: `created` has `tags` and `locations` besides `{ uri, cid }`, so this throws InvalidInputError.
  * await deleteFeature(context, { feature: created });
  *
  * // Right: pass only the URI and CID.

@@ -1,5 +1,5 @@
 import type { CidString, l } from "@atproto/lex";
-import { WriteRejectedError } from "../errors.js";
+import { InvalidInputError, WriteRejectedError } from "../errors.js";
 import { type BuildContext, invalidUpdatedRecord, nothingWritten } from "./build-context.js";
 import { assertPatchedMediaLimits, type MediaEntry, uploadPatchedMedia } from "./media.js";
 import type { PreparedRecord } from "./prepare-record.js";
@@ -34,21 +34,21 @@ export const rereadStage = (build: BuildContext): ReadStage => ({
   afterUploads: build.uploads.size > 0,
 });
 
-/** Ensures at least one patchable field in `fields` is defined on `parsed`, else throws `TypeError`. */
+/** Ensures at least one patchable field in `fields` is defined on `parsed`, else throws `InvalidInputError`. */
 export function assertHasPatchField<T extends object>(
   build: BuildContext,
   parsed: T,
   fields: readonly (keyof T & string)[],
 ): void {
   if (fields.some((field) => parsed[field] !== undefined)) return;
-  throw new TypeError(
+  throw new InvalidInputError(
     `${build.operation}: input must set at least one field to update (${fields.join(", ")}). Nothing was sent.`,
   );
 }
 
 /**
  * Validates `preview` against `schema` before network work (blob uploads or slot preparation),
- * throwing `TypeError` if any scalar/inline field violates the lexicon.
+ * throwing `InvalidInputError` if any scalar/inline field violates the lexicon.
  */
 export function assertValidPatchPreview<S extends l.RecordSchema>(
   build: BuildContext,
@@ -97,7 +97,8 @@ export interface ParsedShortDescription {
  * - Drops stale facets automatically when `shortDescription` changes or is cleared (`null`) and
  *   no replacement facets are given.
  * - Preserves existing facets when `shortDescription` is omitted or unchanged.
- * - Throws `TypeError` when non-empty facets are given but the record would have no `shortDescription`.
+ * - Throws `InvalidInputError` when non-empty facets are given but the record would have no
+ *   `shortDescription`.
  */
 export function resolveShortDescription<TFacets extends readonly unknown[]>(
   operation: string,
@@ -114,7 +115,7 @@ export function resolveShortDescription<TFacets extends readonly unknown[]>(
       : (parsed.shortDescription ?? undefined);
   const shortDescriptionFacets = patchedFacets(current, parsed, shortDescription);
   if (shortDescriptionFacets?.length && shortDescription === undefined) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${operation}: input.shortDescriptionFacets is given, but the ${noun} would have no shortDescription for the facets to point into. Pass shortDescription too, or leave the facets out. Nothing was written.`,
     );
   }

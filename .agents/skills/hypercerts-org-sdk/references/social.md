@@ -19,8 +19,8 @@ Create functions return `{ uri, cid }` of the **new social record**, not of the 
 
 ## Subjects of the create functions
 
-- `subject.did` of `followAccount` is an account **DID** (`did:plc:...`, `did:web:...`). A handle, a record URI or a bare string in place of `{ did }` throws `TypeError`. Resolve a handle to a DID yourself first.
-- `subject.uri` is a **full record URI**: `at://<did>/<collection>/<rkey>`, with a DID as the authority. A bare DID, a handle authority (`at://alice.bsky.social/...`) or a partial URI (no record key) throws `TypeError`. The record may be of any Lexicon.
+- `subject.did` of `followAccount` is an account **DID** (`did:plc:...`, `did:web:...`). A handle, a record URI or a bare string in place of `{ did }` throws `InvalidInputError`. Resolve a handle to a DID yourself first.
+- `subject.uri` is a **full record URI**: `at://<did>/<collection>/<rkey>`, with a DID as the authority. A bare DID, a handle authority (`at://alice.bsky.social/...`) or a partial URI (no record key) throws `InvalidInputError`. The record may be of any Lexicon.
 - To follow an account use `followAccount`, not `followEntity`: `followEntity({ subject: { uri: "did:plc:..." } })` throws.
 
 ```ts
@@ -79,14 +79,14 @@ Where the URI comes from:
 - The return value of the create function (`{ uri, cid }` of the new record). Keep it and pass it as `{ like: liked }`.
 - The Hypercerts API or an indexer, which return the record's `uri` and `cid`: `app.certified.feed.getActorReactions` (likes and reposts), `app.certified.graph.getFollow`, `app.certified.graph.getEntityFollow`. The SDK does not call them.
 
-The mistake to avoid is passing the **subject's** URI. It throws `TypeError`, because that record is not in the like collection:
+The mistake to avoid is passing the **subject's** URI. It throws `InvalidInputError`, because that record is not in the like collection:
 
 ```ts
-await unlike(context, { like: { uri: activity } }); // TypeError: the activity is not an app.certified.feed.like record
-await unfollowAccount(context, { follow: { uri: "did:plc:abc123" } }); // TypeError: not a record URI
+await unlike(context, { like: { uri: activity } }); // InvalidInputError: the activity is not an app.certified.feed.like record
+await unfollowAccount(context, { follow: { uri: "did:plc:abc123" } }); // InvalidInputError: not a record URI
 ```
 
-- `TypeError`, with nothing sent, for: an unknown field; a URI that is not a full record URI with a DID authority; a URI whose collection is not the function's (`app.certified.graph.follow`, `...graph.entityFollow`, `...feed.like`, `...feed.repost`); a URI in another account's repo; a `cid` that is not a CID string.
+- `InvalidInputError`, with nothing sent, for: an unknown field; a URI that is not a full record URI with a DID authority; a URI whose collection is not the function's (`app.certified.graph.follow`, `...graph.entityFollow`, `...feed.like`, `...feed.repost`); a URI in another account's repo; a `cid` that is not a CID string.
 - `cid` (inside the record object) is optional. With it, the PDS deletes the record only if it still has that CID; a record that was replaced throws `WriteRejectedError` with `code === "InvalidSwap"` and stays. Without it, the record is deleted whatever its version.
 - A missing record is not an error: the PDS treats deleting it as nothing to do and answers success. A stale URI is harmless, and the call does not say whether it removed anything.
 - Each undo deletes only the URI it is given. Duplicates (see above) are separate records: undo each with its own URI.
@@ -107,4 +107,4 @@ await unfollowAccount(context, { follow: { uri: "did:plc:abc123" } }); // TypeEr
 
 `cid` (inside `follow`, `like` or `repost`) is optional: the delete only happens if the record still has that CID.
 
-Unknown fields throw `TypeError`.
+Unknown fields throw `InvalidInputError`.

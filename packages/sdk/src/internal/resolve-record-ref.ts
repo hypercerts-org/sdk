@@ -13,7 +13,7 @@ import {
 } from "@atproto/lex";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import type { SDKContext } from "../context.js";
-import { RecordResolutionError } from "../errors.js";
+import { InvalidInputError, RecordResolutionError } from "../errors.js";
 import { describeError, isRecordNotFound } from "./describe.js";
 import { resolutionFailure } from "./resolution.js";
 import { invokeFetch, resolvePds } from "./resolve-pds.js";
@@ -66,8 +66,8 @@ export async function resolveRecordRef(
  * - Does not check the record's type or value, or whether the caller may reference it. That is
  *   the calling operation's decision, and it imposes no same-owner restriction.
  *
- * Throws TypeError for a URI that is not `at://<did>/<collection>/<rkey>` (handle authorities are
- * rejected because a stored reference must not change when the handle does), and
+ * Throws InvalidInputError for a URI that is not `at://<did>/<collection>/<rkey>` (handle
+ * authorities are rejected because a stored reference must not change when the handle does), and
  * RecordResolutionError when the owner's PDS cannot be resolved, the record does not exist, the
  * read fails, or the PDS returns an invalid or mismatched record.
  */
@@ -173,7 +173,7 @@ export function tryParseRecordUri(uri: string): ParsedRecordUri | undefined {
 /**
  * Splits a record URI into its parts without sending any request.
  *
- * Throws TypeError, naming `operation`, unless `uri` is `at://<did>/<collection>/<rkey>`.
+ * Throws InvalidInputError, naming `operation`, unless `uri` is `at://<did>/<collection>/<rkey>`.
  */
 export function parseRecordUri(uri: string, operation: string): ParsedRecordUri {
   const parsed = tryParseRecordUri(uri);
@@ -185,10 +185,11 @@ export function parseRecordUri(uri: string, operation: string): ParsedRecordUri 
 export const collectionOf = (uri: string): string | undefined => uri.split("/")[3];
 
 /**
- * Throws TypeError, naming `operation` and `label` (the input field), unless the record URI `uri`
- * is of one of the `allowed` types (any type when `allowed` is undefined). `expectation` completes
- * "..., but " in the message, for example `it must be of type <nsid>`. A function instead gives the
- * whole message for a record of another type, for callers that word the refusal themselves.
+ * Throws InvalidInputError, naming `operation` and `label` (the input field), unless the record URI
+ * `uri` is of one of the `allowed` types (any type when `allowed` is undefined). `expectation`
+ * completes "..., but " in the message, for example `it must be of type <nsid>`. A function instead
+ * gives the whole message for a record of another type, for callers that word the refusal
+ * themselves.
  *
  * Checks the collection segment only and does not validate the URI's authority or
  * shape: callers do that with `parseRecordUri`, before or after this check as suits their error
@@ -204,17 +205,17 @@ export function assertRecordUriOfType(
   const actual = collectionOf(uri);
   if (actual !== undefined && (allowed === undefined || allowed.includes(actual))) return;
   if (actual !== undefined && typeof expectation === "function") {
-    throw new TypeError(expectation(actual));
+    throw new InvalidInputError(expectation(actual));
   }
   const target =
     actual === undefined ? "something that is not a record" : `a record of type ${actual}`;
-  throw new TypeError(
+  throw new InvalidInputError(
     `${operation}: ${label} points at ${target}, but ${typeof expectation === "string" ? expectation : "it must be a record"}: ${uri}. Expected at://<did>/${allowed?.join("|") ?? "<collection>"}/<rkey>.`,
   );
 }
 
-function notARecordUri(uri: string, operation: string): TypeError {
-  return new TypeError(
+function notARecordUri(uri: string, operation: string): InvalidInputError {
+  return new InvalidInputError(
     `${operation}: ${JSON.stringify(uri)} is not a record URI. Expected at://<did>/<collection>/<rkey>, for example at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8. Handles are not accepted as the authority.`,
   );
 }

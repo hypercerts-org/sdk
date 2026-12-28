@@ -14,9 +14,9 @@ import {
  * `options.rkey` is supplied. A vocabulary tag's lexicon key rule is `any`, so a supplied key may be
  * any valid AT Protocol record key and overrides `<category>.<key>` (the tag's `category` and `key`
  * fields are stored as given). Omitted, an account has one tag per category and key. An invalid
- * `rkey` throws `TypeError` before any request. This function only creates; if the key is taken it
- * throws {@link RecordAlreadyExistsError} with the existing tag's URI, which you can pass as
- * `{ uri }` instead; a taken `rkey` is never overwritten.
+ * `rkey` throws `InvalidInputError` before any request. This function only creates; if the key is
+ * taken it throws {@link RecordAlreadyExistsError} with the existing tag's URI, which you can pass
+ * as `{ uri }` instead; a taken `rkey` is never overwritten.
  *
  * `broader` and `supersededBy` take a new vocabulary tag's fields or `{ uri }` of an existing one,
  * nested to any depth. Two new tags in one call cannot have the same key.
@@ -40,12 +40,12 @@ import {
  *   `{ rkey }`: the record key of the new record; any valid AT Protocol record key (`any` rule), overriding `<category>.<key>` when supplied. Omitted, the key is `<category>.<key>`. See {@link CreateOptions}.
  * @returns The new tag's URI and CID, and the results for the tags it points
  * at. See {@link CreateVocabularyTagResult}.
- * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `category` or `key` that is not a
- * valid record key or contains a dot, a `broader` or `supersededBy` entry that is not a tag's data
- * or `{ uri }` (or combines `uri` with other fields, or points at another type of record), two new
- * tags with the same key, more new records than one write holds, or a value the lexicon does not
- * allow. Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects a
- * record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an invalid `rkey`, a
+ * `category` or `key` that is not a valid record key or contains a dot, a `broader` or
+ * `supersededBy` entry that is not a tag's data or `{ uri }` (or combines `uri` with other fields,
+ * or points at another type of record), two new tags with the same key, more new records than one
+ * write holds, or a value the lexicon does not allow. Nothing was written. Blobs may already have
+ * been uploaded when a lexicon rule rejects a record.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
  * or the SDK cannot check whether a new tag's key is free ("cannot check whether … already
  * exists"): when the call also creates nested tags, every new tag's key is read first; a single
@@ -93,7 +93,7 @@ import {
  *
  * await createVocabularyTag(context, {
  *   category: "land-cover",
- *   key: "mangrove.red", // TypeError: must not contain dots
+ *   key: "mangrove.red", // InvalidInputError: must not contain dots
  *   name: "Red mangrove",
  *   status: "proposed",
  * });

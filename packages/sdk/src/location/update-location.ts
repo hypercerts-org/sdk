@@ -1,6 +1,7 @@
 import { l } from "@atproto/lex";
 import * as location from "@hypercerts-org/lexicon/app/certified/location";
 import type { SDKContext } from "../context.js";
+import { InvalidInputError } from "../errors.js";
 import type { BuildContext } from "../internal/build-context.js";
 import { compact, isBlob, nullableText } from "../internal/input.js";
 import { assertWithinLimits } from "../internal/media.js";
@@ -93,7 +94,8 @@ const LOCATION_PATCH_SPEC = createRecordPatchSpec({
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The location's URI and new CID.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, location data in `input.location`
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, location data in
+ * `input.location`
  *   instead of `input.data`, a `locationType` and data that break the `country-code` or
  *   `geojson-point` rule (see {@link UpdateLocationInput.locationType}), a blob with a missing
  *   MIME type or over 10 MB, a `TypedBlobRef` the blob field does not allow, a URI that is not an
@@ -161,7 +163,7 @@ const LOCATION_PATCH_SPEC = createRecordPatchSpec({
  * ```ts
  * import { updateLocation } from "@hypercerts-org/sdk/location";
  *
- * // Wrong: `location` is the record to update, so this throws TypeError.
+ * // Wrong: `location` is the record to update, so this throws InvalidInputError.
  * await updateLocation(context, { location: { string: "90.17,27.47" } });
  *
  * // Right: the record in `location`, the new data in `data`.
@@ -214,7 +216,7 @@ function assertDataFitsType(
     parsed.data === undefined ? storedInlineString(current.location) : inlineString(parsed.data);
   const broken = locationDataRules.find((rule) => !rule.check(locationType, inline));
   if (broken === undefined) return;
-  throw new TypeError(
+  throw new InvalidInputError(
     parsed.data === undefined
       ? `${build.operation}: input.locationType is ${JSON.stringify(locationType)}, but the location's stored data ${broken.message}. Pass input.data together with it, or keep the current locationType. Nothing was written.`
       : `${build.operation}: input.data ${broken.message}. Nothing was written.`,
@@ -240,7 +242,7 @@ function refuseDataAsTarget(build: BuildContext, input: unknown): void {
   const isData =
     "string" in target || "blob" in target || (typeof uri === "string" && !uri.startsWith("at://"));
   if (!isData) return;
-  throw new TypeError(
+  throw new InvalidInputError(
     `${build.operation}: input.location is the location record to update, { uri, cid? }, but it holds location data. Keep the record's AT URI in input.location and pass the new data as input.data, for example { location: { uri: created.uri }, data: { string: "90.17,27.47" } }. Nothing was sent.`,
   );
 }

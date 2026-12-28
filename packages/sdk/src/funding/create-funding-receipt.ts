@@ -201,8 +201,8 @@ const fundingReceiptKind: RecordKind<FundingReceiptInput> = recordKind(
  * this one.
  * @returns The new receipt's URI and CID, and the pinned references of its `{ uri }` parties and
  * `for` record when given. See {@link CreateFundingReceiptResult}.
- * @throws {@link TypeError} If `input` has an unknown field (including `signatures`), `to` is
- * missing, a party is not `{ text }`, `{ did }` or `{ uri }`, a DID is invalid, `amount` or
+ * @throws {@link InvalidInputError} If `input` has an unknown field (including `signatures`), `to`
+ * is missing, a party is not `{ text }`, `{ did }` or `{ uri }`, a DID is invalid, `amount` or
  * `netAmount` is not a decimal string (for example a JavaScript number), `amount` has no
  * `currency`, `netAmount` has no `netCurrency`, `for` is not `{ uri }`, a `{ uri }` is not a full
  * record URI with a DID authority, or any value the lexicon does not allow. The message names the
@@ -263,10 +263,10 @@ const fundingReceiptKind: RecordKind<FundingReceiptInput> = recordKind(
  * import { createFundingReceipt } from "@hypercerts-org/sdk/funding";
  *
  * await createFundingReceipt(context, {
- *   // TypeError: input.from must be { text: "..." }, { did: "did:..." }, or { uri } of an existing record
+ *   // InvalidInputError: input.from must be { text: "..." }, { did: "did:..." }, or { uri } of an existing record
  *   from: "Anonymous",
  *   to: { did: "did:plc:recipient" },
- *   amount: 100, // TypeError: input.amount must be a decimal number written as a string
+ *   amount: 100, // InvalidInputError: input.amount must be a decimal number written as a string
  *   currency: "USD",
  * });
  * ```

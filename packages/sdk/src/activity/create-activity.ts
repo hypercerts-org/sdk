@@ -4,6 +4,7 @@ import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity
 import type * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import * as cel from "@hypercerts-org/lexicon/org/hypercerts/workscope/cel";
 import type { SDKContext } from "../context.js";
+import { InvalidInputError } from "../errors.js";
 import {
   type BuildContext,
   createBuildContext,
@@ -302,7 +303,7 @@ export function planWorkScope(
   if (value === undefined) return undefined;
   if (typeof value === "string") return { kind: "text", scope: value };
   if (!isInputObject(value)) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${at}workScope must be a string (a free-form description) or { expression, usedTags } (a CEL scope), but received ${describeValue(value)}.`,
     );
   }
@@ -357,12 +358,12 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  *
  * The Activity's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. An
  * Activity's lexicon key rule is `any`, so a supplied key may be any valid AT Protocol record key;
- * supporting records keep their own keys. An invalid key throws `TypeError` before any request; a
- * taken key throws {@link RecordAlreadyExistsError} without overwriting the existing record. With
- * a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while the record
- * at that key exists (see {@link CreateOptions}). On your own repository, a call with `rkey` that
- * creates only the Activity uses `putRecord`, so the OAuth session also needs `update` on
- * `org.hypercerts.claim.activity`.
+ * supporting records keep their own keys. An invalid key throws `InvalidInputError` before any
+ * request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
+ * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe
+ * while the record at that key exists (see {@link CreateOptions}). On your own repository, a call
+ * with `rkey` that creates only the Activity uses `putRecord`, so the OAuth session also needs
+ * `update` on `org.hypercerts.claim.activity`.
  *
  * `description` is a string, a Leaflet document or `{ uri }` of an existing record of any type,
  * stored as a strong reference (read once for its CID, never rewritten).
@@ -387,13 +388,13 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  *   `{ rkey }`: the Activity's record key; must be a valid AT Protocol record key (`any` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Activity's URI and CID, and the references of the supporting records that
  * were created. See {@link CreateActivityResult}.
- * @throws {@link TypeError} If `input` has an unknown field, a `TypedBlobRef` whose MIME type or
- * size the target field does not allow, a mixed or wrongly typed choice (a
- * rights URI that points at another record type, `{ uri }` combined with record fields, a
- * `workScope.usedTags` URI that is not a work-scope tag), an invalid weight, an `endDate` before
- * its `startDate`, an invalid `rkey`, more new records than one write holds, or any value the
- * lexicons do not allow. The message names the field. Nothing was written. Blobs may already have
- * been uploaded when a lexicon rule rejects a record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `TypedBlobRef` whose MIME
+ * type or size the target field does not allow, a mixed or wrongly typed choice (a rights URI that
+ * points at another record type, `{ uri }` combined with record fields, a `workScope.usedTags` URI
+ * that is not a work-scope tag), an invalid weight, an `endDate` before its `startDate`, an invalid
+ * `rkey`, more new records than one write holds, or any value the lexicons do not allow. The
+ * message names the field. Nothing was written. Blobs may already have been uploaded when a lexicon
+ * rule rejects a record.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged (choose another key or pass its
  * `{ uri }` where the input accepts an existing record); an identical keyed retry on your own
@@ -511,7 +512,7 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  * await createActivity(context, {
  *   title: "…",
  *   shortDescription: "…",
- *   rights: { uri: "at://did:plc:abc123/app.certified.location/3k2a4b5c6d7e8" }, // TypeError
+ *   rights: { uri: "at://did:plc:abc123/app.certified.location/3k2a4b5c6d7e8" }, // InvalidInputError
  * });
  * ```
  *
@@ -522,7 +523,7 @@ function supportingSlots(plan: ActivityPlan): Slot[] {
  *   shortDescription: "…",
  *   workScope: {
  *     expression: "scope.has('site')",
- *     // TypeError: this field holds org.hypercerts.workscope.tag
+ *     // InvalidInputError: this field holds org.hypercerts.workscope.tag
  *     usedTags: [{ uri: "at://did:plc:abc123/org.hypercerts.vocab.tag/zone-role.site" }],
  *   },
  * });
@@ -586,7 +587,7 @@ interface PreparedActivity {
  * `imageField` names the `image` in upload and limit messages when the caller passed it under another
  * name, for example a Project's `banner` copied into its default Activity.
  *
- * Throws TypeError, naming the field, for any problem in the input.
+ * Throws InvalidInputError, naming the field, for any problem in the input.
  */
 export function planActivitySlot(
   build: BuildContext,
@@ -637,8 +638,8 @@ export function planActivitySlot(
  *
  * Uploads are not undone if the caller never submits the writes.
  *
- * Throws what `createActivity` throws before its write: TypeError for invalid input and Error for
- * a failed read or upload.
+ * Throws what `createActivity` throws before its write: InvalidInputError for invalid input and
+ * Error for a failed read or upload.
  */
 async function prepareActivity(
   build: BuildContext,

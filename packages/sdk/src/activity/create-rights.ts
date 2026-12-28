@@ -39,14 +39,14 @@ export const rightsKind: RecordKind<RightsInput> = recordKind(
  *
  * @remarks
  * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
- * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
- * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
- * record), and `createdAt` defaults to the time of the call.
- * A `Blob` attachment is uploaded before the record is written; a URL string is stored as it is
- * and never fetched. Blobs are uploaded before the write and are not rolled back if it fails; see
- * {@link uploadBlob}. A `TypedBlobRef` attachment reuses a blob that must already exist in the
- * target repository, is validated against the field's limits first, and skips the upload.
- * Same-repository reuse only: no cross-repository fetch or copy is attempted.
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `InvalidInputError`
+ * before any request, and a taken key throws `RecordAlreadyExistsError` without overwriting the
+ * existing record), and `createdAt` defaults to the time of the call. A `Blob` attachment is
+ * uploaded before the record is written; a URL string is stored as it is and never fetched. Blobs
+ * are uploaded before the write and are not rolled back if it fails; see {@link uploadBlob}. A
+ * `TypedBlobRef` attachment reuses a blob that must already exist in the target repository, is
+ * validated against the field's limits first, and skips the upload. Same-repository reuse only: no
+ * cross-repository fetch or copy is attempted.
  *
  * Nothing is looked up or deduplicated: calling this twice creates two records. To use a rights
  * record that already exists, pass its URI as `rights` to {@link createActivity} instead.
@@ -58,8 +58,9 @@ export const rightsKind: RecordKind<RightsInput> = recordKind(
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, or a value the
- * lexicon does not allow, for example a `rightsName` over 100 characters. Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects the record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an invalid `rkey`, or a value
+ * the lexicon does not allow, for example a `rightsName` over 100 characters. Nothing was written.
+ * Blobs may already have been uploaded when a lexicon rule rejects the record.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an

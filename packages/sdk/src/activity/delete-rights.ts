@@ -6,7 +6,7 @@ import type { RecordTarget } from "../internal/record-target.js";
 export interface DeleteRightsInput {
   /**
    * The rights record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }`, as returned by
-   * {@link createRights}; an object with other fields is rejected with `TypeError`.
+   * {@link createRights}; an object with other fields is rejected with `InvalidInputError`.
    */
   rights: RecordTarget;
 }
@@ -38,9 +38,9 @@ export interface DeleteRightsInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `rights.uri` is not an `org.hypercerts.claim.rights` URI in the
- * repository written to, `rights.cid` is not a valid CID, or `input` or `input.rights` has unknown
- * fields. Nothing was sent.
+ * @throws {@link InvalidInputError} If `rights.uri` is not an `org.hypercerts.claim.rights` URI in
+ * the repository written to, `rights.cid` is not a valid CID, or `input` or `input.rights` has
+ * unknown fields. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including

@@ -20,7 +20,8 @@ import type { ActionOptions, SocialAction } from "./action.js";
  *   nothing if a read fails.
  * - Does not touch the subject or `via`.
  *
- * The function throws TypeError for invalid input, and what the reads and `submitWrites` throw.
+ * The function throws InvalidInputError for invalid input, and what the reads and `submitWrites`
+ * throw.
  */
 export function createAction<TCreate extends ActionOptions>(
   action: SocialAction<TCreate>,

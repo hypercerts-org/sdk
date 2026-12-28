@@ -7,7 +7,7 @@ export interface DeleteCollectionInput {
   /**
    * The collection record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
    * {@link CreateCollectionResult} object from {@link createCollection}, which carries extra
-   * fields and is rejected with `TypeError`).
+   * fields and is rejected with `InvalidInputError`).
    */
   collection: RecordTarget;
 }
@@ -36,9 +36,10 @@ export interface DeleteCollectionInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `collection.uri` is not an `org.hypercerts.collection` URI in the
- * repository written to, `collection.cid` is not a valid CID, or `input` or `input.collection` has
- * unknown fields (such as passing a full {@link CreateCollectionResult}). Nothing was sent.
+ * @throws {@link InvalidInputError} If `collection.uri` is not an `org.hypercerts.collection` URI
+ * in the repository written to, `collection.cid` is not a valid CID, or `input` or
+ * `input.collection` has unknown fields (such as passing a full {@link CreateCollectionResult}).
+ * Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -59,7 +60,7 @@ export interface DeleteCollectionInput {
  * ```ts
  * import { deleteCollection } from "@hypercerts-org/sdk/collection";
  *
- * // Wrong: `created` has more fields than `{ uri, cid }`, so this throws TypeError.
+ * // Wrong: `created` has more fields than `{ uri, cid }`, so this throws InvalidInputError.
  * await deleteCollection(context, { collection: created });
  *
  * // Right: pass only the URI and CID.

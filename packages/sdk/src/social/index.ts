@@ -4,6 +4,7 @@
 // and likes and reposts (`app.certified.feed.*`), with the operations that undo them.
 
 export {
+  InvalidInputError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,

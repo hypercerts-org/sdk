@@ -14,6 +14,7 @@ import {
   type CreateCollectionResult,
   planCollection,
 } from "../collection/build-collection.js";
+import { InvalidInputError } from "../errors.js";
 import { type BuildContext, parseInput, refuseFields } from "../internal/build-context.js";
 import { describeError } from "../internal/describe.js";
 import { compact, optionalMedia, strictObject } from "../internal/input.js";
@@ -55,7 +56,7 @@ export interface ProjectInput
   shortDescription?: string | undefined;
   /**
    * The Activities, in the order stored, at most 1000, at least one. Omitted: one default Activity
-   * is created from the Project. `[]` is a `TypeError`: omit `activities` for the default Activity.
+   * is created from the Project. `[]` is an `InvalidInputError`: omit `activities` for the default Activity.
    * See {@link ProjectActivityInput}.
    */
   activities?: readonly ProjectActivityInput[] | undefined;
@@ -139,7 +140,7 @@ const ACTIVITY_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
  *
  * Plans the Project as a Collection of type `project` whose items are its `activities`.
  *
- * Throws TypeError, naming the field, for a problem in the input, and what `prepareSlots` throws.
+ * Throws InvalidInputError, naming the field, for a problem in the input, and what `prepareSlots` throws.
  */
 export async function prepareProject(
   build: BuildContext,
@@ -176,7 +177,7 @@ export async function prepareProject(
 function readProject(build: BuildContext, value: unknown) {
   const { activities, ...project } = parseProjectInput(build, value);
   if (activities?.length === 0) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: input.activities is empty, but a Project needs at least one Activity. Omit \`activities\` for the default Activity, which is made from the Project's own fields, or pass at least one entry. To create a Project with no Activity, use createCollection from @hypercerts-org/sdk/collection with type "project".`,
     );
   }
@@ -213,7 +214,7 @@ function defaultActivity(
   >,
 ): ActivityInput {
   if (project.shortDescription === undefined) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: input.shortDescription is required when \`activities\` is omitted, because the Project then gets one default Activity, which copies input.title, input.shortDescription and more of the Project. Pass shortDescription, or pass \`activities\`.`,
     );
   }
@@ -258,7 +259,7 @@ function assertRecordsAccept(
     }),
   );
   if (!asProject.success) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: input is not a valid ${collection.main.$type} record: ${describeError(asProject.reason)}.`,
       { cause: asProject.reason },
     );
@@ -267,7 +268,7 @@ function assertRecordsAccept(
     activity.main.build({ ...checkable, ...compact({ image: uri }), createdAt }),
   );
   if (!asActivity.success) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: the default Activity copies fields of the Project, but they are not valid for an ${activity.main.$type} record: ${describeError(asActivity.reason)}. The SDK never shortens them. Shorten them, or pass \`activities\`.`,
       { cause: asActivity.reason },
     );

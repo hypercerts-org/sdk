@@ -157,7 +157,8 @@ export interface UpdateActivityResult extends StrongRef {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Activity's URI and new CID, plus any supporting records set by the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME type
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME
+ * type
  *   or size the field does not allow, invalid blob size/type, more than
  *   1,000 locations, more than 200 records in one write, `endDate` before `startDate` (including
  *   against the stored Activity's untouched date), a URI that is not an

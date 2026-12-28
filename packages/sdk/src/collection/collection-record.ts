@@ -1,6 +1,7 @@
 import { type CidString, l, type RecordKeyString } from "@atproto/lex";
 import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
+import { InvalidInputError } from "../errors.js";
 import { type BuildContext, startCall } from "../internal/build-context.js";
 import { property } from "../internal/describe.js";
 import {
@@ -109,7 +110,7 @@ export function collectionItem(ref: StrongRef, weight: string | undefined) {
 /**
  * Fails when an item of `items` is the Collection itself: it would pin the Collection's current
  * CID, which the same write replaces. `field` names the list in the message, for example
- * `input.items`. Throws `TypeError`.
+ * `input.items`. Throws `InvalidInputError`.
  */
 export function assertNoSelfItem(
   build: BuildContext,
@@ -119,7 +120,7 @@ export function assertNoSelfItem(
 ): void {
   items.forEach((item, i) => {
     if (property(item, "uri") === collectionUri) {
-      throw new TypeError(
+      throw new InvalidInputError(
         `${build.operation}: ${field}[${i}] is the Collection itself (${collectionUri}). A Collection cannot contain itself. Nothing was sent.`,
       );
     }
