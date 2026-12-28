@@ -96,10 +96,9 @@ const PATCH_FIELDS = [...SCALAR_FIELDS, "avatar", "banner"] as const;
  *   updated the existing one.
  *
  * @throws {@link InvalidInputError} Invalid input, unknown field, no fields to update, a
- * `TypedBlobRef`
- *   whose MIME type or size the field does not allow, invalid blob size/type, a `profile.cid` that is not a CID string, or a resulting record that fails lexicon
- *   validation. Scalar
- *   field and blob-limit checks run before any upload; nothing is written.
+ *   `TypedBlobRef` whose MIME type or size the field does not allow, invalid blob size/type, a
+ *   `profile.cid` that is not a CID string, or a resulting record that fails lexicon validation.
+ *   Scalar field and blob-limit checks run before any upload; nothing is written.
  * @throws {@link RecordResolutionError} The existing profile or repository PDS cannot be read
  *   (`reason: "not_found"`, `"invalid"`, or `"unavailable"` — for example a missing `{ repo }`
  *   DID), or the stored profile is not a valid `app.certified.actor.profile` record

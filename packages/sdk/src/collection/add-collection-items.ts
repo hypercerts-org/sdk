@@ -89,11 +89,9 @@ const addCollectionItemsSpec = {
  *   results in input order.
  *
  * @throws {@link InvalidInputError} Invalid input, empty `items`, invalid item shape or URI, an
- * item that is
- *   the Collection itself, duplicate new
- *   vocabulary tag keys, more than 200 records in one write, a Collection URI of another lexicon or
- *   repository, or a resulting record that fails lexicon validation. Input and write-limit checks
- *   run before uploads; nothing is written.
+ *   item that is the Collection itself, duplicate new vocabulary tag keys, more than 200 records in
+ *   one write, a Collection URI of another lexicon or repository, or a resulting record that fails
+ *   lexicon validation. Input and write-limit checks run before uploads; nothing is written.
  * @throws {@link RecordResolutionError} The Collection, a referenced `{ uri }` item or a
  *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
  *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);

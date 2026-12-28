@@ -57,9 +57,8 @@ export interface DeleteOrganizationInput {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the organization is gone.
  * @throws {@link InvalidInputError} If `input` has a field other than `organization`,
- * `organization` has a
- *   field other than `cid` (such as the `uri` of a whole create or update result), or
- *   `organization.cid` is not a CID string. Nothing was sent.
+ *   `organization` has a field other than `cid` (such as the `uri` of a whole create or update
+ *   result), or `organization.cid` is not a CID string. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  *   account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including

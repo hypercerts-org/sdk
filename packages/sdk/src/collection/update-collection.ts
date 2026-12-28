@@ -194,12 +194,11 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  *   when set by the call.
  *
  * @throws {@link InvalidInputError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME
- * type
- *   or size the field does not allow, invalid blob size/type, more than
- *   20 tags or 1,000 items, an invalid item, an item that is the Collection itself, more than 200
- *   records in one write, duplicate new tag keys, a URI that is not an `org.hypercerts.collection`
- *   record or belongs to another repository, or a resulting record that fails lexicon validation.
- *   Input and supporting-record checks run before `avatar`/`banner` uploads; nothing is written.
+ *   type or size the field does not allow, invalid blob size/type, more than 20 tags or 1,000
+ *   items, an invalid item, an item that is the Collection itself, more than 200 records in one
+ *   write, duplicate new tag keys, a URI that is not an `org.hypercerts.collection` record or
+ *   belongs to another repository, or a resulting record that fails lexicon validation. Input and
+ *   supporting-record checks run before `avatar`/`banner` uploads; nothing is written.
  * @throws {@link RecordResolutionError} The Collection, a referenced `{ uri }` record or a
  *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
  *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);

@@ -95,13 +95,12 @@ const LOCATION_PATCH_SPEC = createRecordPatchSpec({
  * @returns The location's URI and new CID.
  *
  * @throws {@link InvalidInputError} Invalid input, no fields to update, location data in
- * `input.location`
- *   instead of `input.data`, a `locationType` and data that break the `country-code` or
- *   `geojson-point` rule (see {@link UpdateLocationInput.locationType}), a blob with a missing
- *   MIME type or over 10 MB, a `TypedBlobRef` the blob field does not allow, a URI that is not an
- *   `app.certified.location` record or belongs to
- *   another repository, or a resulting record that fails lexicon validation. Input and blob-limit
- *   checks run before the blob is uploaded; nothing is written.
+ *   `input.location` instead of `input.data`, a `locationType` and data that break the
+ *   `country-code` or `geojson-point` rule (see {@link UpdateLocationInput.locationType}), a blob
+ *   with a missing MIME type or over 10 MB, a `TypedBlobRef` the blob field does not allow, a URI
+ *   that is not an `app.certified.location` record or belongs to another repository, or a resulting
+ *   record that fails lexicon validation. Input and blob-limit checks run before the blob is
+ *   uploaded; nothing is written.
  * @throws {@link RecordResolutionError} The location or a repository cannot be read, or the stored
  *   location is not a valid `app.certified.location` record (`reason: "not_found"`, `"invalid"`, or
  *   `"unavailable"`). Nothing was written. If the read that failed is the one after the upload, the

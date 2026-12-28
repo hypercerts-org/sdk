@@ -131,11 +131,10 @@ const FEATURE_PATCH_SPEC = createRecordPatchSpec({
  *   the call.
  *
  * @throws {@link InvalidInputError} Invalid input, no fields to update, a `description` that is
- * none of the
- *   three forms, more than 20 `tags` or 1000 `locations`, an entry that is not a record's data or
- *   `{ uri }` (or combines `uri` with other fields, or points at another type of record), two new
- *   tags with the same key, more than 200 records in one write, a URI that is not an
- *   `org.hypercerts.entity.feature` record or belongs to another repository, or a resulting
+ *   none of the three forms, more than 20 `tags` or 1000 `locations`, an entry that is not a
+ *   record's data or `{ uri }` (or combines `uri` with other fields, or points at another type of
+ *   record), two new tags with the same key, more than 200 records in one write, a URI that is not
+ *   an `org.hypercerts.entity.feature` record or belongs to another repository, or a resulting
  *   record that fails lexicon validation. Input and blob-limit checks run before any blob is
  *   uploaded; nothing is written.
  * @throws {@link RecordResolutionError} The Feature, a referenced `{ uri }` record or a repository

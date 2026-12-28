@@ -168,11 +168,10 @@ const PATCH_FIELDS = [
  *   `{ uri }` `longDescription` when set.
  *
  * @throws {@link InvalidInputError} Invalid input, unknown field, no fields to update, a
- * `TypedBlobRef`
- *   whose MIME type or size the field does not allow, invalid blob size/type, more than 1,000 `additionalLocations`, more than 200 records in one write, an
- *   `organization.cid` that is not a CID string, or a resulting record that fails lexicon
- *   validation. Input, scalar-field and supporting-record checks run before `logo` upload; nothing
- *   is written.
+ *   `TypedBlobRef` whose MIME type or size the field does not allow, invalid blob size/type, more
+ *   than 1,000 `additionalLocations`, more than 200 records in one write, an `organization.cid`
+ *   that is not a CID string, or a resulting record that fails lexicon validation. Input,
+ *   scalar-field and supporting-record checks run before `logo` upload; nothing is written.
  * @throws {@link RecordResolutionError} The existing organization, a referenced `{ uri }` record,
  *   a repository PDS or its latest commit cannot be read (`reason: "not_found"`, `"invalid"`, or
  *   `"unavailable"`), or the stored organization is not a valid

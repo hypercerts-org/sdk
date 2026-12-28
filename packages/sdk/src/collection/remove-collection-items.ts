@@ -68,9 +68,8 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  *   matched, in which case no write is sent).
  *
  * @throws {@link InvalidInputError} Invalid input, empty `items`, an item URI that is not an
- * AT-URI, extra fields on an
- *   item (such as `{ uri, cid }`), or a Collection URI of another lexicon or repository. Nothing is
- *   written.
+ *   AT-URI, extra fields on an item (such as `{ uri, cid }`), or a Collection URI of another
+ *   lexicon or repository. Nothing is written.
  * @throws {@link RecordResolutionError} The Collection cannot be read (`reason: "not_found"`,
  *   `"invalid"`, or `"unavailable"`), or the stored Collection is not a valid
  *   `org.hypercerts.collection` record (`reason: "invalid"`). Nothing was written.

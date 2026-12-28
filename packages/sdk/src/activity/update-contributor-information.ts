@@ -55,8 +55,7 @@ export interface UpdateContributorInformationInput {
  * @returns The record's URI and its new CID.
  *
  * @throws {@link InvalidInputError} Invalid input, no fields to update, an `image` that is not an
- * allowed
- *   file (type or size over 5 MB), a URI that is not an
+ *   allowed file (type or size over 5 MB), a URI that is not an
  *   `org.hypercerts.claim.contributorInformation` record or belongs to another repository, or a
  *   resulting record that fails lexicon validation. These checks run before the `image` upload;
  *   nothing is written.

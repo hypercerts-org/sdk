@@ -55,11 +55,10 @@ export interface UpdateRightsInput {
  * @returns The rights record's URI and its new CID.
  *
  * @throws {@link InvalidInputError} Invalid input, no fields to update, a required field set to
- * `null`, an
- *   `attachment` that is not an allowed file (over 10 MB, or a `Blob` with no type), a URI that is
- *   not an `org.hypercerts.claim.rights` record or belongs to another repository, or a resulting
- *   record that fails lexicon validation. These checks run before the `attachment` upload; nothing
- *   is written.
+ *   `null`, an `attachment` that is not an allowed file (over 10 MB, or a `Blob` with no type), a
+ *   URI that is not an `org.hypercerts.claim.rights` record or belongs to another repository, or a
+ *   resulting record that fails lexicon validation. These checks run before the `attachment`
+ *   upload; nothing is written.
  * @throws {@link RecordResolutionError} The rights record or its repository cannot be read
  *   (`reason: "not_found"` or `"unavailable"`), or the stored record is not a valid
  *   `org.hypercerts.claim.rights` record (`reason: "invalid"`). Nothing was written. If the read

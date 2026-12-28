@@ -106,12 +106,10 @@ const VOCABULARY_TAG_PATCH_SPEC = createRecordPatchSpec({
  * @returns The tag's URI and new CID, plus `broader` and `supersededBy` when set by the call.
  *
  * @throws {@link InvalidInputError} Invalid input, `category` or `key` passed, no fields to update,
- * a
- *   `Blob` or `TypedBlobRef` in `referenceDocument` with a missing/invalid MIME type or over 10 MB,
- *   more than 20 `broader`
- *   entries, an entry that is not a tag's data or `{ uri }` (or combines `uri` with other fields,
- *   or points at another type of record), a reference to the tag itself, two new tags with the
- *   same key, more than 200 records in one write, a URI that is not an
+ *   a `Blob` or `TypedBlobRef` in `referenceDocument` with a missing/invalid MIME type or over 10
+ *   MB, more than 20 `broader` entries, an entry that is not a tag's data or `{ uri }` (or combines
+ *   `uri` with other fields, or points at another type of record), a reference to the tag itself,
+ *   two new tags with the same key, more than 200 records in one write, a URI that is not an
  *   `org.hypercerts.vocab.tag` record or belongs to another repository, or a resulting record that
  *   fails lexicon validation. Input and blob-limit checks run before the blob is uploaded; nothing
  *   is written.

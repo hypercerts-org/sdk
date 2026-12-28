@@ -154,14 +154,12 @@ export interface UpdateAttachmentResult extends StrongRef {
  *   when set by the call.
  *
  * @throws {@link InvalidInputError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME
- * type or
- *   size the field does not allow, invalid blob size (over 10 MB),
- *   a `{ blobCid }` that is not present in the stored Attachment's `content`, more than 100
- *   `subjects` or `content` entries, more than 20 `tags`, duplicate new tag keys, more than 200
- *   records in one write, a URI that is not an `org.hypercerts.context.attachment` record or
- *   belongs to another repository, or a resulting record that fails lexicon validation. Input,
- *   scalar, `{ blobCid }` and supporting-record checks run before `content` blob uploads; nothing
- *   is written.
+ *   type or size the field does not allow, invalid blob size (over 10 MB), a `{ blobCid }` that is
+ *   not present in the stored Attachment's `content`, more than 100 `subjects` or `content`
+ *   entries, more than 20 `tags`, duplicate new tag keys, more than 200 records in one write, a URI
+ *   that is not an `org.hypercerts.context.attachment` record or belongs to another repository, or
+ *   a resulting record that fails lexicon validation. Input, scalar, `{ blobCid }` and
+ *   supporting-record checks run before `content` blob uploads; nothing is written.
  * @throws {@link RecordResolutionError} The Attachment, a referenced `{ uri }` record or a
  *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
  *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);

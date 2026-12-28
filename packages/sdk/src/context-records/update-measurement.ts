@@ -138,11 +138,10 @@ const MEASUREMENT_PATCH_SPEC = createRecordPatchSpec({
  * @returns The Measurement's URI and new CID, plus `locations` when set by the call.
  *
  * @throws {@link InvalidInputError} Invalid input, no fields to update, a `null` for `metric`,
- * `unit` or
- *   `value`, a `value` that is not a decimal string, an `endDate` before the record's `startDate`
- *   (checked when the call sets either), more than 100 `locations`, more than 200 records in one
- *   write, a `measurers` entry that is not `{ did }` with a DID, a URI that is not an
- *   `org.hypercerts.context.measurement` record or belongs to another repository, or a resulting
+ *   `unit` or `value`, a `value` that is not a decimal string, an `endDate` before the record's
+ *   `startDate` (checked when the call sets either), more than 100 `locations`, more than 200
+ *   records in one write, a `measurers` entry that is not `{ did }` with a DID, a URI that is not
+ *   an `org.hypercerts.context.measurement` record or belongs to another repository, or a resulting
  *   record that fails lexicon validation. Nothing is written.
  * @throws {@link RecordResolutionError} The Measurement, a referenced `{ uri }` location or a
  *   repository cannot be read, or the SDK cannot read the repository's latest commit

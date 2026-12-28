@@ -123,15 +123,14 @@ const EVALUATION_PATCH_SPEC = createRecordPatchSpec({
  *   call.
  *
  * @throws {@link InvalidInputError} Invalid input, no fields to update, a `null` for `evaluators`
- * or
- *   `summary`, a `score` that is not decimal strings or has a `value` outside `min` to `max`,
- *   a `TypedBlobRef` whose MIME type or size the field does not allow, invalid blob size (over
- *   10 MB), a `{ blobCid }` that is not present in the stored Evaluation's
- *   `content`, more than 100 `content` entries or `measurements`, more than 200 records in one
- *   write, a `measurements` URI that is not an `org.hypercerts.context.measurement` record, a URI
- *   that is not an `org.hypercerts.context.evaluation` record or belongs to another repository, or
- *   a resulting record that fails lexicon validation. Input, scalar, `{ blobCid }` and
- *   supporting-record checks run before `content` blob uploads; nothing is written.
+ *   or `summary`, a `score` that is not decimal strings or has a `value` outside `min` to `max`, a
+ *   `TypedBlobRef` whose MIME type or size the field does not allow, invalid blob size (over 10
+ *   MB), a `{ blobCid }` that is not present in the stored Evaluation's `content`, more than 100
+ *   `content` entries or `measurements`, more than 200 records in one write, a `measurements` URI
+ *   that is not an `org.hypercerts.context.measurement` record, a URI that is not an
+ *   `org.hypercerts.context.evaluation` record or belongs to another repository, or a resulting
+ *   record that fails lexicon validation. Input, scalar, `{ blobCid }` and supporting-record checks
+ *   run before `content` blob uploads; nothing is written.
  * @throws {@link RecordResolutionError} The Evaluation, a referenced `{ uri }` record or a
  *   repository cannot be read, or the SDK cannot read the repository's latest commit
  *   (`reason: "not_found"`, `"invalid"`, or `"unavailable"`); or the stored Evaluation is not a

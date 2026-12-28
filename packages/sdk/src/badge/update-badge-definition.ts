@@ -104,11 +104,10 @@ const DEFINITION_PATCH_SPEC = createRecordPatchSpec({
  * @returns The definition's URI and new CID.
  *
  * @throws {@link InvalidInputError} Invalid input, no fields to update, `title` or `badgeType` as
- * `null`, an
- *   `allowedIssuers` entry that is not a DID, an `icon` that is not a PNG, JPEG, WebP or SVG of at
- *   most 1 MiB (or a `TypedBlobRef` the icon field does not accept), a URI that is not an `app.certified.badge.definition` record or belongs to another
- *   repository, or a resulting record that fails lexicon validation. Nothing is uploaded or written
- *   for input or icon errors.
+ *   `null`, an `allowedIssuers` entry that is not a DID, an `icon` that is not a PNG, JPEG, WebP or
+ *   SVG of at most 1 MiB (or a `TypedBlobRef` the icon field does not accept), a URI that is not an
+ *   `app.certified.badge.definition` record or belongs to another repository, or a resulting record
+ *   that fails lexicon validation. Nothing is uploaded or written for input or icon errors.
  * @throws {@link RecordResolutionError} The definition or the repository cannot be read
  *   (`reason: "not_found"`, `"invalid"`, or `"unavailable"`), or the stored record is not a valid
  *   `app.certified.badge.definition` (`reason: "invalid"`). Nothing was written.

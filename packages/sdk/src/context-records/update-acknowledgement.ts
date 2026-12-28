@@ -61,8 +61,7 @@ const PATCHED_FIELDS = ["acknowledged", "comment"] as const;
  * @returns The Acknowledgement's URI and new CID.
  *
  * @throws {@link InvalidInputError} Invalid input (including `subject` or `context`, which cannot
- * be
- *   changed), no fields to update, a `null` for `acknowledged`, a URI that is not an
+ *   be changed), no fields to update, a `null` for `acknowledged`, a URI that is not an
  *   `org.hypercerts.context.acknowledgement` record or belongs to another repository, or a
  *   resulting record that fails lexicon validation. Nothing is written.
  * @throws {@link RecordResolutionError} The Acknowledgement cannot be read (`reason: "not_found"`,
