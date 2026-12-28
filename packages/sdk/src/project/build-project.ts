@@ -18,7 +18,7 @@ import { InvalidInputError } from "../errors.js";
 import { type BuildContext, parseInput, refuseFields } from "../internal/build-context.js";
 import { describeError } from "../internal/describe.js";
 import { compact, optionalMedia, strictObject } from "../internal/input.js";
-import type { LeafletDocument } from "../internal/long-description.js";
+import { inlineDescription } from "../internal/long-description.js";
 import { assertWithinLimits, type MediaInputValue } from "../internal/media.js";
 import type { PreparedRecord } from "../internal/prepare-record.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
@@ -56,8 +56,8 @@ export interface ProjectInput
   shortDescription?: string | undefined;
   /**
    * The Activities, in the order stored, at most 1000, at least one. Omitted: one default Activity
-   * is created from the Project. `[]` is an `InvalidInputError`: omit `activities` for the default Activity.
-   * See {@link ProjectActivityInput}.
+   * is created from the Project. `[]` is an `InvalidInputError`: omit `activities` for the default
+   * Activity. See {@link ProjectActivityInput}.
    */
   activities?: readonly ProjectActivityInput[] | undefined;
 }
@@ -140,7 +140,8 @@ const ACTIVITY_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
  *
  * Plans the Project as a Collection of type `project` whose items are its `activities`.
  *
- * Throws InvalidInputError, naming the field, for a problem in the input, and what `prepareSlots` throws.
+ * Throws InvalidInputError, naming the field, for a problem in the input, and what `prepareSlots`
+ * throws.
  */
 export async function prepareProject(
   build: BuildContext,
@@ -246,7 +247,14 @@ function assertRecordsAccept(
   copy: CopiedText,
   banner: MediaInputValue | undefined,
 ) {
-  const checkable = compact({ ...copy, description: inlineDescription(copy.description) });
+  const { description } = copy;
+  const checkable = compact({
+    ...copy,
+    description:
+      description === undefined || isExistingRecord(description)
+        ? undefined
+        : inlineDescription(description),
+  });
   const uri =
     typeof banner === "string" ? defs.uri.build({ uri: banner as l.UriString }) : undefined;
   const createdAt = build.createdAt as l.DatetimeString;
@@ -283,14 +291,6 @@ function activityImage(build: BuildContext, banner: MediaInputValue | undefined)
   // The Project's rule first, so a bad file is reported as `input.banner`.
   assertWithinLimits(build, "input.banner", banner, "largeImage");
   return banner.size <= ACTIVITY_IMAGE_MAX_BYTES ? banner : undefined;
-}
-
-// A string or Leaflet description as stored. A `{ uri }` has none until its record is read.
-function inlineDescription(description: string | LeafletDocument | ExistingRecord | undefined) {
-  if (isExistingRecord(description)) return undefined;
-  return typeof description === "string"
-    ? defs.descriptionString.build({ value: description })
-    : description;
 }
 
 function projectResult({ items, ...project }: CreateCollectionResult): CreateProjectResult {

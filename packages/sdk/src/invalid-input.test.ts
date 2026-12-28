@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createSDKContext, InvalidInputError } from "./index.js";
-import { createProject, InvalidInputError as InvalidProjectInput } from "./project/index.js";
-import { fakeRepo } from "./test-utils/fake-repo.js";
+import { createOrganization } from "./organization/index.js";
+import {
+  createProject,
+  InvalidInputError as InvalidProjectInput,
+  type LeafletDocument,
+  updateProject,
+} from "./project/index.js";
+import { CID, DID } from "./test-utils/fake-pds.js";
+import { fakeRepo, writeOf } from "./test-utils/fake-repo.js";
 
 const text = { title: "Trees", shortDescription: "Planting trees" };
 const ORG = "did:plc:org";
@@ -39,5 +46,54 @@ describe("InvalidInputError", () => {
     expect(error).toBeInstanceOf(TypeError);
     expect(error).not.toBeInstanceOf(InvalidInputError);
     expect(() => createSDKContext({ client: {} as never })).not.toThrow(InvalidInputError);
+  });
+});
+
+describe("a Leaflet document as JSON", () => {
+  // What an editor holds after `lexToJson(await uploadBlob(...))`, sent from a browser.
+  const document: LeafletDocument = {
+    $type: "pub.leaflet.pages.linearDocument",
+    blocks: [
+      {
+        block: {
+          $type: "pub.leaflet.blocks.image",
+          image: { $type: "blob", ref: { $link: CID }, mimeType: "image/png", size: 4 },
+          aspectRatio: { width: 1, height: 1 },
+        },
+      },
+    ],
+  };
+  const imageRef = (record: { value: Record<string, unknown> }, field = "description") =>
+    (record.value[field] as typeof document).blocks[0]?.block as { image: { ref: unknown } };
+
+  it("is stored in the lexicon's form in a Project and the Activity made from it", async () => {
+    const { context, creates } = fakeRepo();
+    await createProject(context, { ...text, description: document });
+
+    for (const collection of ["org.hypercerts.collection", "org.hypercerts.claim.activity"]) {
+      const { ref } = imageRef(writeOf(creates[0] ?? [], collection)).image;
+      expect(ref).not.toHaveProperty("$link");
+      expect(String(ref)).toBe(CID);
+    }
+  });
+
+  it("is stored in the lexicon's form by an edit", async () => {
+    const uri = `at://${DID}/org.hypercerts.collection/3k2a4b5c6d7ef`;
+    const stored = { $type: "org.hypercerts.collection", type: "project", title: "Trees" };
+    const { context, puts } = fakeRepo({
+      records: { [uri]: { ...stored, items: [], createdAt: "2026-01-01T00:00:00.000Z" } },
+    });
+    await updateProject(context, { project: { uri }, description: document });
+
+    expect(String(imageRef(puts[0] as never).image.ref)).toBe(CID);
+  });
+
+  it("is stored in the lexicon's form in an organization", async () => {
+    const profile = `at://${DID}/app.certified.actor.profile/self`;
+    const { context, creates } = fakeRepo({ existing: { [profile]: CID } });
+    await createOrganization(context, { organization: { longDescription: document } });
+
+    const organization = writeOf(creates[0] ?? [], "app.certified.actor.organization");
+    expect(String(imageRef(organization, "longDescription").image.ref)).toBe(CID);
   });
 });

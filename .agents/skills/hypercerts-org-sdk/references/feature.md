@@ -27,7 +27,7 @@ feature.tags[0]; // { uri, cid, created: true }
 feature.locations[0]; // { uri, cid, created: true }
 ```
 
-- `description`: a string is stored as `descriptionString`; a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`) inline, validated by the lexicon; `{ uri }` becomes a strong reference to that record (any type, CID read first). The SDK never creates a document record.
+- `description`: a string is stored as `descriptionString`; a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`; in the lexicon's own form or as JSON) inline, validated by the lexicon; `{ uri }` becomes a strong reference to that record (any type, CID read first). The SDK never creates a document record.
 - `locations` are alternative representations of one subject, **most preferred first**; order is kept, empty is allowed.
 - Before uploading or writing, the SDK reads each new vocabulary tag's key. A taken key throws `RecordAlreadyExistsError` naming the URI and nothing is written. Two new tags with the same key in one call are an `InvalidInputError`; create the shared tag first and pass its `uri`.
 - One `applyWrites` creates everything. The session needs `create` on the Feature, vocabulary tag and location collections. On your own repository, a call with `rkey` that creates only the Feature (no new tags or locations) uses `putRecord`, so the session also needs `update` on `org.hypercerts.entity.feature`.

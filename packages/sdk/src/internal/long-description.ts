@@ -1,4 +1,4 @@
-import { l } from "@atproto/lex";
+import { type Cid, jsonToLex, l } from "@atproto/lex";
 import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import * as linearDocument from "@hypercerts-org/lexicon/pub/leaflet/pages/linearDocument";
@@ -12,11 +12,36 @@ import {
   toExistingSlot,
 } from "./slots.js";
 
+type StoredDocument = l.$Typed<linearDocument.Main>;
+
+/** What a lexicon value looks like as JSON. `$type` keeps its literal, so unions still narrow. */
+type JsonOf<T> = T extends Cid
+  ? { $link: string }
+  : T extends Uint8Array
+    ? { $bytes: string }
+    : T extends string
+      ? string
+      : T extends readonly (infer Item)[]
+        ? JsonOf<Item>[]
+        : T extends object
+          ? { [Key in keyof T]: Key extends "$type" ? T[Key] : JsonOf<T[Key]> }
+          : T;
+
 /**
- * A Leaflet document (`pub.leaflet.pages.linearDocument`): rich text in blocks. Passed to the record
- * as it is; the lexicon validates it.
+ * A Leaflet document (`pub.leaflet.pages.linearDocument`): rich text in blocks. The lexicon
+ * validates it.
+ *
+ * @remarks
+ * Either the lexicon's own form, or that form as JSON, as an editor or an API holds it: the CID of
+ * an embedded image is then `{ $link }`. The SDK converts JSON before it writes the record.
  */
-export type LeafletDocument = l.$Typed<linearDocument.Main>;
+export type LeafletDocument = StoredDocument | JsonOf<StoredDocument>;
+
+/** A string or a Leaflet document as a record stores it. A document that is not JSON is unchanged. */
+export const inlineDescription = (description: string | LeafletDocument) =>
+  typeof description === "string"
+    ? defs.descriptionString.build({ value: description })
+    : (jsonToLex(description as Parameters<typeof jsonToLex>[0]) as unknown as StoredDocument);
 
 const isLeafletDocument = (value: unknown): value is LeafletDocument =>
   typeof value === "object" &&
@@ -41,11 +66,13 @@ export const longDescription = l.custom<string | LeafletDocument | ExistingRecor
 
 /**
  * The `recordKind` transform of a long description: a string becomes `descriptionString`, and a
- * Leaflet document is kept as it is. A reference arrives here already stored with its `$type` (see
+ * Leaflet document given as JSON its stored form. A reference arrives here already stored with its `$type` (see
  * `longDescriptionReference`) and is kept too.
  */
 export const longDescriptionTransform: FieldTransform = (_build, _field, value: string | object) =>
-  Promise.resolve(typeof value === "string" ? defs.descriptionString.build({ value }) : value);
+  Promise.resolve(
+    typeof value === "string" || isLeafletDocument(value) ? inlineDescription(value) : value,
+  );
 
 /**
  * The `recordKind` reference spec of a long description. Only `{ uri }` is a reference, to a record
@@ -87,7 +114,7 @@ export function planNullableLongDescription(
 
 /**
  * The value a record stores for a description planned by `planLongDescription`: `descriptionString`
- * for a string, the strong reference (with its `$type`) for `{ uri }`, a Leaflet document as it is.
+ * for a string, the strong reference (with its `$type`) for `{ uri }`, a Leaflet document in its stored form.
  *
  * `existing` is the slot `planLongDescription` returned.
  */
@@ -97,9 +124,8 @@ export function longDescriptionValue(
   refOf: ReferenceOf,
 ) {
   if (existing !== undefined) return strongRef.main.build(refOf(existing));
-  return typeof description === "string"
-    ? defs.descriptionString.build({ value: description })
-    : (description as LeafletDocument);
+  if (description === undefined) return undefined;
+  return inlineDescription(description as string | LeafletDocument);
 }
 
 /**

@@ -57,7 +57,7 @@ attachment.tags?.[0]; // { uri, cid, created: true }
 ```
 
 - `subjects` is optional: omit it for an attachment recorded before the claim it supports.
-- `description` is a string (stored as `descriptionString`), a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`) or `{ uri }` of an existing record of any type (read, stored as a strong reference). The SDK never creates a document record.
+- `description` is a string (stored as `descriptionString`), a Leaflet document (it needs `$type: "pub.leaflet.pages.linearDocument"`; in the lexicon's own form or as JSON) or `{ uri }` of an existing record of any type (read, stored as a strong reference). The SDK never creates a document record.
 - A new tag's key is `<category>.<key>`; the SDK reads it first and a taken key throws `RecordAlreadyExistsError` with nothing written. Pass `{ uri }` to reuse a tag.
 
 ## createMeasurement
