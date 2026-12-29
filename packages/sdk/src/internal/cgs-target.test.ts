@@ -372,6 +372,24 @@ describe("cgsTarget create read-back", () => {
     ]);
   });
 
+  it("keeps the outcome unknown when another record has the expected CID", async () => {
+    const created = await rec();
+    const cgs = fakeCgs({
+      answer: bad,
+      answerOrgPds: () =>
+        json(200, {
+          uri: `at://did:plc:other/${created.collection}/${created.rkey}`,
+          cid: created.ref.cid,
+          value: created.value,
+        }),
+    });
+
+    await expect(
+      target(cgs).submit({ creates: [created], updates: [], createOnly: false }),
+    ).rejects.toBeInstanceOf(WriteOutcomeUnknownError);
+    expect(cgs.requests).toHaveLength(1);
+  });
+
   // Another call stored the identical create (a fixed-key record) while this batch was refused.
   async function createAndUpdate() {
     const [created, old, updated] = [

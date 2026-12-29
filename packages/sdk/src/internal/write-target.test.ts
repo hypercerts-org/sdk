@@ -2,7 +2,7 @@ import type { RecordKeyString } from "@atproto/lex";
 import * as rights from "@hypercerts-org/lexicon/org/hypercerts/claim/rights";
 import { describe, expect, it } from "vitest";
 import { RecordAlreadyExistsError, RecordResolutionError, WriteRejectedError } from "../errors.js";
-import { CID, DID, json } from "../test-utils/fake-pds.js";
+import { CID, DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { fakeRepo, HEAD, OTHER_HEAD } from "../test-utils/fake-repo.js";
 import { prepareRecord } from "./prepare-record.js";
 import { pdsTarget } from "./write-target.js";
@@ -80,6 +80,24 @@ describe("pdsTarget", () => {
     await expect(pdsTarget(context, DID, "op").recordExists(rights.$nsid, rkey)).resolves.toEqual({
       uri,
       cid,
+    });
+  });
+
+  it.each([
+    ["a foreign repo", `at://did:plc:other/${rights.$nsid}/my-key`, CID],
+    ["a different collection", `at://${DID}/app.bsky.feed.post/my-key`, CID],
+    ["a different key", `at://${DID}/${rights.$nsid}/other`, CID],
+    ["a missing CID", `at://${DID}/${rights.$nsid}/my-key`, undefined],
+  ])("rejects %s when checking a record key", async (_, uri, cid) => {
+    const { context } = fakePds(() => json(200, { uri, cid, value: {} }), {
+      validateResponse: false,
+    });
+    await expect(
+      pdsTarget(context, DID, "op").recordExists(rights.$nsid, "my-key"),
+    ).rejects.toMatchObject({
+      name: "RecordResolutionError",
+      reason: "invalid",
+      target: `at://${DID}/${rights.$nsid}/my-key`,
     });
   });
 

@@ -98,6 +98,26 @@ describe("submitWrites", () => {
     expect(error.reported).toEqual([{ uri: record.ref.uri, cid: CID }]);
   });
 
+  it("rejects a matching CID reported under another account", async () => {
+    const record = await prepared();
+    const { context } = fakeRepo({
+      applyWrites: () =>
+        json(200, {
+          results: [
+            {
+              $type: "com.atproto.repo.applyWrites#createResult",
+              uri: `at://did:plc:other/${record.collection}/${record.rkey}`,
+              cid: record.ref.cid,
+            },
+          ],
+        }),
+    });
+
+    await expect(submitWrites(build(context), [record])).rejects.toBeInstanceOf(
+      WriteResultMismatchError,
+    );
+  });
+
   describe("with an update", () => {
     it("applies the update after the creates in one request, conditional on the head", async () => {
       const { context, requests, creates, updates, swapCommits } = fakeRepo();
@@ -179,6 +199,18 @@ describe("submitCreateOnly", () => {
       displayName: "Alice",
       createdAt: "2024-01-01T00:00:00.000Z",
     });
+
+  it("rejects a matching CID reported in another collection", async () => {
+    const record = await prepareProfile();
+    const { context } = fakeRepo({
+      putRecord: () =>
+        json(200, { uri: `at://${DID}/app.bsky.actor.profile/self`, cid: record.ref.cid }),
+    });
+
+    await expect(submitCreateOnly(build(context), record)).rejects.toBeInstanceOf(
+      WriteResultMismatchError,
+    );
+  });
 
   it("reports a URI or CID that differs from the computed one", async () => {
     const record = await prepareProfile();

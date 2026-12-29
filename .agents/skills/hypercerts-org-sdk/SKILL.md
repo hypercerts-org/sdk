@@ -187,7 +187,9 @@ Every `WriteError` has `attempted`: the URI and CID of every record in the reque
 | `WriteRejectedError`       | PDS or CGS answered 4xx. Nothing created or changed, unless `cause` is a `WriteOutcomeUnknownError` (a `RecordAlreadyExistsError` found by reading back after a lost answer, on CGS or after a PDS batch write): then the batch may have landed. `status`, `code`. | Safe to fix and retry, but if `cause` is a `WriteOutcomeUnknownError`, check `attempted` first. `InvalidSwap`: see [Concurrent changes](#concurrent-changes-invalidswap); delete and undo functions throw it with `InvalidSwap` when you passed a `cid` the record no longer has; it was not deleted. |
 | `RecordAlreadyExistsError` | A key you chose is taken (a `WriteRejectedError`). `uri` names the record. Nothing written, unless `cause` is a `WriteOutcomeUnknownError` (read-back after a lost answer on CGS or a taken key on a PDS batch): the taken key is then only the likely reason, and the batch may have landed. | Use it as `{ uri }`, or choose another key. If `cause` is a `WriteOutcomeUnknownError`, check `attempted` first. |
 | `WriteOutcomeUnknownError` | Network error, timeout or 5xx. The records may exist. `attempted` lists every URI (empty for a delete or undo without `cid`; the message names the URI). | Check `attempted` before retrying. Which operations are safe to repeat: see [Pitfalls](#pitfalls). |
-| `WriteResultMismatchError` | Created, but the PDS reported other URIs/CIDs (`reported` vs `attempted`).                     | Do not retry. Log it and inspect the records. |
+| `WriteResultMismatchError` | The PDS reported different URIs or CIDs after a write (`reported` vs `attempted`).                     | Do not retry. Log it and inspect the records. |
+
+A key check requires the exact requested record URI and a valid CID. A different record cannot confirm a write, even if its CID matches. If a group write has an unknown outcome and the follow-up read returns another record, the outcome stays unknown.
 
 ```ts
 import { Client } from "@atproto/lex";
