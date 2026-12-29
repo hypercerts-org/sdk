@@ -4,7 +4,7 @@ Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling
 
 Single-target create functions accept `{ rkey }` to choose the top-level record's key (`createBadgeDefinition`, `awardBadge` and `respondToBadgeAward` require a TID); see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). On your own repository, a single-record keyed create uses `putRecord` and needs both `create` and `update` OAuth permission on that collection; calls that create supporting records in one batch use `applyWrites` and need only `create`.
 
-Eight operations include `createBadgeDefinition`, `updateBadgeDefinition` and `deleteBadgeDefinition` (`app.certified.badge.definition`), `awardBadge`, `awardBadges` and `deleteBadgeAward` (`app.certified.badge.award`; deleting revokes), and `respondToBadgeAward` and `deleteBadgeResponse` (`app.certified.badge.response`). Definitions can be edited. An award and a response cannot: to change a response, delete it and respond again.
+Nine operations include `createBadgeDefinition`, `updateBadgeDefinition` and `deleteBadgeDefinition` (`app.certified.badge.definition`), `awardBadge`, `awardBadges`, `endorse` and `deleteBadgeAward` (`app.certified.badge.award`; deleting revokes), and `respondToBadgeAward` and `deleteBadgeResponse` (`app.certified.badge.response`). Definitions can be edited. An award and a response cannot: to change a response, delete it and respond again.
 
 ## createBadgeDefinition
 
@@ -102,6 +102,24 @@ for (const { subject, uri, cid } of result.awards) {
 ```
 
 The result follows input order. The shared fields and issuer rules match `awardBadge`. Pass `{ repo: groupDid }` as the third argument to issue as a group. The SDK generates every award key. After `WriteOutcomeUnknownError`, check the URIs and CIDs in `attempted` before retrying because a second call can create duplicates.
+
+## endorse
+
+Use `endorse` when each account or group should have its own Endorsement badge. It accepts the subjects and shared award fields of `awardBadges`. Save the returned definition URI per repository.
+
+```ts
+import { endorse } from "@hypercerts-org/sdk/badge";
+
+const first = await endorse(context, { subjects: [{ did: participantDid }] });
+await endorse(context, {
+  definitionUri: first.definition.uri,
+  subjects: [{ uri: activityUri }, { did: secondParticipantDid }],
+});
+```
+
+With a saved URI the SDK reads that definition directly and checks ownership, type, title and issuer eligibility. If it was removed, renamed or disabled, decide whether to run discovery again by omitting the URI.
+
+Discovery chooses the oldest eligible `endorsement` definition with trimmed title `Endorsement`, breaking timestamp ties by URI. It stops with an error on an incomplete search, including a cursor after ten pages of 100. Only a complete miss creates a definition in the same commit as the awards. The 200-write limit includes that definition. A repository commit guard covers the search through the write on both personal and group accounts. On `InvalidSwap`, refresh and discover again. On an uncertain reply, check the attempted records before issuing any new awards.
 
 ## respondToBadgeAward
 

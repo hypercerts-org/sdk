@@ -27,6 +27,7 @@ export type { DeleteBadgeDefinitionInput } from "./delete-badge-definition.js";
 export { deleteBadgeDefinition } from "./delete-badge-definition.js";
 export type { DeleteBadgeResponseInput } from "./delete-badge-response.js";
 export { deleteBadgeResponse } from "./delete-badge-response.js";
+export { type EndorseInput, endorse } from "./endorse.js";
 export type { RespondToBadgeAwardInput } from "./respond-to-award.js";
 export { respondToBadgeAward } from "./respond-to-award.js";
 export type { UpdateBadgeDefinitionInput } from "./update-badge-definition.js";

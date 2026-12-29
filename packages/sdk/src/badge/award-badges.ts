@@ -7,13 +7,8 @@ import type { SupportingRecordRef } from "../internal/slots.js";
 import { assertWithinWriteLimit, submitWrites } from "../internal/submit-writes.js";
 import type { WriteOptions } from "../write-options.js";
 import type { AwardBadgeInput, AwardSubject } from "./award-badge.js";
-import {
-  parseSubject,
-  planDefinition,
-  resolveDefinition,
-  resolveSubject,
-} from "./award-targets.js";
-import { assertValidityRange, awardFields, prepareAward } from "./build-award.js";
+import { planDefinition } from "./award-targets.js";
+import { assertValidityRange, awardFields, parseSubjects, prepareAwards } from "./build-award.js";
 
 const OPERATION = "awardBadges";
 const batchInput = strictObject({
@@ -79,28 +74,8 @@ export async function awardBadges(
   assertValidityRange(build, parsed);
   const plan = planDefinition(build, parsed.definition);
   assertWithinWriteLimit(OPERATION, parsed.subjects.length + (plan.kind === "new" ? 1 : 0));
-  const seen = new Set<string>();
-  const subjects = parsed.subjects.map((value) => {
-    const subject = parseSubject(build, value);
-    const key = "did" in subject ? subject.did : subject.uri;
-    if (seen.has(key)) throw new TypeError(`${OPERATION}: duplicate subject ${key}.`);
-    seen.add(key);
-    return subject;
-  });
-
-  // Finish all subject reads before a new definition can upload its icon.
-  const resolved = [];
-  for (const subject of subjects) {
-    resolved.push({ subject, value: await resolveSubject(build, subject) });
-  }
-  const badge = await resolveDefinition(build, plan);
-  const writes = badge.created === undefined ? [] : [badge.created];
-  const awards = [];
-  for (const { subject, value } of resolved) {
-    const record = await prepareAward(build, parsed, badge.ref, value);
-    writes.push(record);
-    awards.push({ subject, ...record.ref });
-  }
+  const subjects = parseSubjects(build, parsed.subjects);
+  const { writes, result } = await prepareAwards(build, parsed, subjects, plan);
   await submitWrites(build, writes);
-  return { definition: { ...badge.ref, created: badge.created !== undefined }, awards };
+  return result;
 }

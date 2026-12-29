@@ -14,7 +14,8 @@ import { type BadgeDefinitionInput, badgeDefinitionKind } from "./create-badge-d
 
 // What an award points at: the subject it is for and the badge definition it uses.
 
-type DefinitionPlan =
+export type DefinitionPlan =
+  | { kind: "pinned"; ref: StrongRef }
   | { kind: "existing"; uri: string }
   | { kind: "new"; input: BadgeDefinitionInput };
 
@@ -61,6 +62,7 @@ export async function resolveDefinition(
   build: BuildContext,
   plan: DefinitionPlan,
 ): Promise<ResolvedDefinition> {
+  if (plan.kind === "pinned") return { ref: plan.ref, created: undefined };
   if (plan.kind === "new") {
     const created = await buildRecord(badgeDefinitionKind, build, plan.input, "definition");
     return { ref: created.ref, created };

@@ -4,16 +4,22 @@ import { type BuildContext, prepareChecked } from "../internal/build-context.js"
 import { compact, endsBeforeStart, optionalText } from "../internal/input.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import type { AwardBadgeInput } from "./award-badge.js";
-import type { resolveSubject } from "./award-targets.js";
+import {
+  type DefinitionPlan,
+  parseSubject,
+  resolveDefinition,
+  resolveSubject,
+} from "./award-targets.js";
 
-export const awardFields = {
-  definition: l.unknown(),
+export const sharedAwardFields = {
   note: optionalText,
   url: optionalText,
   validFrom: optionalText,
   validUntil: optionalText,
   createdAt: optionalText,
 };
+
+export const awardFields = { ...sharedAwardFields, definition: l.unknown() };
 
 type AwardFields = Omit<AwardBadgeInput, "subject" | "definition">;
 
@@ -62,4 +68,40 @@ export function prepareAward(
     }),
     rkey,
   );
+}
+
+export function parseSubjects(build: BuildContext, values: readonly unknown[]) {
+  const seen = new Set<string>();
+  return values.map((value) => {
+    const subject = parseSubject(build, value);
+    const key = "did" in subject ? subject.did : subject.uri;
+    if (seen.has(key)) throw new TypeError(`${build.operation}: duplicate subject ${key}.`);
+    seen.add(key);
+    return subject;
+  });
+}
+
+export async function prepareAwards(
+  build: BuildContext,
+  parsed: AwardFields,
+  subjects: ReturnType<typeof parseSubjects>,
+  plan: DefinitionPlan,
+) {
+  // Finish all subject reads before a new definition can upload its icon.
+  const resolved = [];
+  for (const subject of subjects) {
+    resolved.push({ subject, value: await resolveSubject(build, subject) });
+  }
+  const badge = await resolveDefinition(build, plan);
+  const writes = badge.created === undefined ? [] : [badge.created];
+  const awards = [];
+  for (const { subject, value } of resolved) {
+    const record = await prepareAward(build, parsed, badge.ref, value);
+    writes.push(record);
+    awards.push({ subject, ...record.ref });
+  }
+  return {
+    writes,
+    result: { definition: { ...badge.ref, created: badge.created !== undefined }, awards },
+  };
 }
