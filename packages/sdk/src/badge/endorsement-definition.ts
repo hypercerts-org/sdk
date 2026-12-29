@@ -14,14 +14,12 @@ import { type DefinitionPlan, planDefinition } from "./award-targets.js";
 const convention = { title: "Endorsement", badgeType: "endorsement" };
 const collection = definition.main.$type;
 
-export function isEndorsement(value: definition.Main) {
-  return value.title.trim() === convention.title && value.badgeType === convention.badgeType;
-}
-function eligible(build: BuildContext, value: definition.Main) {
+/** Whether the issuer can use this definition under the Endorsement convention. */
+export function isEligibleEndorsement(value: definition.Main, issuer: string) {
   return (
-    isEndorsement(value) &&
-    (value.allowedIssuers === undefined ||
-      value.allowedIssuers.some(({ did }) => did === build.did))
+    value.title.trim() === convention.title &&
+    value.badgeType === convention.badgeType &&
+    (value.allowedIssuers === undefined || value.allowedIssuers.some(({ did }) => did === issuer))
   );
 }
 
@@ -39,7 +37,7 @@ export async function endorsementDefinition(
       { uri },
       { field: "definition" },
     );
-    if (!eligible(build, current))
+    if (!isEligibleEndorsement(current, build.did))
       throw new PermissionError(
         `${build.operation}: ${uri} is no longer an eligible Endorsement definition for ${build.did}.`,
       );
@@ -49,17 +47,59 @@ export async function endorsementDefinition(
   return found ? { kind: "pinned", ref: found } : planDefinition(build, convention);
 }
 
+type Candidate = { ref: StrongRef; time: number };
+
+function invalidListing({ did, operation }: BuildContext, reason: string) {
+  const target = `at://${did}/${collection}`;
+  return new RecordResolutionError(
+    `${operation}: cannot select an endorsement definition from ${target}: ${reason}.`,
+    { target, reason: "invalid" },
+  );
+}
+
+type DefinitionRow = { value: unknown; uri: string; cid: string };
+
+function selectOldest(
+  build: BuildContext,
+  records: readonly DefinitionRow[],
+  oldest: Candidate | undefined,
+) {
+  if (!Array.isArray(records) || records.length > 100) throw invalidListing(build, "invalid page");
+  for (const row of records) {
+    const match = candidate(build, row);
+    if (match && earlier(match, oldest)) oldest = match;
+  }
+  return oldest;
+}
+
+function candidate(build: BuildContext, row: DefinitionRow): Candidate | undefined {
+  const invalid = (reason: string) => invalidListing(build, reason);
+  if (!strongRef.main.matches(row)) throw invalid("invalid reference");
+  const parsed = tryParseRecordUri(row.uri);
+  if (parsed?.did !== build.did || parsed.collection !== collection)
+    throw invalid("unexpected record URI");
+  const checked = definition.main.safeValidate(row.value);
+  if (!checked.success) throw invalid("invalid badge definition");
+  if (!isEligibleEndorsement(checked.value, build.did)) return undefined;
+  const time = Date.parse(checked.value.createdAt);
+  if (!Number.isFinite(time)) throw invalid("invalid creation time");
+  return { ref: { uri: row.uri, cid: row.cid }, time };
+}
+
+function earlier(match: Candidate, oldest: Candidate | undefined) {
+  return (
+    !oldest ||
+    match.time < oldest.time ||
+    (match.time === oldest.time && match.ref.uri < oldest.ref.uri)
+  );
+}
+
 // Only a complete scan establishes absence or identifies the oldest eligible legacy definition.
 async function discover(build: BuildContext): Promise<StrongRef | undefined> {
   const target = `at://${build.did}/${collection}`;
-  const invalid = (reason: string) =>
-    new RecordResolutionError(
-      `${build.operation}: cannot select an endorsement definition from ${target}: ${reason}.`,
-      { target, reason: "invalid" },
-    );
   const seen = new Set<string>();
   let cursor: string | undefined;
-  let oldest: { ref: StrongRef; time: number } | undefined;
+  let oldest: Candidate | undefined;
   try {
     const client = await clientForRepo(build.context, build.did);
     for (let page = 0; page < 10; page++) {
@@ -68,28 +108,14 @@ async function discover(build: BuildContext): Promise<StrongRef | undefined> {
         limit: 100,
         ...(cursor === undefined ? {} : { cursor }),
       });
-      if (!Array.isArray(body.records) || body.records.length > 100) throw invalid("invalid page");
-      for (const row of body.records) {
-        if (!strongRef.main.matches(row)) throw invalid("invalid reference");
-        const parsed = tryParseRecordUri(row.uri);
-        if (parsed?.did !== build.did || parsed.collection !== collection)
-          throw invalid("unexpected record URI");
-        const checked = definition.main.safeValidate(row.value);
-        if (!checked.success) throw invalid("invalid badge definition");
-        if (!eligible(build, checked.value)) continue;
-        const time = Date.parse(checked.value.createdAt);
-        if (!Number.isFinite(time)) throw invalid("invalid creation time");
-        if (!oldest || time < oldest.time || (time === oldest.time && row.uri < oldest.ref.uri)) {
-          oldest = { ref: { uri: row.uri, cid: row.cid }, time };
-        }
-      }
+      oldest = selectOldest(build, body.records, oldest);
       cursor = body.cursor;
       if (cursor === undefined) return oldest?.ref;
       if (typeof cursor !== "string" || !cursor || seen.has(cursor))
-        throw invalid("invalid or repeated cursor");
+        throw invalidListing(build, "invalid or repeated cursor");
       seen.add(cursor);
     }
-    throw invalid("search exceeded ten pages");
+    throw invalidListing(build, "search exceeded ten pages");
   } catch (error) {
     if (error instanceof RecordResolutionError) throw error;
     throw resolutionFailure(`${build.operation}: failed to list ${target}.`, error, target);
