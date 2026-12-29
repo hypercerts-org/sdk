@@ -725,6 +725,176 @@ describe("updateActivity", () => {
     ]);
   });
 
+  const external = `at://did:plc:offline/${CONTRIBUTOR_ID}/3k2a4b5c6d7ef`;
+  const pinned = {
+    contributorIdentity: { $type: STRONG_REF, uri: external, cid: CID },
+    contributionDetails: { $type: STRONG_REF, uri: existingDetailsUri, cid: OTHER_CID },
+    contributionWeight: "2.50",
+    customField: "untouched",
+  };
+  const duplicate = {
+    ...pinned,
+    contributionDetails: { $type: `${ACTIVITY}#contributorRole`, role: "Advisor" },
+    contributionWeight: "1",
+  };
+  const mixed = {
+    ...baseStored,
+    contributors: [
+      pinned,
+      duplicate,
+      {
+        contributorIdentity: { $type: `${ACTIVITY}#contributorIdentity`, identity: "Remove" },
+      },
+    ],
+  };
+
+  it("reorders repeated identities, retaining their pinned versions and reading only the replacement", async () => {
+    const repo = fakeRepo({
+      records: { [activityUri]: mixed },
+      existing: { [existingContributorUri]: CID },
+    });
+    const resolve = vi.fn().mockRejectedValue(new Error("offline"));
+    const cid = await cidOf(mixed);
+    const result = await updateActivity(
+      { ...repo.context, didResolver: { resolve } },
+      {
+        activity: { uri: activityUri, cid },
+        contributors: [
+          { keep: 1 },
+          { identity: { uri: existingContributorUri }, details: { inline: "Lead" } },
+          { keep: 0 },
+        ],
+      },
+    );
+    expect(resolve).not.toHaveBeenCalled();
+    expect(
+      repo.requests
+        .filter((r) => r.path.includes("getRecord"))
+        .map((r) => new URL(r.path, "https://pds.test").searchParams.get("collection")),
+    ).toEqual([ACTIVITY, CONTRIBUTOR_ID, ACTIVITY]);
+    expect(repo.puts[0]?.swapRecord).toBe(cid);
+    expect(repo.puts[0]?.value.contributors).toEqual([
+      duplicate,
+      {
+        contributorIdentity: { $type: STRONG_REF, uri: existingContributorUri, cid: CID },
+        contributionDetails: { $type: `${ACTIVITY}#contributorRole`, role: "Lead" },
+      },
+      pinned,
+    ]);
+    const identity = { uri: external, cid: CID, created: false };
+    expect(result.contributors).toEqual([
+      { identity, details: { inline: "Advisor" } },
+      {
+        identity: { uri: existingContributorUri, cid: CID, created: false },
+        details: { inline: "Lead" },
+      },
+      { identity, details: { uri: existingDetailsUri, cid: OTHER_CID, created: false } },
+    ]);
+  });
+
+  it.each(
+    [
+      [{ keep: -1 }],
+      [{ keep: 0.5 }],
+      [{ keep: 1 }],
+      [{ keep: 0 }, { keep: 0 }],
+      [{ keep: 0, identity: { uri: external } }],
+      [{ keep: 0, weight: "5" }],
+      [{ keep: 0, cid: CID }],
+    ].map((contributors) => ({ contributors })),
+  )(
+    "rejects invalid selectors $contributors before uploading or writing",
+    async ({ contributors }) => {
+      const repo = fakeRepo({ records: { [activityUri]: baseStored } });
+      await expect(
+        updateActivity(repo.context, {
+          activity: { uri: activityUri, cid: await cidOf(baseStored) },
+          image: new Blob(["x"], { type: "image/png" }),
+          contributors,
+        }),
+      ).rejects.toBeInstanceOf(TypeError);
+      expect(methods(repo.requests).every((m) => m.endsWith("getRecord"))).toBe(true);
+    },
+  );
+
+  it("requires a pinned activity and rejects a stale version before creating new contributors", async () => {
+    const repo = fakeRepo({ records: { [activityUri]: baseStored } });
+    const contributors = [{ keep: 0 }, { identity: { displayName: "New" } }];
+    await expect(
+      updateActivity(repo.context, { activity: { uri: activityUri }, contributors }),
+    ).rejects.toThrow(/activity.cid/);
+    expect(repo.requests).toEqual([]);
+    await expect(
+      updateActivity(repo.context, {
+        activity: { uri: activityUri, cid: OTHER_CID },
+        contributors,
+      }),
+    ).rejects.toMatchObject({ code: "InvalidSwap" });
+    expect(methods(repo.requests)).toEqual(["com.atproto.repo.getRecord"]);
+  });
+
+  it("still resolves new references and fails when one is missing", async () => {
+    const repo = fakeRepo({ records: { [activityUri]: mixed } });
+    await expect(
+      updateActivity(repo.context, {
+        activity: { uri: activityUri, cid: await cidOf(mixed) },
+        contributors: [{ keep: 0 }, { identity: { uri: existingContributorUri } }],
+      }),
+    ).rejects.toBeInstanceOf(RecordResolutionError);
+    expect(methods(repo.requests)).toEqual([
+      "com.atproto.repo.getRecord",
+      "com.atproto.repo.getRecord",
+    ]);
+  });
+
+  it("uses the group's commit to guard retained entries when creating a supporting record", async () => {
+    const uri = `at://${ORG}/${ACTIVITY}/3k2a4b5c6d7ef`;
+    const cgs = fakeCgs({ records: { [uri]: mixed } });
+    const result = await updateActivity(
+      cgs.context,
+      {
+        activity: { uri, cid: await cidOf(mixed) },
+        contributors: [{ keep: 0 }, { identity: { displayName: "New" } }],
+      },
+      { repo: ORG },
+    );
+    expect(cgs.calls.filter((c) => c.startsWith("org "))).toEqual([
+      "org com.atproto.repo.getRecord",
+      "org com.atproto.sync.getLatestCommit",
+      "org com.atproto.repo.getRecord",
+    ]);
+    expect(cgs.requests).toHaveLength(1);
+    expect(cgs.requests[0]?.body?.swapCommit).toBe(HEAD);
+    expect(cgs.store.get(uri)?.value.contributors).toMatchObject([
+      pinned,
+      { contributorIdentity: { $type: STRONG_REF } },
+    ]);
+    expect(result.contributors?.[1]?.identity).toMatchObject({ created: true });
+  });
+
+  it("stops a group edit if the activity changes before the guarded reread", async () => {
+    const uri = `at://${ORG}/${ACTIVITY}/3k2a4b5c6d7ef`;
+    let reads = 0;
+    const cgs = fakeCgs({
+      records: { [uri]: mixed },
+      answerOrgPds: (url) =>
+        url.pathname.endsWith("getRecord") && ++reads === 2
+          ? json(200, { uri, cid: OTHER_CID, value: baseStored })
+          : undefined,
+    });
+    await expect(
+      updateActivity(
+        cgs.context,
+        {
+          activity: { uri, cid: await cidOf(mixed) },
+          contributors: [{ keep: 0 }, { identity: { displayName: "New" } }],
+        },
+        { repo: ORG },
+      ),
+    ).rejects.toMatchObject({ code: "InvalidSwap" });
+    expect(cgs.requests).toEqual([]);
+  });
+
   it("stores each contributor as given: a weight stored for the same contributor is not carried over", async () => {
     const { context, puts } = fakeRepo({ records: { [activityUri]: baseStored } });
 

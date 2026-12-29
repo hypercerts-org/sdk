@@ -231,8 +231,8 @@ export function collectSlots(...groups: readonly (Slot | readonly Slot[] | undef
  * 4. Prepares supporting slots (`{ uri }` reads, key checks, new supporting records) BEFORE
  *    uploading the updated record's own blobs, preventing orphan blob uploads on pre-write errors.
  *    A slot whose reference `knownRefs` already has, from the first read, is not read again.
- * 5. Reads the repo head only when new supporting records are created and the target guards with
- *    the head (see `readCommitGuard`; the Certified Group Service does not), and re-reads the target
+ * 5. Reads the repo head when creating supporting records if the target or patch requires a
+ *    commit guard and the caller did not supply one. Re-reads the target
  *    record whenever any network work occurred so concurrent changes are either merged safely
  *    (unpinned) or rejected with `InvalidSwap` (pinned).
  */
@@ -244,6 +244,8 @@ export async function preparePatchWrites<
   readonly build: BuildContext;
   readonly slots: readonly Slot[];
   readonly media: TMedia;
+  /** Require a commit guard even on CGS when this patch creates supporting records. */
+  readonly guardBatch?: boolean | undefined;
   readonly extraBlobs?: boolean | undefined;
   readonly uploadExtra?: (() => Promise<TExtra>) | undefined;
   /** Reads the target record, for the `stage` of the call it is. */
@@ -304,7 +306,10 @@ export async function preparePatchWrites<
 
   const created = prepared?.created ?? new Map<Slot, PreparedRecord>();
   const refOf: ReferenceOf = (slot) => known.get(slot) ?? (prepared?.refOf ?? missingRef)(slot);
-  const head = await readCommitGuard(build, created);
+  const head =
+    options.guardBatch && created.size > 0
+      ? (build.swapCommit ?? (await build.target.readHead()))
+      : await readCommitGuard(build, created);
 
   // `prepareSlots` uploads the blobs of new supporting records too, so ask what was uploaded, not
   // only whether the record's own media were.

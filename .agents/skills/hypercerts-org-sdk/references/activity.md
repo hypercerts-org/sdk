@@ -259,7 +259,7 @@ const updated = await updateActivity(context, {
 - `workScope`: string | `{ expression, usedTags, version?, createdAt? }` | null. `usedTags` entries: new work-scope tag | `{ uri }`.
 - `rights`: new data | `{ uri }` | null
 - `locations`: (new data | `{ uri }`)[] | null. Replaces the list; `[]` stores an empty list, only `null` removes the field.
-- `contributors`: `{ identity, details?, weight? }[]` | null. Replaces the list, like `locations`. `identity`, `details`: new data | `{ uri }` | `{ inline }`. Each entry is stored **as given**, `weight` included: an entry without `weight` has none, even if the Activity stored one for that contributor, and `weight` cannot be `null`. Pass every weight you want to keep. This differs from `updateCollection` `items` and `updateProject` `activities`, where an omitted `weight` keeps the stored one.
+- `contributors` accepts a list of replacements and `{ keep: index }` selectors, or `null`. Replaces the list, like `locations`. `identity`, `details`: new data | `{ uri }` | `{ inline }`. Each replacement is stored **as given**, `weight` included: an entry without `weight` has none, even if the Activity stored one for that contributor, and `weight` cannot be `null`. Pass every weight you want to keep. This differs from `updateCollection` `items` and `updateProject` `activities`, where an omitted `weight` keeps the stored one.
 - `{ uri }` values (`description`, `rights`, `locations`, `usedTags`, `contributors`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `image` are stored as given.
 - Doesn't touch `createdAt`, unknown fields, or Projects and Collections that point at the old version.
 - A `{ uri }` record (`rights`, a contributor's `identity` or `details`) is pinned, never edited. To change that record itself, see [Updating and deleting supporting records](#updating-and-deleting-supporting-records).
@@ -267,6 +267,26 @@ const updated = await updateActivity(context, {
 - Without `cid`: builds on the latest read; the Activity itself conflicts only if it changes right before the write.
 - New supporting records (a new location, rights, contributor or work-scope tag) are written in one commit on your own repository, which is also guarded by the repository's latest commit: any write to the repository since the read fails the call (`InvalidSwap`), even if the Activity is unchanged ([Concurrent changes](../SKILL.md#concurrent-changes-invalidswap)).
 - Read failures (the Activity, a `{ uri }` you passed, a new tag's key, the repository's latest commit) → `RecordResolutionError`; nothing is written. Retry only on `reason: "unavailable"`.
+
+### Keep selected contributors when editing
+
+Suppose the first entry references a contributor and role on another account. The second is an inline name you want to change. Rebuilding the first entry from its URIs would fetch both records and pin their latest versions.
+
+```ts
+// Before, rebuilding the list requires two reads for the unchanged contributor.
+const replacements = [
+  { identity: { uri: personUri }, details: { uri: roleUri }, weight: "2" },
+  { identity: { inline: "Alex" } },
+];
+
+// After, copy the first entry from the version you loaded.
+await updateActivity(context, {
+  activity: { uri: saved.uri, cid: saved.cid },
+  contributors: [{ keep: 0 }, { identity: { inline: "Alex" } }],
+});
+```
+
+Indices start at zero in the saved list. Use each index once, in the desired output order. The SDK copies the entire saved entry, including the original CIDs, weight and extra fields. Retained references have `created: false` in the result. A selector cannot carry replacement fields. Supply the entire new entry to change it. After `InvalidSwap`, reload the Activity and select the indices again. If the edit also creates records, the SDK guards the whole commit, including through CGS.
 
 ### `UpdateActivityInput`
 

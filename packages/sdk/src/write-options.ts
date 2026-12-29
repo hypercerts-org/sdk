@@ -26,10 +26,10 @@ import type { CidString, DidString, RecordKeyString } from "@atproto/lex";
  * for a member updating a record CGS has no author row for (written before the group was
  * registered or imported, or outside CGS); calling again does not help there, an admin can make
  * the change. A call that writes several records is one `applyWrites`, which has no per-record
- * check: an update in it does not fail when the record changed after the SDK read it (the change
- * is overwritten, even with a pinned `cid`), and the repository-wide `swapCommit` is not sent
- * unless you pass `swapCommit` yourself (below), because any member's write to the group would
- * fail it. Deletes (`delete*`, `unlike`, `unrepost`, `unfollow*`) are single `deleteRecord`
+ * check. Without a commit guard, a concurrent change after the final read can be overwritten
+ * even with a pinned `cid`. Pass `swapCommit` to guard the batch. When `updateActivity` keeps
+ * contributors by index and creates supporting records, the SDK adds this guard automatically.
+ * Deletes (`delete*`, `unlike`, `unrepost`, `unfollow*`) are single `deleteRecord`
  * requests and keep their `cid` check.
  * With OAuth, the session needs an `rpc:` scope for each method the call uses (`applyWrites`,
  * `putRecord`, `deleteRecord`, `uploadBlob`): see {@link CreateSDKContextOptions.cgs}.

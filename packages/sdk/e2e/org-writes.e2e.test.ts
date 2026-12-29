@@ -1,6 +1,11 @@
 import type { DidString } from "@atproto/lex";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createActivity, createRights, deleteActivity } from "../src/activity/index.js";
+import {
+  createActivity,
+  createRights,
+  deleteActivity,
+  updateActivity,
+} from "../src/activity/index.js";
 import { deleteProfile, updateProfile } from "../src/actor/index.js";
 import { uploadBlob } from "../src/blob/index.js";
 import { addActivityToCollection, createCollection } from "../src/collection/index.js";
@@ -82,6 +87,40 @@ const itemsOf = (stored: Record<string, unknown>) =>
   stored.items as { itemIdentifier: Ref; itemWeight?: string }[];
 
 describe("a group registered through CGS", () => {
+  it("guards a group batch that retains an inline contributor while adding a new record", async () => {
+    const repo = await newGroup();
+    const created = await createActivity(
+      member.context,
+      {
+        ...activityInput(),
+        contributors: [
+          { identity: { inline: "Alice" }, details: { inline: "Advisor" }, weight: "2" },
+        ],
+      },
+      { repo },
+    );
+    const requests = watchCgs();
+    const updated = await updateActivity(
+      member.context,
+      {
+        activity: refOf(created),
+        contributors: [{ keep: 0 }, { identity: { displayName: "Bob" } }],
+      },
+      { repo },
+    );
+    expect(requests.map((r) => r.nsid)).toEqual([APPLY_WRITES]);
+    expect(requests[0]?.body.swapCommit).toEqual(expect.any(String));
+    const stored = await expectStored(member.client, updated);
+    expect(stored.contributors).toMatchObject([
+      {
+        contributorIdentity: { identity: "Alice" },
+        contributionDetails: { role: "Advisor" },
+        contributionWeight: "2",
+      },
+      { contributorIdentity: { uri: expect.any(String), cid: expect.any(String) } },
+    ]);
+  });
+
   it("is an account on the sandbox PDS", async () => {
     const groupDid = await newGroup();
 

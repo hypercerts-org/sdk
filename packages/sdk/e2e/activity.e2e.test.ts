@@ -43,6 +43,30 @@ function supportingRefs(result: CreateActivityResult): SupportingRecordRef[] {
 
 const refOnly = ({ uri, cid }: Ref): Ref => ({ uri, cid });
 
+it("keeps a contributor's saved identity and role while replacing an inline entry", async () => {
+  const created = await createActivity(user.context, {
+    ...base(),
+    contributors: [
+      { identity: { displayName: "Alice" }, details: { role: "Lead" }, weight: "2.5" },
+      { identity: { inline: "Bob" } },
+    ],
+  });
+  const original = await expectStored(user.client, created);
+  const updated = await updateActivity(user.context, {
+    activity: { uri: created.uri, cid: created.cid },
+    contributors: [{ identity: { inline: "Carol" } }, { keep: 0 }],
+  });
+  const stored = await expectStored(user.client, updated);
+  expect(stored.contributors).toMatchObject([
+    { contributorIdentity: { identity: "Carol" } },
+    (original.contributors as unknown[])[0],
+  ]);
+  expect(updated.contributors?.[1]).toMatchObject({
+    identity: { created: false },
+    details: { created: false },
+  });
+});
+
 describe("createActivity with new records", () => {
   it("stores the Activity and every supporting record, and every reference resolves", async () => {
     const site = new TextEncoder().encode('{"type":"Point","coordinates":[90.17,27.47]}');

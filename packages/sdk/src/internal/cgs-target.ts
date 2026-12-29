@@ -15,8 +15,8 @@
 //   guarded against a concurrent change to that record. `plan.swapCommit` is the only guard
 //   `applyWrites` has, and it is repo-wide: any other member's write to the group makes it stale. So
 //   the target forwards a `swapCommit` only when the plan carries one, and operations do not put one
-//   in a plan for this target by default (`WriteTarget.guardsWithHead` is false). The caller's own
-//   `WriteOptions.swapCommit` does reach the plan, and so is the one way to guard such a plan.
+//   in a plan for this target by default (`WriteTarget.guardsWithHead` is false). A plan can guard
+//   a version-bound edit such as keeping contributors, or use the caller's `WriteOptions.swapCommit`.
 // - A single guarded update (see `isGuardedSingleUpdate`) is sent as `putRecord` with `swapRecord`,
 //   which only a change to that record itself makes stale.
 // - A delete keeps `deleteRecord` with `swapRecord`, because `applyWrites` has no way to say "only if

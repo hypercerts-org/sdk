@@ -45,7 +45,11 @@ export type { DeleteContributorInformationInput } from "./delete-contributor-inf
 export { deleteContributorInformation } from "./delete-contributor-information.js";
 export type { DeleteRightsInput } from "./delete-rights.js";
 export { deleteRights } from "./delete-rights.js";
-export type { UpdateActivityInput, UpdateActivityResult } from "./update-activity.js";
+export type {
+  KeepContributor,
+  UpdateActivityInput,
+  UpdateActivityResult,
+} from "./update-activity.js";
 export { updateActivity } from "./update-activity.js";
 export type { UpdateContributionInput } from "./update-contribution.js";
 export { updateContribution } from "./update-contribution.js";

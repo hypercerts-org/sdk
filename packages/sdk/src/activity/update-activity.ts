@@ -1,4 +1,5 @@
 import { l } from "@atproto/lex";
+import * as strongRef from "@hypercerts-org/lexicon/com/atproto/repo/strongRef";
 import * as activity from "@hypercerts-org/lexicon/org/hypercerts/claim/activity";
 import * as cel from "@hypercerts-org/lexicon/org/hypercerts/workscope/cel";
 import type { SDKContext } from "../context.js";
@@ -11,6 +12,7 @@ import {
   nullableUnknown,
   nullableUnknownArray,
   optionalText,
+  strictObject,
 } from "../internal/input.js";
 import {
   type LeafletDocument,
@@ -38,7 +40,7 @@ import {
   type ContributorResult,
   contributorEntry,
   contributorShape,
-  planContributors,
+  planContributor,
   planWorkScope,
   summariseContributor,
   summariseWorkScope,
@@ -46,6 +48,12 @@ import {
   workScopeValue,
 } from "./create-activity.js";
 import { type RightsInput, rightsKind } from "./create-rights.js";
+
+/** A contributor copied from the version identified by `activity.cid` in {@link updateActivity}. */
+export interface KeepContributor {
+  /** Zero-based index in the saved array. Each index can be kept at most once. */
+  keep: number;
+}
 
 /**
  * The fields to change on an existing `org.hypercerts.claim.activity` record.
@@ -115,13 +123,12 @@ export interface UpdateActivityInput {
    * Replacement contributors (see {@link ContributorInput}), or `null` to clear `contributors`.
    * `[]` stores an empty list; only `null` removes the field.
    *
-   * Every entry is stored as given, including its `weight`: an entry without `weight` has none, even
-   * when the Activity stored one for that contributor, and `weight` cannot be `null`. Nothing is
-   * matched with the stored contributors. This differs from `items` in {@link updateCollection} and
-   * `activities` in {@link updateProject}, where an omitted `weight` keeps the stored one: pass
-   * every weight you want to keep.
+   * Pass `{ keep: i }` to copy the entire entry at index `i` of the saved Activity, including
+   * its weight and pinned references, without resolving them again. Requires `activity.cid`.
+   * The array sets the new order. An entry you leave out is removed. New entries are stored
+   * as given, so omitting `weight` on a replacement clears the old weight.
    */
-  contributors?: readonly ContributorInput[] | null | undefined;
+  contributors?: readonly (ContributorInput | KeepContributor)[] | null | undefined;
 }
 
 /**
@@ -150,15 +157,15 @@ export interface UpdateActivityResult extends StrongRef {
  *   client.
  * @param input - The Activity target `{ uri, cid? }` and at least one field to update or clear
  *   (`null` clears an optional field; omitted fields stay as they are). Fails if the record
- *   changed since it was read, except in a call that creates supporting records through CGS, which
- *   detects a change only with a `swapCommit` you pass.
+ *   changed since it was read. A CGS batch creating supporting records needs an explicit
+ *   `swapCommit` for this check unless it keeps contributors with `{ keep: i }`.
  * @param options - Optional write options. Pass `{ repo: orgDid }` to update an Activity in an
  *   organization's repository through the Certified Group Service.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Activity's URI and new CID, plus any supporting records set by the call.
  *
  * @throws {@link TypeError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME type
- *   or size the field does not allow, invalid blob size/type, more than
+ *   or size the field does not allow, invalid contributor indices, keeping entries without a CID, more than
  *   1,000 locations, more than 200 records in one write, `endDate` before `startDate` (including
  *   against the stored Activity's untouched date), a URI that is not an
  *   `org.hypercerts.claim.activity` record or belongs to another repository, or a resulting record
@@ -174,10 +181,8 @@ export interface UpdateActivityResult extends StrongRef {
  *   could not issue a service-auth token.
  * @throws {@link WriteRejectedError} The PDS or CGS rejected the write — including
  *   `code: "InvalidSwap"` when `activity.cid` does not match or the Activity (or repo, when also
- *   creating supporting records) changed concurrently (through CGS, a call that creates supporting
- *   records detects this only with a `swapCommit` you pass). Nothing was written. Without a pinned
- *   `activity.cid`, call again to read afresh; a stale `activity.cid` fails again, so call again
- *   without it, or with the Activity's current CID.
+ *   creating supporting records under a commit guard) changed concurrently. Nothing was written.
+ *   When retaining contributors, read the current Activity and choose indices again before retrying.
  *   With a `swapCommit` you passed, `InvalidSwap` also means the repository is no longer at it:
  *   calling again with it fails again, so pass a current one.
  * @throws {@link WriteOutcomeUnknownError} No usable answer came back. Check `attempted` before
@@ -198,9 +203,9 @@ export interface UpdateActivityResult extends StrongRef {
  * When no new supporting records are created, the SDK sends a single `putRecord` guarded by
  * `swapRecord` so unrelated writes to the repository do not conflict. When new supporting records
  * are created (for example a new location, rights, contributor or work-scope tag), it sends one
- * atomic `applyWrites` guarded by `swapCommit` on the account's own PDS. Through CGS, a call that
- * creates supporting records is one `applyWrites` with no per-record check and no default
- * `swapCommit`: pass `swapCommit` ({@link WriteOptions}) to guard it.
+ * atomic `applyWrites` guarded by `swapCommit` on the account's own PDS. Through CGS, the SDK
+ * adds this guard when you retain contributors. For other CGS batches, pass `swapCommit`
+ * ({@link WriteOptions}) to guard the write.
  *
  * A `Blob`/`File` `image` and the files of new supporting records (for example a new location's
  * `{ blob }`) are uploaded before the write and are not rolled back if it fails; see
@@ -216,9 +221,7 @@ export interface UpdateActivityResult extends StrongRef {
  * read, and the check on the Activity itself fails only if it changes after that read. When the
  * call creates records in the account's own repository, the one atomic write is also guarded by the
  * repository's latest commit, so any write to the repository since then fails it with
- * `InvalidSwap`, even when the Activity is unchanged. Through CGS, a call that creates records has
- * no such check unless you pass `swapCommit`: a change to the Activity after the SDK's last read is
- * overwritten.
+ * `InvalidSwap`, even when the Activity is unchanged. The same applies to a guarded CGS batch.
  *
  * Updating an Activity does not rewrite any Project or Collection that references its previous CID.
  *
@@ -231,6 +234,16 @@ export interface UpdateActivityResult extends StrongRef {
  *   activity: { uri: created.uri, cid: created.cid },
  *   title: "Reforestation — Phase 1 (revised)",
  *   endDate: "2026-10-01T00:00:00.000Z",
+ * });
+ * ```
+ *
+ * @example Keep the second contributor at the saved version and replace the rest
+ * ```ts
+ * import { updateActivity } from "@hypercerts-org/sdk/activity";
+ *
+ * await updateActivity(context, {
+ *   activity: { uri: created.uri, cid: created.cid },
+ *   contributors: [{ keep: 1 }, { identity: { inline: "Alice" } }],
  * });
  * ```
  *
@@ -266,15 +279,27 @@ export async function updateActivity(
       parsed.locations,
       locationKind,
     );
-    const contributorPlans = patch.planWhenSet(parsed.contributors, (value) =>
-      planContributors(build, value, "input."),
-    );
-
+    const selected = new Set<number>();
+    const contributorPlans = parsed.contributors?.map((entry, i) => {
+      if (!("keep" in entry)) return planContributor(build, entry, `input.contributors[${i}]`);
+      if (parsed.activity.cid === undefined) {
+        throw new TypeError("updateActivity: keeping a contributor requires activity.cid.");
+      }
+      if (selected.has(entry.keep)) {
+        throw new TypeError(`updateActivity: contributor index ${entry.keep} was selected twice.`);
+      }
+      selected.add(entry.keep);
+      return entry;
+    });
     const contributorSlots = (contributorPlans ?? [])
-      .flatMap(({ identity, details }) => (details ? [identity, details] : [identity]))
+      .flatMap((plan) =>
+        "keep" in plan ? [] : plan.details ? [plan.identity, plan.details] : [plan.identity],
+      )
       .filter((slot) => slot.choice.kind !== "inline");
+    let resolved: (ContributorPlan | RetainedEntry)[] | undefined;
 
     return {
+      guardBatch: selected.size > 0,
       slots: patch.collectSlots(
         descriptionSlot,
         workScopePlan?.kind === "cel" ? workScopePlan.usedTags : undefined,
@@ -301,12 +326,21 @@ export async function updateActivity(
           refOf,
           skipSlots,
         );
+        resolved = contributorPlans?.map((plan) => {
+          if (!("keep" in plan)) return plan;
+          const entry = current.contributors?.[plan.keep];
+          if (!entry) {
+            throw new TypeError(
+              `updateActivity: no contributor at index ${plan.keep} in the saved Activity.`,
+            );
+          }
+          return { entry, summary: summariseKept(entry) };
+        });
         const contributors = patchedContributors(
           parsed.contributors,
           current.contributors,
-          contributorPlans,
+          resolved,
           refOf,
-          skipSlots,
         );
 
         return compact({
@@ -351,7 +385,9 @@ export async function updateActivity(
           rights: rightsSlot && recordRef(rightsSlot, created, refOf),
           workScope: summariseWorkScope(workScopePlan, created, refOf),
           locations: locationSlots?.map((slot) => recordRef(slot, created, refOf)),
-          contributors: contributorPlans?.map((c) => summariseContributor(c, created, refOf)),
+          contributors: resolved?.map((plan) =>
+            "entry" in plan ? plan.summary : summariseContributor(plan, created, refOf),
+          ),
           description: descriptionSlot && recordRef(descriptionSlot, created, refOf),
         }),
       }),
@@ -386,34 +422,50 @@ function patchedWorkScope(
   return refOf && workScopeValue(plan, refOf);
 }
 
-// The `contributors` of the updated record: `null` removes them, `undefined` keeps them, and a new
-// list is built from its plans. Before the uploads (`skipSlots`) only the inline parts can be
-// built, as a preview to validate.
+interface RetainedEntry {
+  entry: activity.Contributor;
+  summary: ContributorResult;
+}
+
+function summariseKept({
+  contributorIdentity: identity,
+  contributionDetails: details,
+}: activity.Contributor): ContributorResult {
+  const reference = (value: unknown) => {
+    if (!strongRef.main.matches(value)) {
+      throw new TypeError("updateActivity: unsupported stored contributor identity or role.");
+    }
+    return { uri: value.uri, cid: value.cid, created: false };
+  };
+  return compact({
+    identity: activity.contributorIdentity.isTypeOf(identity)
+      ? { inline: identity.identity }
+      : reference(identity),
+    details:
+      details &&
+      (activity.contributorRole.isTypeOf(details) ? { inline: details.role } : reference(details)),
+  });
+}
+
 function patchedContributors(
   input: unknown,
   current: activity.Main["contributors"],
-  plans: readonly ContributorPlan[] | undefined,
+  plans: readonly (ContributorPlan | RetainedEntry)[] | undefined,
   refOf: ReferenceOf | undefined,
-  skipSlots: boolean,
 ) {
   if (input === null) return undefined;
-  if (input === undefined || plans === undefined) return current;
-  if (skipSlots) return previewInlineContributors(plans);
-  if (plans.length === 0) return [];
-  return refOf ? plans.map((plan) => contributorEntry(plan, refOf)) : current;
-}
-
-function previewInlineContributors(
-  plans: readonly {
-    readonly identity: { readonly choice: { readonly kind: string; readonly value?: string } };
-    readonly details:
-      | { readonly choice: { readonly kind: string; readonly value?: string } }
-      | undefined;
-    readonly weight: string | undefined;
-  }[],
-): NonNullable<activity.Main["contributors"]> {
-  const out: NonNullable<activity.Main["contributors"]> = [];
+  if (plans === undefined) return current;
+  const out: activity.Contributor[] = [];
   for (const plan of plans) {
+    if ("entry" in plan) {
+      out.push(plan.entry);
+      continue;
+    }
+    if (refOf) {
+      out.push(contributorEntry(plan, refOf));
+      continue;
+    }
+    // Before resolving slots, preview the inline fields so invalid values fail before uploads.
     const inlineIdentity =
       plan.identity.choice.kind === "inline" ? plan.identity.choice.value : undefined;
     const inlineDetails =
@@ -451,6 +503,10 @@ const ACTIVITY_PATCH_SPEC = createRecordPatchSpec({
     endDate: nullableText,
     rights: nullableUnknown,
     locations: nullableUnknownArray(MAX_LOCATIONS),
-    contributors: l.optional(l.nullable(l.array(contributorShape))),
+    contributors: l.optional(
+      l.nullable(
+        l.array(l.union([strictObject({ keep: l.integer({ minimum: 0 }) }), contributorShape])),
+      ),
+    ),
   },
 });

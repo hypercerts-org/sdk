@@ -265,33 +265,32 @@ function planActivity(build: BuildContext, input: l.InferOutput<typeof activityI
     locations: (input.locations ?? []).map((value, i) =>
       toSlot(build, `${at}locations[${i}]`, value, locationKind, false),
     ),
-    contributors: planContributors(build, input.contributors ?? [], at),
+    contributors: (input.contributors ?? []).map((entry, i) =>
+      planContributor(build, entry, `${at}contributors[${i}]`),
+    ),
   } satisfies ActivityPlan;
 }
 
-/** Plans contributor entries (`identity`, optional `details`, optional `weight`) without requests. */
-export function planContributors(
+/** Plans one contributor without resolving its identity or role. */
+export function planContributor(
   build: BuildContext,
-  contributors: readonly l.InferOutput<typeof contributorShape>[],
-  at: string,
-): ContributorPlan[] {
-  return contributors.map((contributor, i): ContributorPlan => {
-    const field = `${at}contributors[${i}]`;
-    return {
-      identity: toSlot(
-        build,
-        `${field}.identity`,
-        contributor.identity,
-        contributorInformationKind,
-        true,
-      ),
-      details:
-        contributor.details === undefined
-          ? undefined
-          : toSlot(build, `${field}.details`, contributor.details, contributionKind, true),
-      weight: contributor.weight,
-    };
-  });
+  contributor: l.InferOutput<typeof contributorShape>,
+  field: string,
+): ContributorPlan {
+  return {
+    identity: toSlot(
+      build,
+      `${field}.identity`,
+      contributor.identity,
+      contributorInformationKind,
+      true,
+    ),
+    details:
+      contributor.details === undefined
+        ? undefined
+        : toSlot(build, `${field}.details`, contributor.details, contributionKind, true),
+    weight: contributor.weight,
+  };
 }
 
 export function planWorkScope(

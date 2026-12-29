@@ -379,6 +379,7 @@ export async function runRecordPatch<
   ) => {
     readonly slots: readonly Slot[];
     readonly media: TMedia;
+    readonly guardBatch?: boolean | undefined;
     readonly extraBlobs?: boolean | undefined;
     readonly uploadExtra?: (() => Promise<TExtra>) | undefined;
     /**
@@ -433,6 +434,7 @@ export async function runRecordPatch<
     build,
     slots: planned.slots,
     media: planned.media,
+    guardBatch: planned.guardBatch,
     extraBlobs: planned.extraBlobs,
     uploadExtra: planned.uploadExtra,
     read: (stage) =>
