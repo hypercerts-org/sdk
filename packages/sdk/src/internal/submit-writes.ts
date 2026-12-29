@@ -1,10 +1,11 @@
 import type { CidString } from "@atproto/lex";
 import type { BuildContext } from "./build-context.js";
 import type { PreparedRecord } from "./prepare-record.js";
-import type { CommitGuard, DeleteTarget, PlannedUpdate } from "./write-target.js";
+import type { CommitGuard, DeleteTarget, PlannedDelete, PlannedUpdate } from "./write-target.js";
 
 /** What a request writes besides the records it creates. */
 export interface SubmitOptions {
+  readonly deletes?: readonly PlannedDelete[];
   /**
    * Existing records to replace with a new full value, written after the creates in the same
    * commit. Each is prepared with the record key it already has (see `prepareRecord`).
@@ -121,8 +122,17 @@ export function submitWrites(
   records: readonly PreparedRecord[],
   options: SubmitOptions = {},
 ): Promise<void> {
+  if (options.deletes?.length) {
+    assertWithinWriteLimit(
+      build.operation,
+      records.length + (options.updates?.length ?? 0) + options.deletes.length,
+    );
+    if (!options.swapCommit && !build.swapCommit)
+      throw new Error("Batch deletion requires a commit guard.");
+  }
   return build.target.submit({
     creates: records,
+    deletes: options.deletes,
     updates: options.updates ?? [],
     createOnly: false,
     ...commitGuardOf(build, options.swapCommit),

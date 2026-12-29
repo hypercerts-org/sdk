@@ -12,6 +12,7 @@ import {
   RecordAlreadyExistsError,
   WriteRejectedError,
 } from "../src/project/index.js";
+import { deleteRecords, followAccount } from "../src/social/index.js";
 import { readE2eEnv } from "./env.js";
 import { coordinates, png, rights, unique } from "./fixtures.js";
 import {
@@ -152,6 +153,24 @@ describe("{ repo: groupDid } with a signer", () => {
     const stored = await expectStored(member.client, ref);
     await expectOneVerifiedCreatedVia(stored, groupDid, didKey);
   });
+});
+
+it("refuses a mixed-author batch as a whole, then lets the group owner delete both", async () => {
+  const repo = await newGroup();
+  const subject = { did: owner.did };
+  const first = await followAccount(member.context, { subject }, { repo });
+  const second = await followAccount(owner.context, { subject }, { repo });
+  const targets = [first, second].map((record) => ({ kind: "follow" as const, record }));
+  const requests = watchCgs();
+  await expect(deleteRecords(member.context, { targets }, { repo })).rejects.toBeInstanceOf(
+    WriteRejectedError,
+  );
+  await expectStored(owner.client, first);
+  await expectStored(owner.client, second);
+  await deleteRecords(owner.context, { targets }, { repo });
+  expect(requests.map((r) => r.nsid)).toEqual([APPLY_WRITES, APPLY_WRITES]);
+  await expectMissing(owner.client, first.uri);
+  await expectMissing(owner.client, second.uri);
 });
 
 describe("the service-auth token", () => {

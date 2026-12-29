@@ -34,6 +34,9 @@ import type { CidString, DidString, RecordKeyString } from "@atproto/lex";
  * With OAuth, the session needs an `rpc:` scope for each method the call uses (`applyWrites`,
  * `putRecord`, `deleteRecord`, `uploadBlob`): see {@link CreateSDKContextOptions.cgs}.
  *
+ * `deleteRecords` uses one guarded `applyWrites` even through CGS. Single-record delete
+ * operations keep their usual `deleteRecord` request.
+ *
  * `swapCommit` makes the write conditional on the repository's latest commit. Through CGS it is the
  * only way to guard a call that writes several records against a concurrent change; on your own
  * repository it replaces the commit the SDK reads itself.

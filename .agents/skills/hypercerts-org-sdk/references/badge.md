@@ -197,3 +197,7 @@ await deleteBadgeDefinition(context, { definition: { uri: created.uri, cid: crea
 - `allowedIssuers: null` in `updateBadgeDefinition` opens the badge to everyone; `[]` closes it.
 - Editing or deleting a definition does not touch awards already made: they pin the old version (or a deleted record). Do not expect an award's `badge.cid` to equal the definition's current CID after an edit.
 - There is no `updateBadgeResponse` or `updateBadgeAward`. Change a response with `deleteBadgeResponse` and `respondToBadgeAward`; revoke an award with `deleteBadgeAward`.
+
+## Revoke several awards
+
+Use [deleteRecords](social.md#deleterecords) from this entry point with `kind: "badgeAward"` and each selected award's `record: { uri, cid }`. Revocation does not remove collection references.

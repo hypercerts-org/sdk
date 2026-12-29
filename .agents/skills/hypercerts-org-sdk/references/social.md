@@ -108,3 +108,22 @@ await unfollowAccount(context, { follow: { uri: "did:plc:abc123" } }); // TypeEr
 `cid` (inside `follow`, `like` or `repost`) is optional: the delete only happens if the record still has that CID.
 
 Unknown fields throw `TypeError`.
+
+## deleteRecords
+
+Remove 1–200 explicitly selected records from one repository. Supported kinds are `follow`, `entityFollow`, `like`, `repost` and `badgeAward`. This operation is also exported by `@hypercerts-org/sdk/badge`.
+
+```ts
+import { deleteRecords } from "@hypercerts-org/sdk/social";
+
+// Select both records for a duplicate follow, including their current versions.
+const { deleted, absent } = await deleteRecords(context, {
+  targets: [firstFollow, secondFollow].map(({ uri, cid }) => ({
+    kind: "follow", record: { uri, cid },
+  })),
+});
+```
+
+Each record takes `{ uri, cid? }`. Exact duplicates count once. Conflicting conditions fail before reads. The result lists deleted versions and already absent URIs separately, in input order. Even a pinned missing record is skipped. An empty set of remaining records sends no write.
+
+The SDK reads each selected record and protects one `applyWrites` with the repository head on both personal and group repositories. Pass `{ repo: groupDid }` for CGS. A stale version, concurrent change or denied delete rejects the batch. After `WriteOutcomeUnknownError`, check every URI in `attempted` before retrying.

@@ -8,7 +8,7 @@ import type { StrongRef } from "./internal/resolve-record-ref.js";
 export abstract class WriteError extends Error {
   /**
    * The URI and CID of every record the failed request tried to write, in request order: the new
-   * records first, then any record it updated (with the CID the update would give it). For a delete,
+   * records first, then updates with their new CIDs, then deletions with their prior CIDs. For a single delete,
    * the record with the CID it was guarded with; a delete without a CID guard lists nothing, because
    * a reference needs a CID.
    */
@@ -46,9 +46,9 @@ export abstract class WriteError extends Error {
  * has the same `code`, but calling again cannot fix a taken key: rule it out first.
  *
  * A call to an organization's repository (`{ repo: orgDid }`) that writes several records is one
- * `applyWrites` on the Certified Group Service (CGS), which has no per-record check, and a
- * repository-wide `swapCommit` would fail whenever any member wrote, so the SDK sends none. An
- * update there replaces whatever version of the record exists by then.
+ * `applyWrites` on the Certified Group Service (CGS), which has no per-record check.
+ * A batch without a commit guard replaces whatever version exists then. A batch that deletes
+ * records always uses a repository-wide `swapCommit`, so any intervening write fails it.
  *
  * A single update there is a `putRecord` with `swapRecord`, which fails with `InvalidSwap` when the
  * record changed. CGS gives the same answer to a member who updates a record it has no author row
