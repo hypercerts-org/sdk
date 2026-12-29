@@ -58,12 +58,8 @@ export function endorsementReader(build: BuildContext) {
         throw new PermissionError(`${operation}: ${target.uri} is not an eligible endorsement.`);
       checked.set(badge.uri, badge.cid);
     }
-    const key = defs.did.isTypeOf(subject)
-      ? subject.did
-      : strongRef.main.isTypeOf(subject)
-        ? subject.uri
-        : undefined;
-    if (!key) throw new TypeError(`${operation}: unsupported award subject.`);
-    return { ref: record.ref, key };
+    if (defs.did.isTypeOf(subject)) return { ref: record.ref, key: subject.did };
+    if (strongRef.main.isTypeOf(subject)) return { ref: record.ref, key: subject.uri };
+    throw new TypeError(`${operation}: unsupported award subject.`);
   };
 }
