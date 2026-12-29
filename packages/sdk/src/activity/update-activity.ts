@@ -292,9 +292,10 @@ export async function updateActivity(
       return entry;
     });
     const contributorSlots = (contributorPlans ?? [])
-      .flatMap((plan) =>
-        "keep" in plan ? [] : plan.details ? [plan.identity, plan.details] : [plan.identity],
-      )
+      .flatMap((plan) => {
+        if ("keep" in plan) return [];
+        return plan.details ? [plan.identity, plan.details] : [plan.identity];
+      })
       .filter((slot) => slot.choice.kind !== "inline");
     let resolved: (ContributorPlan | RetainedEntry)[] | undefined;
 
@@ -465,26 +466,29 @@ function patchedContributors(
       out.push(contributorEntry(plan, refOf));
       continue;
     }
-    // Before resolving slots, preview the inline fields so invalid values fail before uploads.
-    const inlineIdentity =
-      plan.identity.choice.kind === "inline" ? plan.identity.choice.value : undefined;
-    const inlineDetails =
-      plan.details?.choice.kind === "inline" ? plan.details.choice.value : undefined;
-    if (inlineIdentity === undefined && inlineDetails === undefined) continue;
-    out.push(
-      compact({
-        contributorIdentity: activity.contributorIdentity.build({
-          identity: inlineIdentity ?? "preview",
-        }),
-        contributionDetails:
-          inlineDetails === undefined
-            ? undefined
-            : activity.contributorRole.build({ role: inlineDetails }),
-        contributionWeight: plan.weight,
-      }),
-    );
+    const preview = previewContributor(plan);
+    if (preview) out.push(preview);
   }
   return out;
+}
+
+function previewContributor(plan: ContributorPlan) {
+  // Before resolving slots, preview the inline fields so invalid values fail before uploads.
+  const inlineIdentity =
+    plan.identity.choice.kind === "inline" ? plan.identity.choice.value : undefined;
+  const inlineDetails =
+    plan.details?.choice.kind === "inline" ? plan.details.choice.value : undefined;
+  if (inlineIdentity === undefined && inlineDetails === undefined) return undefined;
+  return compact({
+    contributorIdentity: activity.contributorIdentity.build({
+      identity: inlineIdentity ?? "preview",
+    }),
+    contributionDetails:
+      inlineDetails === undefined
+        ? undefined
+        : activity.contributorRole.build({ role: inlineDetails }),
+    contributionWeight: plan.weight,
+  });
 }
 
 const ACTIVITY_PATCH_SPEC = createRecordPatchSpec({
