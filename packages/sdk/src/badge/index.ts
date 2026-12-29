@@ -18,6 +18,7 @@ export type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 export type { CreateOptions, WriteOptions } from "../write-options.js";
 export type { AwardBadgeInput, AwardBadgeResult, AwardSubject } from "./award-badge.js";
 export { awardBadge } from "./award-badge.js";
+export { type AwardBadgesInput, type AwardBadgesResult, awardBadges } from "./award-badges.js";
 export type { BadgeDefinitionInput } from "./create-badge-definition.js";
 export { createBadgeDefinition } from "./create-badge-definition.js";
 export type { DeleteBadgeAwardInput } from "./delete-badge-award.js";

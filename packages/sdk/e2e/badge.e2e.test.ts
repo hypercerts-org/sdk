@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createActivity } from "../src/activity/index.js";
 import {
   awardBadge,
+  awardBadges,
   createBadgeDefinition,
   deleteBadgeDefinition,
   deleteBadgeResponse,
@@ -61,6 +62,23 @@ const newDefinition = (extra: Record<string, unknown> = {}) => ({
   title: unique("Verified steward"),
   badgeType: "verification",
   ...extra,
+});
+
+it("awards an existing definition to an account and a record in order", async () => {
+  const definition = await createBadgeDefinition(user.context, newDefinition());
+  const subjects = [{ did: other.did }, { uri: otherActivity.uri }];
+  const result = await awardBadges(user.context, { definition: { uri: definition.uri }, subjects });
+  expect(result.definition).toMatchObject({
+    uri: definition.uri,
+    cid: definition.cid,
+    created: false,
+  });
+  expect(result.awards.map((a) => a.subject)).toEqual(subjects);
+  const values = await Promise.all(result.awards.map((a) => expectStored(user.client, a)));
+  expect(values).toMatchObject([
+    { subject: { did: other.did }, badge: definition },
+    { subject: otherActivity, badge: definition },
+  ]);
 });
 
 describe("createBadgeDefinition", () => {

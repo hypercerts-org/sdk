@@ -1,9 +1,9 @@
-import { type DatetimeString, l, type UriString } from "@atproto/lex";
+import { l } from "@atproto/lex";
 import * as award from "@hypercerts-org/lexicon/app/certified/badge/award";
 import type { SDKContext } from "../context.js";
-import { type BuildContext, prepareChecked, startCall } from "../internal/build-context.js";
+import { startCall } from "../internal/build-context.js";
 import { RKEY_RETRY_SAFE_REASON } from "../internal/create-record.js";
-import { compact, endsBeforeStart, optionalText, strictObject } from "../internal/input.js";
+import { strictObject } from "../internal/input.js";
 import { validateCreateRkey } from "../internal/prepare-record.js";
 import type { StrongRef } from "../internal/resolve-record-ref.js";
 import {
@@ -19,6 +19,7 @@ import {
   resolveDefinition,
   resolveSubject,
 } from "./award-targets.js";
+import { assertValidityRange, awardFields, prepareAward } from "./build-award.js";
 import type { BadgeDefinitionInput } from "./create-badge-definition.js";
 
 const OPERATION = "awardBadge";
@@ -75,38 +76,7 @@ export interface AwardBadgeResult extends StrongRef {
   definition: SupportingRecordRef;
 }
 
-const awardInput = strictObject({
-  definition: l.unknown(),
-  subject: l.unknown(),
-  note: optionalText,
-  url: optionalText,
-  validFrom: optionalText,
-  validUntil: optionalText,
-  createdAt: optionalText,
-});
-
-function describeStart(
-  start: string,
-  { validFrom, createdAt }: Pick<l.InferOutput<typeof awardInput>, "validFrom" | "createdAt">,
-): string {
-  if (validFrom !== undefined) return `validFrom (${start})`;
-  const defaulted =
-    createdAt === undefined ? " and createdAt defaults to the time of the call" : "";
-  return `createdAt (${start}), which is when the badge starts to apply because validFrom is left out${defaulted}`;
-}
-
-// The effective start is the one the lexicon documents: `validFrom`, else `createdAt` (which, left
-// out, is the time of the call). A date that does not parse is not judged here: the lexicon
-// rejects it when the award is validated.
-function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof awardInput>): void {
-  const { validFrom, validUntil, createdAt } = input;
-  const start = validFrom ?? createdAt ?? build.createdAt;
-  if (!endsBeforeStart({ startDate: start, endDate: validUntil })) return;
-  const startsAt = describeStart(start, input);
-  throw new TypeError(
-    `${build.operation}: validUntil (${validUntil}) is earlier than ${startsAt}, so the badge would end before it starts. Nothing was written.`,
-  );
-}
+const awardInput = strictObject({ ...awardFields, subject: l.unknown() });
 
 /**
  * Awards a badge (`app.certified.badge.award`) to an account or a record, creating the badge's
@@ -245,21 +215,7 @@ export async function awardBadge(
   // The subject is read before the definition's icon is uploaded, so an unreadable subject fails first.
   const subjectValue = await resolveSubject(build, subject);
   const badge = await resolveDefinition(build, plan);
-  const record = await prepareChecked(
-    build,
-    "the award",
-    award.main,
-    compact({
-      badge: badge.ref,
-      subject: subjectValue,
-      note: parsed.note,
-      url: parsed.url as UriString | undefined,
-      validFrom: parsed.validFrom as DatetimeString | undefined,
-      validUntil: parsed.validUntil as DatetimeString | undefined,
-      createdAt: (parsed.createdAt ?? build.createdAt) as DatetimeString,
-    }),
-    rkey,
-  );
+  const record = await prepareAward(build, parsed, badge.ref, subjectValue, rkey);
 
   const writes = badge.created === undefined ? [record] : [badge.created, record];
   const [only] = writes;
