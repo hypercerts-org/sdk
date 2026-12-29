@@ -19,7 +19,7 @@ import {
 import { describeError, isRecordNotFound, property } from "./describe.js";
 import type { PreparedRecord } from "./prepare-record.js";
 import { resolutionFailure } from "./resolution.js";
-import { parseRecordUri, type StrongRef } from "./resolve-record-ref.js";
+import { checkedRecordRef, parseRecordUri, type StrongRef } from "./resolve-record-ref.js";
 import { uploadVia } from "./upload-via.js";
 
 /** A context with a client: the only kind that can write to an account's own repository. */
@@ -258,8 +258,7 @@ export async function recordExists(
 ): Promise<StrongRef | undefined> {
   try {
     const { body } = await client.getRecord(collection, rkey, { repo: did });
-    // The lexicon types `cid` as optional; a PDS always sends it, and callers only test for presence.
-    return { uri: body.uri, cid: body.cid } as StrongRef;
+    return checkedRecordRef(body, `at://${did}/${collection}/${rkey}`, "getRecord");
   } catch (error) {
     if (isRecordNotFound(error)) return undefined;
     throw error;

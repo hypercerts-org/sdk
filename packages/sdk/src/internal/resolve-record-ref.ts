@@ -88,28 +88,37 @@ export async function readRecord(
       : `the read failed (${describeError(error)})`;
     throw resolutionFailure(`${operation}: cannot resolve ${uri}: ${reason}.`, error, uri);
   }
-  // Checked here as well as by the client, because an application can turn off the client's
-  // response validation and an unchecked reference would be written into a record.
-  const body: unknown = response.body;
-  if (!strongRef.main.matches(body)) {
-    throw new RecordResolutionError(
-      `${operation}: cannot resolve ${uri}: the PDS returned the record without a valid URI and CID.`,
-      { target: uri, reason: "invalid" },
-    );
-  }
-  if (body.uri !== requested) {
-    throw new RecordResolutionError(
-      `${operation}: cannot resolve ${uri}: the PDS returned a different record (${body.uri}).`,
-      { target: uri, reason: "invalid" },
-    );
-  }
+  const ref = checkedRecordRef(response.body, requested, operation);
   if (!isPlainObject(response.body.value)) {
     throw new RecordResolutionError(
       `${operation}: cannot resolve ${uri}: the PDS returned the record without a valid value object.`,
       { target: uri, reason: "invalid" },
     );
   }
-  return { ref: { uri: requested, cid: body.cid }, value: response.body.value };
+  return { ref, value: response.body.value };
+}
+
+/** A read can only pin a reference or confirm a write at the exact URI requested. */
+export function checkedRecordRef(
+  body: unknown,
+  requested: AtUriString,
+  operation: string,
+): StrongRef {
+  // Checked here as well as by the client, because an application can turn off the client's
+  // response validation and an unchecked reference would be written into a record.
+  if (!strongRef.main.matches(body)) {
+    throw new RecordResolutionError(
+      `${operation}: cannot resolve ${requested}: the PDS returned the record without a valid URI and CID.`,
+      { target: requested, reason: "invalid" },
+    );
+  }
+  if (body.uri !== requested) {
+    throw new RecordResolutionError(
+      `${operation}: cannot resolve ${requested}: the PDS returned a different record (${body.uri}).`,
+      { target: requested, reason: "invalid" },
+    );
+  }
+  return { uri: requested, cid: body.cid };
 }
 
 /**
