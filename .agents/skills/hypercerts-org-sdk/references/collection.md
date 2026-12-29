@@ -4,7 +4,7 @@ Read [../SKILL.md](../SKILL.md) first for setup and error handling, [activity.md
 
 `createCollection` accepts `{ rkey }`, which must be a TID; see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey).
 
-Six operations: `createCollection` creates a **new** Collection with its items; `updateCollection` updates the metadata of an existing Collection and, with `items`, replaces its whole list of items; `addCollectionItems` appends a batch of items (new or existing, deduplicated by default); `removeCollectionItems` removes items by URI; `addActivityToCollection` adds a single Activity (new or existing) to an existing Collection; `deleteCollection` deletes an existing Collection.
+Use `createCollection`, `updateCollection` and `deleteCollection` for the whole record. Use `addCollectionItems`, `removeCollectionItems` and `addActivityToCollection` for individual changes. For endorsement lists, `addEndorsementsToCollection` and `removeAndRevokeEndorsements` can also issue or revoke the awards in the same commit.
 
 For `type: "project"`, prefer `createProject` ([project.md](project.md)): `createCollection` can create a Project with Activities (and Features or child Collections) but also one with no Activity at all, while `createProject` guarantees it has at least one Activity at creation (`updateProject`, `updateCollection` and `removeCollectionItems` can empty it later). Use `createCollection` when a Project needs Features or child Collections. To publish work, create a project with `createProject`: an Activity on its own may not show up or work in other apps in the ecosystem, and apps expect a project that holds its activities.
 
@@ -269,3 +269,52 @@ await deleteCollection(context, { collection: { uri, cid } }); // `cid` optional
 - Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createCollection`: `{ collection: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
 - Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
 - Use `deleteProject` from `@hypercerts-org/sdk/project` if you want to guard against deleting non-project collections.
+
+## Endorsement lists
+
+Use these operations on an existing Collection of type `list:endorsements`. Each call guards the repository commit on both a personal PDS and CGS (`{ repo: orgDid }`). It can fail on any intervening write. On `InvalidSwap`, refresh the list before confirming another edit. On `WriteOutcomeUnknownError`, check the list and each award in `attempted` before deciding what remains to do.
+
+| Field | What to supply |
+| --- | --- |
+| `collection` | Exactly `{ uri, cid }` for the list version the user saw. |
+| `items` for adding | Each entry has either `subject` or `award`, plus an optional positive decimal string `weight`. Each subject may appear once per call. |
+| `subject` | `{ did }` stores the DID as given. `{ uri }` reads the record and pins its CID. Both issue a new award. |
+| `award` | `{ uri, cid? }` reuses an existing award, reading its current CID and checking any supplied CID and the issuer's pinned Endorsement definition. Already listed URIs fail. |
+| `definitionUri` | Optional cached URI for new awards. The SDK checks it or discovers the issuer's definition as in [endorse](badge.md#endorse). |
+| `awards` for revocation | One to 199 distinct `{ uri, cid }` pairs. Each must still be listed, current, eligible and owned by the writing repository. |
+
+### addEndorsementsToCollection
+
+Supply a known award explicitly to reuse it. The SDK does not search for an earlier award for a subject. The 200-write limit includes the list, each new award and any new definition. Reused awards count toward the 1,000-item list limit only.
+
+```ts
+import { addEndorsementsToCollection } from "@hypercerts-org/sdk/collection";
+
+const updated = await addEndorsementsToCollection(context, {
+  collection: { uri: list.uri, cid: list.cid },
+  items: [
+    { award: { uri: existing.uri }, weight: "2" },
+    { subject: { did: recipientDid } },
+  ],
+});
+// updated.added is 2. updated.awards holds { uri, cid, created } in input order.
+```
+
+### removeAndRevokeEndorsements
+
+For ordinary removal, `removeCollectionItems` leaves the award public. Only use revocation when the user explicitly wants to delete the award itself. This removes every matching occurrence from the target list and leaves other lists untouched. References in those other lists may stop resolving.
+
+```ts
+import { removeCollectionItems, removeAndRevokeEndorsements } from "@hypercerts-org/sdk/collection";
+
+const collection = { uri: list.uri, cid: list.cid };
+if (revokeConfirmed) {
+  const result = await removeAndRevokeEndorsements(context, {
+    collection,
+    awards: [{ uri: award.uri, cid: award.cid }],
+  });
+  // result.removed counts entries. result.revoked lists the deleted versions.
+} else {
+  await removeCollectionItems(context, { collection, items: [{ uri: award.uri }] });
+}
+```

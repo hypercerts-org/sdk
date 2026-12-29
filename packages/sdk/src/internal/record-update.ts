@@ -230,7 +230,7 @@ function changedDuringCall<S extends l.RecordSchema>(
  * apply the change again.
  */
 export interface RecordUpdateOptions
-  extends Pick<SubmitOptions, "swapCommit" | "retrySafe" | "retrySafeReason"> {
+  extends Pick<SubmitOptions, "swapCommit" | "retrySafe" | "retrySafeReason" | "deletes"> {
   /** Records created in the same request, written before the update. */
   readonly creates?: readonly PreparedRecord[];
 }

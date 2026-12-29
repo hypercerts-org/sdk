@@ -14,14 +14,12 @@ import { type DefinitionPlan, planDefinition } from "./award-targets.js";
 const convention = { title: "Endorsement", badgeType: "endorsement" };
 const collection = definition.main.$type;
 
-export function isEndorsement(value: definition.Main) {
-  return value.title.trim() === convention.title && value.badgeType === convention.badgeType;
-}
-function eligible(build: BuildContext, value: definition.Main) {
+/** Whether the issuer can use this definition under the Endorsement convention. */
+export function isEligibleEndorsement(value: definition.Main, issuer: string) {
   return (
-    isEndorsement(value) &&
-    (value.allowedIssuers === undefined ||
-      value.allowedIssuers.some(({ did }) => did === build.did))
+    value.title.trim() === convention.title &&
+    value.badgeType === convention.badgeType &&
+    (value.allowedIssuers === undefined || value.allowedIssuers.some(({ did }) => did === issuer))
   );
 }
 
@@ -39,7 +37,7 @@ export async function endorsementDefinition(
       { uri },
       { field: "definition" },
     );
-    if (!eligible(build, current))
+    if (!isEligibleEndorsement(current, build.did))
       throw new PermissionError(
         `${build.operation}: ${uri} is no longer an eligible Endorsement definition for ${build.did}.`,
       );
@@ -76,7 +74,7 @@ async function discover(build: BuildContext): Promise<StrongRef | undefined> {
           throw invalid("unexpected record URI");
         const checked = definition.main.safeValidate(row.value);
         if (!checked.success) throw invalid("invalid badge definition");
-        if (!eligible(build, checked.value)) continue;
+        if (!isEligibleEndorsement(checked.value, build.did)) continue;
         const time = Date.parse(checked.value.createdAt);
         if (!Number.isFinite(time)) throw invalid("invalid creation time");
         if (!oldest || time < oldest.time || (time === oldest.time && row.uri < oldest.ref.uri)) {

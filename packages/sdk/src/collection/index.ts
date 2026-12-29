@@ -1,7 +1,9 @@
 // Entry point for @hypercerts-org/sdk/collection.
 export type { ActivityEntryResult } from "../activity/activity-entry.js";
 export type { ActivityInput, CreateActivityResult } from "../activity/create-activity.js";
+export type { AwardSubject } from "../badge/award-badge.js";
 export {
+  PermissionError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,
@@ -34,6 +36,11 @@ export type {
   AddCollectionItemsResult,
 } from "./add-collection-items.js";
 export { addCollectionItems } from "./add-collection-items.js";
+export {
+  type AddEndorsementsToCollectionInput,
+  type AddEndorsementsToCollectionResult,
+  addEndorsementsToCollection,
+} from "./add-endorsements-to-collection.js";
 export type {
   CollectionInput,
   CollectionItemInput,
@@ -44,6 +51,11 @@ export type {
 export { createCollection } from "./create-collection.js";
 export type { DeleteCollectionInput } from "./delete-collection.js";
 export { deleteCollection } from "./delete-collection.js";
+export {
+  type RemoveAndRevokeEndorsementsInput,
+  type RemoveAndRevokeEndorsementsResult,
+  removeAndRevokeEndorsements,
+} from "./remove-and-revoke-endorsements.js";
 export type {
   RemoveCollectionItemsInput,
   RemoveCollectionItemsResult,
