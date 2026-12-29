@@ -74,6 +74,7 @@ export const context = createSDKContext({
 | `@hypercerts-org/sdk/signature` | `signerFromKeypair`, `signRecord`, `attestationCid`, `Signer`, `SignatureEntry`, `SignRecordOptions`, `UnsignedSignatureEntry`, `SignatureError` |
 | `@hypercerts-org/sdk/collection` | `createCollection`, `updateCollection`, `addCollectionItems`, `removeCollectionItems`, `addActivityToCollection`, `deleteCollection`, `RecordTarget`, `RecordAlreadyExistsError`, `ServiceAuthError`, `SignatureError`, `RecordResolutionError`, `Write*` errors, input/result types |
 | `@hypercerts-org/sdk/project`  | `createProject`, `updateProject`, `deleteProject`, `addActivityToProject`, `RecordTarget`, `DeleteProjectInput`, `RecordAlreadyExistsError`, `ServiceAuthError`, `SignatureError`, `RecordResolutionError`, `Write*` errors, `ProjectInput`, `ProjectActivityInput`, `CreateProjectResult`, `ProjectActivityResult`, `UpdateProjectInput`, `UpdateProjectActivityInput`, `UpdateProjectResult` |
+| `@hypercerts-org/sdk/social` and `@hypercerts-org/sdk/badge` | `deleteRecords`, `DeleteRecordsInput`, `DeleteRecordsResult` |
 | `@hypercerts-org/sdk/group`    | `listGroupMemberships`, `listGroupMembers`, `addGroupMember`, `removeGroupMember`, `setGroupMemberRole`, `ServiceAuthError`, `WriteError`, `WriteRejectedError`, `WriteOutcomeUnknownError`, `GroupRole`, `AssignableGroupRole`, `GroupMember`, `GroupMembership`, input/result types |
 
 The root entry does not re-export operations. `import { createActivity } from "@hypercerts-org/sdk"` fails.
@@ -120,6 +121,7 @@ Operations are grouped by domain, each under its own subpath. Read the domain's 
 | Context (create, update, delete attachments, measurements, evaluations, acknowledgements) | `@hypercerts-org/sdk/context` | [references/context.md](references/context.md) |
 | Organization writes (any write operation with `{ repo: orgDid }`, through the Certified Group Service) | the operation's own subpath | [references/org-writes.md](references/org-writes.md) |
 | Group (list the signed-in account's group memberships, list a group's members, add, remove or change the role of a member through the Certified Group Service) | `@hypercerts-org/sdk/group` | [references/group.md](references/group.md) |
+| Batch deletion of social records and badge awards | `@hypercerts-org/sdk/social` or `@hypercerts-org/sdk/badge` | [references/social.md](references/social.md#deleterecords) |
 | Signing (a `signer` on the context makes every written record carry a `createdVia` signature; sign a record yourself) | `@hypercerts-org/sdk/signature` | [references/signature.md](references/signature.md) |
 
 Things to know before opening a reference:

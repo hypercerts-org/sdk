@@ -3,7 +3,7 @@
 // A plan is one `app.certified.group.repo.applyWrites` request: the creates, then the updates, which
 // CGS commits atomically to the group's repo (all of it or none of it). The exception is one update
 // to a record the caller read, with no creates: it is `putRecord` with `swapRecord`, as on the PDS.
-// Deletes and blob uploads are their own requests (`deleteRecord`, `uploadBlob`).
+// Batch deletes use guarded applyWrites. Single deletes and uploads have their own requests.
 //
 // Rules for every request:
 // - Authentication comes from `cgs-auth.ts`, chosen once per target: a fresh service-auth token per
@@ -19,7 +19,7 @@
 //   `WriteOptions.swapCommit` does reach the plan, and so is the one way to guard such a plan.
 // - A single guarded update (see `isGuardedSingleUpdate`) is sent as `putRecord` with `swapRecord`,
 //   which only a change to that record itself makes stale.
-// - A delete keeps `deleteRecord` with `swapRecord`, because `applyWrites` has no way to say "only if
+// - A single delete keeps `deleteRecord` with `swapRecord`, because `applyWrites` has no way to say "only if
 //   it still has this CID". It also forwards the caller's `swapCommit`.
 // - Reads (`readHead`, `recordExists`) go to the organization's own PDS, never through CGS.
 import type { Client, DidString, XrpcOptions } from "@atproto/lex";
@@ -200,7 +200,10 @@ export function cgsTarget(
   }
 
   async function submitBatch(plan: WritePlan): Promise<void> {
-    assertWithinWriteLimit(operation, plan.creates.length + plan.updates.length);
+    assertWithinWriteLimit(
+      operation,
+      plan.creates.length + plan.updates.length + (plan.deletes?.length ?? 0),
+    );
     // A create-only plan relies on this check that its key is free: see the boundaries above.
     if (plan.createOnly) {
       for (const record of plan.creates) {
@@ -216,6 +219,7 @@ export function cgsTarget(
         {
           created: plan.creates.map(({ ref }) => ref),
           updated: plan.updates.map(({ record }) => record.ref),
+          deleted: plan.deletes?.map(({ ref }) => ref),
           ...commitOf(plan),
           fixedKey: plan.createOnly,
           service: CGS_SERVICE,
@@ -226,7 +230,9 @@ export function cgsTarget(
       );
     } catch (error) {
       const failure =
-        error instanceof WriteOutcomeUnknownError && plan.creates.length > 0
+        error instanceof WriteOutcomeUnknownError &&
+        plan.creates.length > 0 &&
+        !plan.deletes?.length
           ? await readBackWrites(plan, error)
           : explainRefusal(asError(error), { writes: writesOf(plan) });
       if (failure !== undefined) throw failure;
@@ -270,7 +276,12 @@ export function cgsTarget(
   }
 
   // The writes in the order CGS reports their results, which the result check relies on.
-  function batchOf({ creates, updates, swapCommit }: WritePlan): CgsOptions<typeof applyWrites> {
+  function batchOf({
+    creates,
+    updates,
+    deletes = [],
+    swapCommit,
+  }: WritePlan): CgsOptions<typeof applyWrites> {
     const write = ({ collection, rkey, value }: PreparedRecord) => ({ collection, rkey, value });
     return {
       params: { repo },
@@ -284,6 +295,11 @@ export function cgsTarget(
           ...updates.map(({ record }) => ({
             $type: "app.certified.group.repo.applyWrites#update" as const,
             ...write(record),
+          })),
+          ...deletes.map(({ collection, rkey }) => ({
+            $type: "app.certified.group.repo.applyWrites#delete" as const,
+            collection,
+            rkey,
           })),
         ],
         ...(swapCommit === undefined ? {} : { swapCommit }),
@@ -372,10 +388,11 @@ export function cgsTarget(
 }
 
 // What a plan's writes are, for a refusal that has to name the scopes or roles they need.
-function writesOf({ creates, updates }: WritePlan): WriteKind[] {
+function writesOf({ creates, updates, deletes = [] }: WritePlan): WriteKind[] {
   return [
     ...creates.map(({ collection }) => ({ action: "create" as const, collection })),
     ...updates.map(({ record }) => ({ action: "update" as const, collection: record.collection })),
+    ...deletes.map(({ collection }) => ({ action: "delete" as const, collection })),
   ];
 }
 

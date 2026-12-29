@@ -66,6 +66,8 @@ export interface CommitGuard {
 
 /** What one call writes to a repo, in the order it must be written. */
 export interface WritePlan extends CommitGuard {
+  /** Deletes follow updates. The commit guard protects the versions read before submission. */
+  readonly deletes?: readonly PlannedDelete[] | undefined;
   /** New records, in dependency order: records that others reference come first. */
   readonly creates: readonly PreparedRecord[];
   /** Existing records to replace with a new full value, written after the creates. */
@@ -90,6 +92,12 @@ export interface WritePlan extends CommitGuard {
    * there is reported as `RecordAlreadyExistsError` instead of leaving the outcome unknown.
    */
   readonly suppliedKey?: PreparedRecord | undefined;
+}
+
+export interface PlannedDelete {
+  readonly collection: NsidString;
+  readonly rkey: RecordKeyString;
+  readonly ref: StrongRef;
 }
 
 /** The record `WriteTarget.delete` removes, and the version it must still have, if known. */
@@ -220,6 +228,7 @@ export function pdsTarget(context: SessionContext, did: DidString, operation: st
 export function isGuardedSingleUpdate(plan: WritePlan): boolean {
   return (
     plan.creates.length === 0 &&
+    !plan.deletes?.length &&
     plan.updates.length === 1 &&
     plan.updates[0]?.swapRecord !== undefined
   );
@@ -277,6 +286,7 @@ async function submitApplyWrites(
   const request: WriteRequest = {
     created: creates.map((record) => record.ref),
     updated: updates.map((record) => record.ref),
+    deleted: plan.deletes?.map(({ ref }) => ref),
     ...commitOf(plan),
   };
   try {
@@ -297,6 +307,11 @@ async function submitApplyWrites(
               collection,
               rkey,
               value,
+            })),
+            ...(plan.deletes ?? []).map(({ collection, rkey }) => ({
+              $type: "com.atproto.repo.applyWrites#delete" as const,
+              collection,
+              rkey,
             })),
           ],
           {
@@ -457,6 +472,7 @@ async function deleteRecord(
 export interface WriteRequest extends CommitGuard {
   readonly created: readonly StrongRef[];
   readonly updated: readonly StrongRef[];
+  readonly deleted?: readonly StrongRef[] | undefined;
   /**
    * Set when the request is conditional on one record's CID (`putRecord` with `swapRecord`).
    * `callerMayBeRefused` is set by the CGS target: there `InvalidSwap` is also the answer to a member
@@ -591,7 +607,11 @@ export async function submitRequest(
   assertReportedRefs(operation, request, results);
 }
 
-const attemptedOf = ({ created, updated }: WriteRequest) => [...created, ...updated];
+const attemptedOf = ({ created, updated, deleted = [] }: WriteRequest) => [
+  ...created,
+  ...updated,
+  ...deleted,
+];
 
 const recordsOf = (refs: readonly StrongRef[]) =>
   refs.length === 1 ? "the record" : `the ${refs.length} records`;
@@ -599,9 +619,15 @@ const recordsOf = (refs: readonly StrongRef[]) =>
 // What a request did or did not do to each record, worded for `effect`. A request that only creates
 // keeps the plain wording, so a caller never reads "created" about an update.
 function describeEffects(
-  { created, updated }: WriteRequest,
-  effect: { created: string; changed: string },
+  { created, updated, deleted }: WriteRequest,
+  effect: { created: string; changed: string; deleted: string },
 ): string {
+  if (deleted?.length) {
+    const deletion = `${recordsOf(deleted)} ${deleted.length === 1 ? "was" : "were"} ${effect.deleted}`;
+    return created.length + updated.length === 0
+      ? deletion
+      : `${describeEffects({ created, updated }, effect)} and ${deletion}`;
+  }
   if (updated.length === 0) {
     return `${recordsOf(created)} ${created.length === 1 ? "was" : "were"} ${effect.created}`;
   }
@@ -615,8 +641,8 @@ const newRecordsOf = (refs: readonly StrongRef[]) =>
   refs.length === 1 ? "the new record was" : `the ${refs.length} new records were`;
 
 // The wording when the PDS refused the request, and when no usable answer came back.
-const NOT_WRITTEN = { created: "not created", changed: "not changed" };
-const MAYBE_WRITTEN = { created: "created", changed: "changed" };
+const NOT_WRITTEN = { created: "not created", changed: "not changed", deleted: "not deleted" };
+const MAYBE_WRITTEN = { created: "created", changed: "changed", deleted: "deleted" };
 
 function classifyFailure(
   operation: string,
@@ -669,6 +695,9 @@ function retryAdvice(
   retrySafe: boolean,
   retrySafeReason?: string,
 ): string {
+  if (request.deleted?.length) {
+    return "The SDK does not retry. Check each attempted URI and its current version before trying again.";
+  }
   if (retrySafe) {
     const subject =
       retrySafeReason ??
@@ -758,7 +787,20 @@ function assertReportedRefs(
   const reported = results.map(toRef);
   const matches =
     reported.length === attempted.length &&
-    reported.every((ref, i) => ref?.uri === attempted[i]?.uri && ref?.cid === attempted[i]?.cid);
+    reported.every((ref, i) => {
+      if (i < request.created.length + request.updated.length) {
+        return ref?.uri === attempted[i]?.uri && ref?.cid === attempted[i]?.cid;
+      }
+      const nsid = request.service === undefined ? "com.atproto.repo" : "app.certified.group.repo";
+      return property(results[i], "$type") === `${nsid}.applyWrites#deleteResult`;
+    });
+  if (!matches && request.deleted?.length) {
+    throw new WriteResultMismatchError(
+      `${operation}: ${serviceOf(request)} returned unexpected batch results. Check the attempted records before retrying.`,
+      attempted,
+      reported.filter((ref) => ref !== undefined),
+    );
+  }
   if (matches) return;
   const [applied, references] =
     request.updated.length === 0

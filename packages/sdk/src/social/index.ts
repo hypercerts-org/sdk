@@ -14,6 +14,11 @@ export {
   WriteRejectedError,
   WriteResultMismatchError,
 } from "../errors.js";
+export {
+  type DeleteRecordsInput,
+  type DeleteRecordsResult,
+  deleteRecords,
+} from "../internal/delete-records.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
 export type { CreateOptions, WriteOptions } from "../write-options.js";
 export type {

@@ -31,6 +31,7 @@ import { createFeature, deleteFeature } from "../src/feature/index.js";
 import { createLocation, deleteLocation } from "../src/location/index.js";
 import { deleteOrganization, updateOrganization } from "../src/organization/index.js";
 import { createProject, deleteProject } from "../src/project/index.js";
+import { deleteRecords, followAccount } from "../src/social/index.js";
 import {
   createVocabularyTag,
   createWorkScopeTag,
@@ -72,6 +73,21 @@ beforeAll(async () => {
     badgeType: "endorsement",
   });
   badgeDefinition = track(fixtures, user, { uri: def.uri, cid: def.cid });
+});
+
+it("deletes duplicate follows in one conditional batch and skips missing records", async () => {
+  const input = { subject: { did: other.did } };
+  const first = await followAccount(user.context, input);
+  const second = await followAccount(user.context, input);
+  const targets = [first, second].map((record) => ({ kind: "follow" as const, record }));
+  const result = await deleteRecords(user.context, { targets });
+  expect(result.deleted).toEqual([first, second]);
+  await expectMissing(user.client, first.uri);
+  await expectMissing(user.client, second.uri);
+  expect(await deleteRecords(user.context, { targets })).toEqual({
+    deleted: [],
+    absent: [first.uri, second.uri],
+  });
 });
 
 afterEach(async () => {
