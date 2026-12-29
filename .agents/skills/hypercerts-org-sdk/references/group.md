@@ -144,7 +144,7 @@ These helpers throw the shared SDK errors from `@hypercerts-org/sdk/group` and t
 | ----- | ---- | ---------- |
 | `TypeError` | Unknown input field, non-DID `repo`/`memberDid`, role not `"member"` or `"admin"`, `limit` outside 1-100, missing `cgs`, or `listGroupMemberships` with an API-key context. | Fix the input or context; nothing was sent. |
 | `Error` | No authenticated client, or a list got no usable answer (network failure, 5xx, unreadable response). | Sign in or call again; no change was made. |
-| `ServiceAuthError` | The PDS refused or failed `getServiceAuth`. `lxm` names the method and the message names the exact `rpc:` scope. | Add the scope to the session/reauth; the CGS request was not sent. |
+| `ServiceAuthError` | The PDS failed `getServiceAuth` or returned a malformed token or one for a different account, service or method. The SDK did not send the CGS request for `lxm`. | Check the session’s `rpc:` scope if the token request failed. For a token mismatch, check the PDS and CGS configuration. |
 | `WriteRejectedError` | CGS answered 4xx: `401` for an unknown/revoked key or an unaccepted session; `403` for a missing role, membership or API-key RPC scope; `400` (or other 4xx) with `MemberAlreadyExists`, `MemberNotFound`, `CannotRemoveOwner`, `CannotModifyOwner`, `CannotPromoteToOwner` or `InvalidRole`. | Read the message for the cause and next step; `status` and `code` are set. CGS is authoritative for roles. |
 | `WriteOutcomeUnknownError` | A mutation got no usable answer or an unusable/mismatched response. | The change may have been applied. Check `listGroupMembers` before retrying; the SDK never retries a mutation. |
 

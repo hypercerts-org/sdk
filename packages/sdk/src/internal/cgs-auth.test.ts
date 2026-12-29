@@ -1,7 +1,18 @@
 import type { Client } from "@atproto/lex";
 import { describe, expect, it, vi } from "vitest";
 import { ServiceAuthError } from "../errors.js";
+import { CGS_DID, CGS_URL, fakeServiceToken } from "../test-utils/fake-cgs.js";
+import { DID, fakePds, json } from "../test-utils/fake-pds.js";
 import { serviceAuth } from "./cgs-auth.js";
+
+it("accepts a token addressed to the bare CGS DID", async () => {
+  const lxm = "app.certified.groups.membership.list";
+  const token = fakeServiceToken({ iss: DID, aud: CGS_DID, lxm });
+  const { context } = fakePds(() => json(200, { token }));
+  const auth = serviceAuth(context.client, { url: CGS_URL, did: CGS_DID }, "op");
+
+  expect(await auth.forRequest(lxm)).toEqual({ headers: { authorization: `Bearer ${token}` } });
+});
 
 describe("serviceAuth.explainRefusal", () => {
   const auth = serviceAuth(

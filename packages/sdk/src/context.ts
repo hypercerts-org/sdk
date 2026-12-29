@@ -160,8 +160,10 @@ export interface CreateSDKContextOptions {
    * {@link ServiceAuthError} that names the missing scope. The service must be `group-service`
    * 0.8.0 or later: it provides `applyWrites` and labels its results
    * `app.certified.group.repo.applyWrites#createResult` and `#updateResult`. Repeating `lxm` in one
-   * scope (`rpc?lxm=...&lxm=...&aud=...`) is equivalent. CGS accepts the token with or without the
-   * fragment in `aud`. `cgs.did` defaults to `did:web:<hostname of cgs.url>`, so the scope names
+   * scope (`rpc?lxm=...&lxm=...&aud=...`) is equivalent. Before contacting CGS the SDK checks that
+   * the token names the signed-in DID as `iss`, the requested method as `lxm` and the CGS DID
+   * with or without `#certified_group_service` as `aud`. A mismatch raises {@link ServiceAuthError}.
+   * `cgs.did` defaults to `did:web:<hostname of cgs.url>`, so the scope names
    * that host unless you set `cgs.did`. The group membership helpers use
    * `app.certified.groups.membership.list`, `app.certified.group.member.list`,
    * `app.certified.group.member.add`, `app.certified.group.member.remove` and

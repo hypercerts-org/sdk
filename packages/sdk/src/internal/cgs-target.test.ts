@@ -11,8 +11,15 @@ import {
   WriteRejectedError,
   WriteResultMismatchError,
 } from "../errors.js";
-import { CGS_AUD, type CgsRequest, fakeCgs, ORG, writesOf } from "../test-utils/fake-cgs.js";
-import { json } from "../test-utils/fake-pds.js";
+import {
+  CGS_AUD,
+  type CgsRequest,
+  fakeCgs,
+  fakeServiceToken,
+  ORG,
+  writesOf,
+} from "../test-utils/fake-cgs.js";
+import { DID, json } from "../test-utils/fake-pds.js";
 import { HEAD, OTHER_HEAD } from "../test-utils/fake-repo.js";
 import { cgsTarget } from "./cgs-target.js";
 import { type PreparedRecord, prepareRecord } from "./prepare-record.js";
@@ -258,6 +265,30 @@ describe("cgsTarget.submit", () => {
     expect(error.message).toContain("Nothing was written");
     expect(cgs.requests).toEqual([]);
     expect(cgs.calls).toEqual([]);
+  });
+
+  const claims = { iss: DID, aud: CGS_AUD, lxm: APPLY };
+  it.each([
+    ["a different issuer", fakeServiceToken({ ...claims, iss: ORG })],
+    ["an issuer with a fragment", fakeServiceToken({ ...claims, iss: `${DID}#atproto` })],
+    ["no issuer", fakeServiceToken({ aud: CGS_AUD, lxm: APPLY })],
+    ["a different audience", fakeServiceToken({ ...claims, aud: "did:web:other.test" })],
+    ["a different service", fakeServiceToken({ ...claims, aud: "did:web:cgs.test#other" })],
+    ["a different method", fakeServiceToken({ ...claims, lxm: PUT })],
+    ["a missing signature", fakeServiceToken(claims).split(".").slice(0, 2).join(".")],
+    ["invalid base64url", fakeServiceToken(claims).replace(".", ".!")],
+    ["invalid JSON", "a.bm90LWpzb24.b"],
+    ["a null payload", fakeServiceToken(null)],
+  ])("rejects a service token with %s before contacting CGS", async (_, token) => {
+    const cgs = fakeCgs({ refuseServiceAuth: () => json(200, { token }) });
+    const error = await target(cgs)
+      .submit({ creates: [await rec()], updates: [], createOnly: false })
+      .catch((e) => e);
+
+    expect(error).toBeInstanceOf(ServiceAuthError);
+    expect(error.lxm).toBe(APPLY);
+    expect(error.message).not.toContain(token);
+    expect(cgs.requests).toEqual([]);
   });
 
   it("throws ServiceAuthError and sends nothing when the account's PDS refuses a service-auth token, naming the scope to add", async () => {
