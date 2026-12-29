@@ -204,15 +204,16 @@ export class WriteResultMismatchError extends WriteError {
 }
 
 /**
- * The SDK could not obtain a service-auth token (`com.atproto.server.getServiceAuth`) from the
+ * The SDK could not obtain a valid service-auth token (`com.atproto.server.getServiceAuth`) from the
  * signed-in account's PDS before sending a request to the Certified Group Service.
  *
  * @remarks
  * The request that needed this token was not sent to CGS, so nothing was written. Blobs uploaded
  * earlier in the call stay uploaded (an operation uploads its Blobs before it asks for the token to
  * write the records). `lxm` names the CGS XRPC method that needed the token (for example
- * `"app.certified.group.repo.applyWrites"`), and `cause` holds the PDS client's error. With OAuth the
- * usual cause is a session without the `rpc:` scope for that method; the message gives the scope.
+ * `"app.certified.group.repo.applyWrites"`). When the PDS request fails, `cause` holds the client's
+ * error and the message gives the OAuth scope. The SDK also rejects malformed tokens and tokens
+ * whose issuer, audience or method does not match the request.
  */
 export class ServiceAuthError extends Error {
   override readonly name: string = "ServiceAuthError";

@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRights } from "../activity/index.js";
 import { createSDKContext } from "../context.js";
 import { ServiceAuthError, WriteOutcomeUnknownError, WriteRejectedError } from "../errors.js";
-import { CGS_AUD, CGS_DID, CGS_URL, fakeCgs, ORG } from "../test-utils/fake-cgs.js";
+import {
+  CGS_AUD,
+  CGS_DID,
+  CGS_URL,
+  fakeCgs,
+  fakeServiceToken,
+  ORG,
+} from "../test-utils/fake-cgs.js";
 import { DID, json } from "../test-utils/fake-pds.js";
 import {
   addGroupMember,
@@ -146,6 +153,15 @@ describe("group membership lists", () => {
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain("not authenticated");
     expect(requests).toEqual([]);
+  });
+
+  it("never queries memberships with another account's token", async () => {
+    const lxm = "app.certified.groups.membership.list";
+    const token = fakeServiceToken({ iss: OTHER, aud: CGS_AUD, lxm });
+    const cgs = fakeCgs({ refuseServiceAuth: () => json(200, { token }) });
+
+    await expect(listGroupMemberships(cgs.context)).rejects.toBeInstanceOf(ServiceAuthError);
+    expect(cgs.requests).toEqual([]);
   });
 
   it("reports a 403 from listGroupMembers as an actionable WriteRejectedError", async () => {

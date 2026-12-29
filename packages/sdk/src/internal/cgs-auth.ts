@@ -1,7 +1,13 @@
 // How one request to the Certified Group Service (CGS) is authenticated. `cgsTarget` picks one
 // `CgsRequestAuth` when it is built and never switches, so a key context never asks a PDS for a
 // token and a session context never sends a key.
-import type { Client, DidString, NsidString } from "@atproto/lex";
+import {
+  type Client,
+  type DidString,
+  fromBase64,
+  isPlainObject,
+  type NsidString,
+} from "@atproto/lex";
 import { com } from "@hypercerts-org/certified-group-service";
 import type { ResolvedCgsConfig, SDKContext } from "../context.js";
 import { ServiceAuthError } from "../errors.js";
@@ -59,6 +65,31 @@ export interface CgsRequestAuth {
   explainRefusal(operation: string, refusal: Refusal): string | undefined;
 }
 
+// CGS verifies the signature and expiry. Only the SDK knows which account requested the token.
+function matchesServiceToken(
+  token: string,
+  issuer: DidString | undefined,
+  cgsDid: DidString,
+  lxm: NsidString,
+): boolean {
+  if (!issuer || typeof token !== "string") return false;
+  const payload = /^[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/.exec(token)?.[1];
+  if (!payload || payload.length % 4 === 1) return false;
+  try {
+    const bytes = fromBase64(payload, "base64url");
+    const claims: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    return (
+      isPlainObject(claims) &&
+      claims.iss === issuer &&
+      (claims.aud === cgsDid || claims.aud === `${cgsDid}#${SERVICE_ID}`) &&
+      claims.lxm === lxm
+    );
+  } catch {
+    // A parse error can include parts of the token.
+    return false;
+  }
+}
+
 /**
  * A token from the signed-in account's own PDS (`getServiceAuth`, `aud` the service, `lxm` the
  * method), sent as `Authorization: Bearer`. Tokens are single-use, so one per request.
@@ -70,13 +101,15 @@ export function serviceAuth(
 ): CgsRequestAuth {
   return {
     async forRequest(lxm) {
+      const issuer = client.did;
+      let token: string;
       try {
         const { body } = await client.xrpc(getServiceAuth, {
           params: { aud: `${cgs.did}#${SERVICE_ID}`, lxm },
           service: null,
           labelers: null,
         });
-        return { headers: { authorization: `Bearer ${body.token}` } };
+        token = body.token;
       } catch (error) {
         const methodAdvice = lxm.startsWith("app.certified.group.repo.")
           ? "The SDK uses one such scope per CGS method: applyWrites for creating records and for updates that go with other writes, putRecord for updating one record, deleteRecord for deleting and uploadBlob for blobs. The old createRecord scope is no longer used."
@@ -87,6 +120,13 @@ export function serviceAuth(
           { cause: error },
         );
       }
+      if (!matchesServiceToken(token, issuer, cgs.did, lxm)) {
+        throw new ServiceAuthError(
+          `${operation}: the PDS returned a malformed service-auth token or its issuer, audience or method did not match the request. The SDK did not send ${lxm} to the Certified Group Service.`,
+          lxm,
+        );
+      }
+      return { headers: { authorization: `Bearer ${token}` } };
     },
     explainRefusal(operation, { status, cgsMessage, repo, purpose }) {
       if (status === 401 && /audience does not match/i.test(cgsMessage)) {

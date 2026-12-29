@@ -1,4 +1,11 @@
-import { Client, cidForRawBytes, type LexMap, lexParse, lexStringify } from "@atproto/lex";
+import {
+  Client,
+  cidForRawBytes,
+  type LexMap,
+  lexParse,
+  lexStringify,
+  utf8ToBase64,
+} from "@atproto/lex";
 import { cidForLex } from "@atproto/lex-cbor";
 import type { AtprotoDid } from "@atproto-labs/did-resolver";
 import { vi } from "vitest";
@@ -49,9 +56,15 @@ export const recordOf = (request: CgsRequest): LexMap => request.body?.record as
 
 /** A service-auth token the fake account PDS issued. */
 export interface IssuedToken {
+  iss: string;
   aud: string;
   lxm: string;
   jti: string;
+}
+
+/** Compact test token with a placeholder signature. */
+export function fakeServiceToken(payload: unknown): string {
+  return `eyJhbGciOiJFUzI1NksifQ.${utf8ToBase64(JSON.stringify(payload), "base64url")}.c2ln`;
 }
 
 /** A group role in the fake's membership/role endpoints. */
@@ -70,7 +83,7 @@ export interface FakeCgsOptions {
    * `calls` records the read either way.
    */
   answerOrgPds?: (url: URL) => Response | undefined;
-  /** Makes the account's PDS refuse `getServiceAuth` when this returns a response; `index` counts token requests from 0. */
+  /** Overrides the account PDS response to `getServiceAuth` when defined; `index` counts token requests from 0. */
   refuseServiceAuth?: (index: number) => Response | undefined;
   /**
    * The context authenticates with this API key and has no client: every request must carry it as
@@ -245,12 +258,13 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
       const refused = options.refuseServiceAuth?.(tokenRequests++);
       if (refused !== undefined) return refused;
       const token: IssuedToken = {
+        iss: DID,
         aud: url.searchParams.get("aud") ?? "",
         lxm: url.searchParams.get("lxm") ?? "",
         jti: `jti-${tokenCount++}`,
       };
       tokens.push(token);
-      return json(200, { token: btoa(JSON.stringify(token)) });
+      return json(200, { token: fakeServiceToken(token) });
     }
     return json(404, { error: "XRPCNotSupported", message: url.pathname });
   };
@@ -320,7 +334,7 @@ export function fakeCgs(options: FakeCgsOptions = {}) {
         : json(401, { error: "AuthRequired", message: "Invalid API key" });
     }
     const bearer = headers.get("authorization")?.replace(/^Bearer /, "");
-    const token = bearer === undefined ? undefined : (JSON.parse(atob(bearer)) as IssuedToken);
+    const token = tokens.find((issued) => fakeServiceToken(issued) === bearer);
     if (token?.aud !== CGS_AUD || token.lxm !== method) {
       return json(401, { error: "AuthRequired", message: "token not for this method" });
     }
