@@ -2,6 +2,7 @@ import type { DidString } from "@atproto/lex";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createActivity, createRights, deleteActivity } from "../src/activity/index.js";
 import { deleteProfile, updateProfile } from "../src/actor/index.js";
+import { awardBadges } from "../src/badge/index.js";
 import { uploadBlob } from "../src/blob/index.js";
 import { addActivityToCollection, createCollection } from "../src/collection/index.js";
 import { createSDKContext, type SDKContext } from "../src/index.js";
@@ -95,6 +96,32 @@ describe("a group registered through CGS", () => {
 });
 
 describe("{ repo: groupDid } with a signed-in member", () => {
+  it("awards a new badge to two accounts in one group commit", async () => {
+    const repo = await newGroup();
+    const requests = watchCgs();
+    const result = await awardBadges(
+      member.context,
+      {
+        definition: {
+          title: unique("Verified"),
+          badgeType: "verification",
+          allowedIssuers: [repo],
+        },
+        subjects: [{ did: owner.did }, { did: member.did }],
+      },
+      { repo },
+    );
+    expect(requests.map((r) => r.nsid)).toEqual([APPLY_WRITES]);
+    expect(requests.flatMap(writesOf)).toHaveLength(3);
+    await expectStored(member.client, result.definition);
+    for (const award of result.awards) {
+      expect(await expectStored(member.client, award)).toMatchObject({
+        badge: refOf(result.definition),
+        subject: award.subject,
+      });
+    }
+  });
+
   it("createProject writes every record to the group's repository with the CIDs the SDK computed, in one request", async () => {
     const groupDid = await newGroup();
     const own = await snapshotCounts(member.client);

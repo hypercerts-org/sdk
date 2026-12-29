@@ -2,9 +2,9 @@
 
 Read [../SKILL.md](../SKILL.md) first for setup, blob uploads and error handling. Every example assumes `context` from `createSDKContext`.
 
-Create functions accept `{ rkey }` to choose the top-level record's key (`createBadgeDefinition`, `awardBadge` and `respondToBadgeAward` require a TID); see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). On your own repository, a single-record keyed create uses `putRecord` and needs both `create` and `update` OAuth permission on that collection; calls that create supporting records in one batch use `applyWrites` and need only `create`.
+Single-target create functions accept `{ rkey }` to choose the top-level record's key (`createBadgeDefinition`, `awardBadge` and `respondToBadgeAward` require a TID); see [Deterministic record keys](../SKILL.md#deterministic-record-keys-rkey). On your own repository, a single-record keyed create uses `putRecord` and needs both `create` and `update` OAuth permission on that collection; calls that create supporting records in one batch use `applyWrites` and need only `create`.
 
-Seven operations: `createBadgeDefinition`, `updateBadgeDefinition` and `deleteBadgeDefinition` (`app.certified.badge.definition`), `awardBadge` and `deleteBadgeAward` (`app.certified.badge.award`; deleting revokes), and `respondToBadgeAward` and `deleteBadgeResponse` (`app.certified.badge.response`). Definitions can be edited. An award and a response cannot: to change a response, delete it and respond again.
+Eight operations include `createBadgeDefinition`, `updateBadgeDefinition` and `deleteBadgeDefinition` (`app.certified.badge.definition`), `awardBadge`, `awardBadges` and `deleteBadgeAward` (`app.certified.badge.award`; deleting revokes), and `respondToBadgeAward` and `deleteBadgeResponse` (`app.certified.badge.response`). Definitions can be edited. An award and a response cannot: to change a response, delete it and respond again.
 
 ## createBadgeDefinition
 
@@ -83,6 +83,25 @@ await awardBadge(context, {
 - The new definition and the award are one `applyWrites` commit: both exist, or neither does.
 - After `WriteOutcomeUnknownError`, `attempted` lists the new definition (if any) first, then the award. Without `rkey`, calling again is not safe: it would create a second award. With a supplied `rkey`, a retry is safe while the award exists at that key: it either creates the definition (if any) and award or fails with `RecordAlreadyExistsError`; if that record was deleted in between, a retry writes new supporting records too. Compare the stored CID with the award entry of `attempted` (and the definition entry, if any) before treating the records as created.
 - Nothing is deduplicated: awarding the same badge to the same subject twice creates two awards.
+
+## awardBadges
+
+Use one call to award the same badge to several distinct accounts or records. A saved definition allows 1–200 awards. A new definition takes one of the 200 writes, leaving room for 1–199 awards. The SDK rejects duplicates within the call and never splits a batch. It does not search for earlier awards.
+
+```ts
+import { awardBadges } from "@hypercerts-org/sdk/badge";
+
+const result = await awardBadges(context, {
+  definition: { uri: definitionUri },
+  subjects: [{ did: participantDid }, { uri: activityUri }],
+  note: "Completed the course.",
+});
+for (const { subject, uri, cid } of result.awards) {
+  console.log(subject, uri, cid);
+}
+```
+
+The result follows input order. The shared fields and issuer rules match `awardBadge`. Pass `{ repo: groupDid }` as the third argument to issue as a group. The SDK generates every award key. After `WriteOutcomeUnknownError`, check the URIs and CIDs in `attempted` before retrying because a second call can create duplicates.
 
 ## respondToBadgeAward
 
