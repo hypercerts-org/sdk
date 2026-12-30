@@ -9,7 +9,7 @@ import {
   strictObject,
 } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
@@ -26,9 +26,9 @@ import { type OrganizationUrl, urlItem } from "./build-organization.js";
  * Fields to set or clear on the account's `app.certified.actor.organization` record at key `self`.
  *
  * @remarks
- * Omitted (`undefined`) fields keep their existing values (including non-plain `longDescription`
- * values such as a {@link LeafletDocument} or external record reference); `null` removes an
- * optional field. If the repository does not have an organization record yet,
+ * Omitted (`undefined`) fields keep their existing values, including a stored Leaflet
+ * document or external record reference. Use `null` to remove an optional field.
+ * If the repository does not have an organization record yet,
  * {@link updateOrganization} creates it at `self` with the provided fields and a fresh `createdAt`.
  * When updating an existing organization, `createdAt` and any extra fields on the stored record are
  * preserved untouched.
@@ -80,10 +80,10 @@ export interface UpdateOrganizationInput {
    */
   foundedDate?: string | null | undefined;
   /**
-   * A long description (plain text, a {@link LeafletDocument} stored inline, or `{ uri }` of an
-   * existing record of any type), or `null` to clear it.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID. Use `null` to clear the field.
    */
-  longDescription?: string | LeafletDocument | ExistingRecord | null | undefined;
+  longDescription?: string | LeafletDocumentInput | ExistingRecord | null | undefined;
   /** Languages as BCP-47 tags (up to three), or `null` to clear them. */
   langs?: readonly string[] | null | undefined;
   /** Whether the organization may be listed (`public` or `unlisted`, etc.), or `null` to clear it. */

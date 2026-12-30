@@ -189,7 +189,7 @@ Dates are ISO 8601 date-times. `createdAt` is optional on every record and defau
 | `title`                  | `string`                               | Required. Max 256 chars.                                                                      |
 | `shortDescription`       | `string`                               | Required. Max 300 chars.                                                                      |
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[]`            | Rich-text facets of `shortDescription`, passed as given.                                      |
-| `description`            | `string \| LeafletDocument \| { uri }` | Plain text or Markdown, a Leaflet document, or an existing record as a strong reference.      |
+| `description`            | `string \| LeafletDocumentInput \| { uri }` | Plain text or Markdown, a Leaflet document, or an existing record as a strong reference.      |
 | `langs`                  | `string[]`                             | BCP-47 tags of the text's languages, up to 3. Usually one; more only for mixed-language text. |
 | `image`                  | `Blob \| TypedBlobRef \| string`       | JPEG/PNG/WebP up to 5 MB (uploaded), a `TypedBlobRef` reused in the same repo (pass inner ref, e.g. `other.image.image`), or a URL. |
 | `workScope`              | `string \| CelWorkScopeInput`          | Free-form, or a CEL scope (see below).                                                        |
@@ -255,7 +255,7 @@ const updated = await updateActivity(context, {
 - `shortDescription`: changing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
 - `startDate`, `endDate`: ISO 8601 | null. `endDate` can't be before `startDate`, stored dates included.
 - `image`: `Blob`/`File` (JPEG/PNG/WebP, up to 5 MB) | `TypedBlobRef` reused in the same repo (pass the inner ref) | URL string | null. A `TypedBlobRef` is validated against the image limits before the write; invalid MIME/size throws `InvalidInputError`, a missing blob surfaces the PDS/CGS write error, and no cross-repo fetch/copy is attempted.
-- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `description`: text | `LeafletDocumentInput` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `workScope`: string | `{ expression, usedTags, version?, createdAt? }` | null. `usedTags` entries: new work-scope tag | `{ uri }`.
 - `rights`: new data | `{ uri }` | null
 - `locations`: (new data | `{ uri }`)[] | null. Replaces the list; `[]` stores an empty list, only `null` removes the field.
@@ -276,7 +276,7 @@ const updated = await updateActivity(context, {
 | `title`                  | `string`                               | Optional. Max 256 chars; cannot be `null`.                                                                    |
 | `shortDescription`       | `string`                               | Optional. Max 3000 chars and 300 graphemes; cannot be `null`.                                                 |
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`    | Optional. Cleared automatically if `shortDescription` changes and you pass none.                              |
-| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
+| `description`            | `string \| LeafletDocumentInput \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
 | `langs`                  | `string[] \| null`                     | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                            |
 | `image`                  | `Blob \| TypedBlobRef \| string \| null` | Optional. Uploaded JPEG/PNG/WebP up to 5 MB, a `TypedBlobRef` reused in the same repo (inner ref), a URL stored as is, or `null` to clear. |
 | `workScope`              | `string \| CelWorkScopeInput \| null`  | Optional. Free-form string or a CEL scope, or `null` to clear.                                                |

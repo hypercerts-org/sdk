@@ -41,7 +41,7 @@ const app = await Application.bootstrap({
   },
   // Generic conditional types cannot be inlined. The public alias explains
   // how to clear a weight and links to the underlying CollectionItemInput.
-  intentionallyNotExported: ["ClearableWeight", "JsonOf", "StoredDocument"],
+  intentionallyNotExported: ["ClearableWeight", "JsonOf"],
 });
 
 // Only shorten module names in the sidebar. Keep the full import everywhere else.

@@ -83,7 +83,7 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | `title`                  | `string`                               | Required. At most 800 bytes and 80 graphemes. Copied into the default Activity, which holds at most 256 bytes.                  |
 | `shortDescription`       | `string`                               | At most 3000 bytes and 300 graphemes. **Required** when `activities` is omitted: copied into the default Activity.     |
 | `activities`             | `ProjectActivityInput[]`               | At most 1000, at least one. `{ activity: ActivityInput \| { uri }, weight? }`. Omitted: one default Activity. A non-empty array: no default Activity. `[]` throws `InvalidInputError`.   |
-| `description`            | `string \| LeafletDocument \| { uri }` | Inline text or document, or a strong reference to a record of any type. Copied into the default Activity as it is.              |
+| `description`            | `string \| LeafletDocumentInput \| { uri }` | Inline text or document, or a strong reference to a record of any type. Copied into the default Activity as it is.              |
 | `langs`                  | `string[]`                             | Up to three BCP-47 tags. Copied into the default Activity.                                                                      |
 | `avatar`                 | `string \| Blob \| TypedBlobRef`       | URL stored as is, an image uploaded (up to 5 MB), or a `TypedBlobRef` reused in the same repo. Not copied into the default Activity. |
 | `banner`                 | `string \| Blob \| TypedBlobRef`       | URL stored as is, an image uploaded (up to 10 MB), or a `TypedBlobRef` reused in the same repo. Copied into the default Activity as its `image` (only up to 5 MB). |
@@ -120,7 +120,7 @@ const updated = await updateProject(context, {
   - An Activity listed twice stores two items and matches by occurrence: the 1st entry for a URI takes the weight, CID and fields of the 1st stored item for it (no weight if that item has none), the 2nd the 2nd's, extra entries are new. An entry with its own `weight` still counts.
   - URIs match as exact strings: a stored handle-form URI (`at://alice.example.com/...`) does not match its DID form, so nothing carries over from it. Leaving it out removes it; to keep it, pass the DID form, with `weight` if it had one.
 - `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
-- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `description`: text | `LeafletDocumentInput` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `location`: new data | `{ uri }` | null
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 - `avatar`, `banner`: `Blob`/`File` | `TypedBlobRef` reused in the same repo (import it with `import type { TypedBlobRef } from "@atproto/lex";`; pass the inner ref, e.g. `banner: (storedActivity.image as { image: TypedBlobRef }).image`) | URL string | null. A valid ref skips `uploadBlob`, is wrapped as `smallImage`/`largeImage`; invalid MIME/size throws `InvalidInputError` naming the field/limit before any write.
@@ -139,7 +139,7 @@ const updated = await updateProject(context, {
 | `title`                  | `string`                               | Optional. At most 800 bytes and 80 graphemes; cannot be `null`.                                               |
 | `shortDescription`       | `string \| null`                       | Optional. At most 3000 bytes and 300 graphemes, or `null` to clear.                                           |
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`    | Optional. Cleared automatically if `shortDescription` changes or is cleared and you pass none.                |
-| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
+| `description`            | `string \| LeafletDocumentInput \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
 | `langs`                  | `string[] \| null`                     | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                            |
 | `avatar` / `banner`      | `string \| Blob \| TypedBlobRef \| null` | Optional. URL stored as is, uploaded image (5 MB / 10 MB), `TypedBlobRef` reused in the same repo, or `null` to clear. |
 | `location`               | `LocationInput \| { uri } \| null`     | Optional. New or existing `app.certified.location`, or `null` to clear.                                       |

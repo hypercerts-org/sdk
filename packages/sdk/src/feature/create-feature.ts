@@ -4,7 +4,7 @@ import type { SDKContext } from "../context.js";
 import { creatorOf } from "../internal/create-record.js";
 import { optionalText } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   longDescription,
   longDescriptionReference,
   longDescriptionTransform,
@@ -31,11 +31,10 @@ export interface FeatureInput {
   /** The display name. At most 800 characters and 80 graphemes. */
   title: string;
   /**
-   * A long description: plain text, a {@link LeafletDocument}, or `{ uri }` of an existing record
-   * of any type, stored as a reference to it. A string is stored as it is, and a document is stored
-   * as it is (it needs its `$type`). The SDK never creates a document record.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID.
    */
-  description?: string | LeafletDocument | ExistingRecord | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | undefined;
   /** Languages of the text fields as BCP-47 tags (up to three), for example `["en"]`. */
   langs?: readonly string[] | undefined;
   /**

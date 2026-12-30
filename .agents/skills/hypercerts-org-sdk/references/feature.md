@@ -63,7 +63,7 @@ const updated = await updateFeature(context, {
 | `feature`     | `{ uri, cid? }`                                   | Required. `at://<did>/org.hypercerts.entity.feature/<tid>`. |
 | `title`       | `string`                                          | Max 800 chars and 80 graphemes. Cannot be `null`.        |
 | `type`        | `string \| null`                                  | `zone`, `stratum` or another value. Max 64 chars.        |
-| `description` | `string \| LeafletDocument \| { uri } \| null`   | As in `createFeature`.                                   |
+| `description` | `string \| LeafletDocumentInput \| { uri } \| null`   | As in `createFeature`.                                   |
 | `langs`       | `string[] \| null`                                | Up to 3 BCP-47 tags.                                     |
 | `locations`   | `(LocationInput \| { uri })[] \| null`            | At most 1000, most preferred first. Replaces the list.   |
 | `tags`        | `(VocabularyTagInput \| { uri })[] \| null`       | At most 20. Replaces the list.                           |

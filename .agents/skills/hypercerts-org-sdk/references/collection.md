@@ -57,7 +57,7 @@ Errors are as in [Handle failures](../SKILL.md#6-handle-failures). After `WriteO
 | `title`                  | `string`                                 | Required. At most 800 characters and 80 graphemes.                              |
 | `type`                   | `string`                                 | `favorites`, `project`, `portfolio`, `program`; other values accepted.          |
 | `shortDescription`       | `string`                                 | At most 300 graphemes. `shortDescriptionFacets` holds its rich-text facets.     |
-| `description`            | `string \| LeafletDocument \| { uri }`   | Inline text or document, or a reference to a record of any type.                |
+| `description`            | `string \| LeafletDocumentInput \| { uri }`   | Inline text or document, or a reference to a record of any type.                |
 | `langs`                  | `string[]`                               | Up to three BCP-47 tags.                                                        |
 | `avatar` / `banner`      | `string \| Blob \| TypedBlobRef`          | URL stored as is, an image uploaded, or a `TypedBlobRef` reused in the same repo (pass inner ref). |
 | `location`               | `LocationInput \| { uri }`               | New or existing `app.certified.location`.                                       |
@@ -140,7 +140,7 @@ const updated = await updateCollection(context, {
   collection: { uri: created.uri, cid: created.cid }, // `cid` optional: guards against concurrent changes
   title: "Updated title",
   shortDescription: null, // `null` clears an optional field (and drops stale shortDescriptionFacets)
-  description: "Long description text", // string | LeafletDocument | { uri } | null
+  description: "Long description text", // string | LeafletDocumentInput | { uri } | null
   avatar: avatarBlob, // Blob/File (uploaded), URL string, or null
 });
 
@@ -159,7 +159,7 @@ const replaced = await updateCollection(context, {
 - At least one field besides `collection`. `title` can't be `null`. `type` can't be changed.
 - `collection`: `{ uri, cid? }`, not the whole result of `createCollection` (`InvalidInputError`).
 - `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`; keeping the same text keeps them. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
-- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `description`: text | `LeafletDocumentInput` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `location`: new data | `{ uri }` | null
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20); `[]` stores an empty list. A taken new tag key throws `RecordAlreadyExistsError` before any upload.
 - `items`: `{ activity | feature | collection | uri, weight?: string | null }[] | null`, the entries of `createCollection` (at most 1000). Replaces the whole list, in the given order: reorder, reweight, add and remove in one call. An item you leave out is removed. Omitted keeps the items, `null` removes the field, `[]` stores an empty list (`items: []`). Nothing is deduplicated: the same `{ uri }` twice gives two items. A Collection cannot list itself. `addCollectionItems`, `removeCollectionItems` and `addActivityToCollection` add or remove items without sending the list. On a Project this replaces all its items, Activities included; `updateProject` `activities` replaces only the Activities.
@@ -183,7 +183,7 @@ const replaced = await updateCollection(context, {
 | `title` | `string` | Optional. At most 800 characters and 80 graphemes; cannot be `null`. |
 | `shortDescription` | `string \| null` | Optional. At most 300 graphemes, or `null` to clear. |
 | `shortDescriptionFacets` | `Facet[] \| null` | Optional. Cleared automatically if `shortDescription` changes or is cleared. |
-| `description` | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text/document, `{ uri }` strongRef, or `null` to clear. |
+| `description` | `string \| LeafletDocumentInput \| { uri } \| null` | Optional. Inline text/document, `{ uri }` strongRef, or `null` to clear. |
 | `langs` | `string[] \| null` | Optional. Up to 3 BCP-47 tags, or `null` to clear. |
 | `avatar` / `banner` | `string \| Blob \| TypedBlobRef \| null` | Optional. URL string, uploaded image (`5 MB` / `10 MB`), `TypedBlobRef` reused in the same repo, or `null` to clear. |
 | `location` | `LocationInput \| { uri } \| null` | Optional. New or existing `app.certified.location`, or `null` to clear. |

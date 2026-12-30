@@ -25,7 +25,7 @@ import {
   WEIGHT_MAX_LENGTH,
   weightString,
 } from "../internal/input.js";
-import type { LeafletDocument } from "../internal/long-description.js";
+import type { LeafletDocumentInput } from "../internal/long-description.js";
 import { longDescriptionValue, planLongDescription } from "../internal/long-description.js";
 import { type MediaInputValue, mediaTransform } from "../internal/media.js";
 import { validateCreateRkey } from "../internal/prepare-record.js";
@@ -122,11 +122,10 @@ export interface CollectionInput {
    */
   shortDescriptionFacets?: collection.Main["shortDescriptionFacets"];
   /**
-   * A long description: plain text, a {@link LeafletDocument}, or `{ uri }` of an existing record
-   * of any type, stored as a reference to it. A string and a document are stored inline, as they
-   * are (a document needs its `$type`). The SDK never creates a document record.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID.
    */
-  description?: string | LeafletDocument | ExistingRecord | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | undefined;
   /** Languages of the text fields as BCP-47 tags (up to three), for example `["en"]`. */
   langs?: readonly string[] | undefined;
   /**

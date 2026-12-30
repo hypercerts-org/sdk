@@ -129,7 +129,7 @@ await createAcknowledgement(context, {
 | `subjects` | attachment, measurement | `{ uri }[]` | ≤ 100, any record type. |
 | `contentType` | attachment | `string` | ≤ 64. |
 | `content` | attachment, evaluation | `(Blob \| TypedBlobRef \| string)[]` | ≤ 100. Files uploaded, `TypedBlobRef` reused in the same repo, strings are URLs. |
-| `shortDescription`, `description`, `langs` | attachment | `string`, `string \| LeafletDocument \| { uri }`, `string[]` | `description` is text, a Leaflet document or a reference to any record. |
+| `shortDescription`, `description`, `langs` | attachment | `string`, `string \| LeafletDocumentInput \| { uri }`, `string[]` | `description` is text, a Leaflet document or a reference to any record. |
 | `location` | attachment, evaluation | new location or `{ uri }` | |
 | `tags` | attachment | new vocabulary tags or `{ uri }`, ≤ 20 | |
 | `capturedAt` | attachment | ISO 8601 with timezone | Not `createdAt`; omit if unknown. |
@@ -182,7 +182,7 @@ const updated = await updateAttachment(context, {
 - `contentType`, `capturedAt` (ISO 8601 with timezone), `langs`: value | null
 - `location`: new data | `{ uri }` | null
 - `tags`: (new vocabulary tag | `{ uri }`)[] | null. Replaces the list (at most 20). A taken new tag key throws `RecordAlreadyExistsError` before any upload.
-- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `description`: text | `LeafletDocumentInput` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `shortDescription`: string | null. Changing or clearing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`); facets for an Attachment that would have no `shortDescription` throw `InvalidInputError`. (`createAttachment` has no facets; `updateAttachment` does.)
 - For every list (`content`, `subjects`, `tags`), `[]` stores an empty list; only `null` removes the field.
 - `{ uri }` values (`subjects`, `description`, `location`, `tags`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `content` are stored as given.
@@ -205,7 +205,7 @@ const updated = await updateAttachment(context, {
 | `location`               | `LocationInput \| { uri } \| null`        | Optional. New location, or `{ uri }` of an existing one (read, CID pinned), or `null` to clear.         |
 | `tags`                   | `(VocabularyTagInput \| { uri })[] \| null` | Optional. At most 20; `{ uri }` entries are read and their CID pinned. `[]` stores an empty list; only `null` removes the field. |
 | `langs`                  | `string[] \| null`                        | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                      |
-| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.               |
+| `description`            | `string \| LeafletDocumentInput \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.               |
 | `shortDescription`       | `string \| null`                          | Optional. At most 3000 chars and 300 graphemes, or `null` to clear.                                     |
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`       | Optional. Cleared automatically if `shortDescription` changes or is cleared and you pass none. `updateAttachment` accepts it though `createAttachment` does not. |
 

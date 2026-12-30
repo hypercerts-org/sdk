@@ -2,7 +2,7 @@ import { l } from "@atproto/lex";
 import * as organization from "@hypercerts-org/lexicon/app/certified/actor/organization";
 import { optionalMedia, optionalText, strictObject } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   longDescription,
   longDescriptionReference,
   longDescriptionTransform,
@@ -66,11 +66,10 @@ export interface OrganizationInput {
    */
   foundedDate?: string | undefined;
   /**
-   * A long description: plain text or Markdown, a {@link LeafletDocument} stored inline, or `{ uri }`
-   * of an existing document record of any type, stored as a reference to it. The SDK never creates a
-   * document record.
+   * Plain text, Markdown or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID.
    */
-  longDescription?: string | LeafletDocument | ExistingRecord | undefined;
+  longDescription?: string | LeafletDocumentInput | ExistingRecord | undefined;
   /** Languages of the text fields as BCP-47 tags (up to three), for example `["en"]`. */
   langs?: readonly string[] | undefined;
   /** Whether the organization may be listed: `public` or `unlisted`. Other values are accepted. */

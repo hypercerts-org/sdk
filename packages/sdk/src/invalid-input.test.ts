@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import type { l } from "@atproto/lex";
+import type * as linearDocument from "@hypercerts-org/lexicon/pub/leaflet/pages/linearDocument";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { createSDKContext, InvalidInputError } from "./index.js";
 import { createOrganization } from "./organization/index.js";
 import {
   createProject,
   InvalidInputError as InvalidProjectInput,
   type LeafletDocument,
+  type LeafletDocumentInput,
   updateProject,
 } from "./project/index.js";
 import { CID, DID } from "./test-utils/fake-pds.js";
@@ -50,8 +53,13 @@ describe("InvalidInputError", () => {
 });
 
 describe("a Leaflet document as JSON", () => {
+  it("keeps LeafletDocument compatible with consumers of the native lexicon type", () => {
+    expectTypeOf<LeafletDocument>().toEqualTypeOf<l.$Typed<linearDocument.Main>>();
+    expectTypeOf<LeafletDocument>().toExtend<LeafletDocumentInput>();
+  });
+
   // What an editor holds after `lexToJson(await uploadBlob(...))`, sent from a browser.
-  const document: LeafletDocument = {
+  const document: LeafletDocumentInput = {
     $type: "pub.leaflet.pages.linearDocument",
     blocks: [
       {

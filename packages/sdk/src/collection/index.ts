@@ -14,7 +14,7 @@ export {
   WriteResultMismatchError,
 } from "../errors.js";
 export type { CreateFeatureResult, FeatureInput } from "../feature/create-feature.js";
-export type { LeafletDocument } from "../internal/long-description.js";
+export type { LeafletDocument, LeafletDocumentInput } from "../internal/long-description.js";
 export type { RecordTarget } from "../internal/record-target.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
 export type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";

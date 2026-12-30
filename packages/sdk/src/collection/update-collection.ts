@@ -3,7 +3,7 @@ import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import type { BuildContext } from "../internal/build-context.js";
 import { compact } from "../internal/input.js";
-import type { LeafletDocument } from "../internal/long-description.js";
+import type { LeafletDocumentInput } from "../internal/long-description.js";
 import type { MediaPatch } from "../internal/media.js";
 import { collectSlots } from "../internal/patch.js";
 import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
@@ -77,10 +77,10 @@ export interface UpdateCollectionInput {
    */
   shortDescriptionFacets?: collection.Main["shortDescriptionFacets"] | null | undefined;
   /**
-   * A new long description (plain text, a {@link LeafletDocument}, or `{ uri }` of an existing
-   * record of any type), or `null` to clear it.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID. Use `null` to clear the field.
    */
-  description?: string | LeafletDocument | ExistingRecord | null | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | null | undefined;
   /** Languages as BCP-47 tags (up to three), or `null` to clear them. */
   langs?: readonly string[] | null | undefined;
   /** A new location, `{ uri }` of an existing location, or `null` to clear it. */

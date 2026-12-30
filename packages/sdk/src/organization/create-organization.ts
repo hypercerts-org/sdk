@@ -120,8 +120,8 @@ const inputSchema = strictObject({
  * Each location (`location`, and each of `additionalLocations`) is the data of a new location or
  * `{ uri }` of an existing `app.certified.location` record, which is read to learn its CID and
  * reused unchanged. A bare URI string is not accepted. `longDescription` takes a string, a
- * {@link LeafletDocument} stored inline, or `{ uri }` of an existing record, which is referenced
- * and never created. Nothing is deduplicated: the primary location may repeat in
+ * {@link LeafletDocumentInput | Leaflet document} stored inline, or `{ uri }` of an existing
+ * record. The SDK stores a reference to that record. The primary location may repeat in
  * `additionalLocations`, and the SDK does not notice. `createdAt` defaults to the time of the call.
  *
  * The new profile (if any), the new locations and the organization are created in a single

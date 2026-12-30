@@ -113,7 +113,7 @@ Every field is optional.
 | `location`            | `LocationInput \| { uri }`                            | Primary location: new, or an existing one reused.                                             |
 | `additionalLocations` | `(LocationInput \| { uri })[]`                        | Max 1000 by the lexicon, but a write holds 200 records. Do not repeat the primary location.   |
 | `foundedDate`         | `string`                                              | ISO 8601 date-time; use midnight UTC.                                                         |
-| `longDescription`     | `string \| LeafletDocument \| { uri }`                | See above.                                                                                    |
+| `longDescription`     | `string \| LeafletDocumentInput \| { uri }`                | See above.                                                                                    |
 | `langs`               | `string[]`                                            | BCP-47 tags of the text, up to 3.                                                             |
 | `visibility`          | `string`                                              | `public` or `unlisted`; other values are accepted.                                            |
 | `createdAt`           | `string`                                              | ISO 8601 date-time. Defaults to the time of the call.                                         |
@@ -143,7 +143,7 @@ updated.created; // false: the organization existed and was updated; true when t
 - `logo`: `Blob`/`File` | `TypedBlobRef` reused in the same repo (inner ref) | URL string | null
 - `location`: new data | `{ uri }` | null
 - `additionalLocations`: (new data | `{ uri }`)[] | null. Replaces the list; at most 200 new records per call.
-- `longDescription`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `longDescription`: text | `LeafletDocumentInput` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - Creates the organization when none exists (`created: true`). The result is `{ uri, cid, created }` plus `location`, `additionalLocations` and `longDescription` when the call set them. To fail when one exists, use `createOrganization`.
 - `{ uri }` values (`location`, `additionalLocations`, `longDescription`) are strong references: the SDK reads each record and pins its CID, so an unreadable one stops the call. URL strings in `logo` and `urls` are stored as given.
 - Doesn't touch `createdAt`, unknown fields, or the account's profile (`updateProfile` changes that).
@@ -167,7 +167,7 @@ updated.created; // false: the organization existed and was updated; true when t
 | `location` | `LocationInput \| { uri } \| null` | Optional. New or existing location, or `null` to clear. |
 | `additionalLocations` | `(LocationInput \| { uri })[] \| null` | Optional. Max 1000 (`200` new records per write), `[]`, or `null` to clear. |
 | `foundedDate` | `string \| null` | Optional. ISO 8601 date-time, or `null` to clear. |
-| `longDescription` | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text/document, `{ uri }` strongRef, or `null` to clear. |
+| `longDescription` | `string \| LeafletDocumentInput \| { uri } \| null` | Optional. Inline text/document, `{ uri }` strongRef, or `null` to clear. |
 | `langs` | `string[] \| null` | Optional. Up to 3 BCP-47 tags, or `null` to clear. |
 | `visibility` | `string \| null` | Optional. `public` or `unlisted`, or `null` to clear. |
 

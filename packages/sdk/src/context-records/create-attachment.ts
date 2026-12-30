@@ -2,7 +2,7 @@ import { l } from "@atproto/lex";
 import * as attachment from "@hypercerts-org/lexicon/org/hypercerts/context/attachment";
 import { optionalText } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   longDescription,
   longDescriptionReference,
   longDescriptionTransform,
@@ -51,10 +51,10 @@ export interface AttachmentInput {
   /** A summary for previews. At most 3000 characters and 300 graphemes. */
   shortDescription?: string | undefined;
   /**
-   * A long description: plain text or Markdown, a {@link LeafletDocument}, or `{ uri }` of an
-   * existing record of any type, which is read and stored as a strong reference.
+   * Plain text, Markdown or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID.
    */
-  description?: string | LeafletDocument | ExistingRecord | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | undefined;
   /** Languages of the text fields as BCP-47 tags (up to three), for example `["en"]`. */
   langs?: readonly string[] | undefined;
   /**

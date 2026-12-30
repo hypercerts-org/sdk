@@ -10,7 +10,7 @@ import {
   optionalText,
 } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
@@ -54,11 +54,10 @@ export interface UpdateFeatureInput {
   /** The new display name. At most 800 characters and 80 graphemes. Required on the record, so cannot be `null`. */
   title?: string | undefined;
   /**
-   * A new long description: plain text, a {@link LeafletDocument}, or `{ uri }` of an existing
-   * record of any type, stored as a reference to it; or `null` to clear it. As in
-   * {@link createFeature}.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID. Use `null` to clear the field.
    */
-  description?: string | LeafletDocument | ExistingRecord | null | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | null | undefined;
   /** Languages of the text fields as BCP-47 tags (up to three), or `null` to clear them. */
   langs?: readonly string[] | null | undefined;
   /**

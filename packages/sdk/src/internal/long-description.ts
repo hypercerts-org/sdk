@@ -12,7 +12,8 @@ import {
   toExistingSlot,
 } from "./slots.js";
 
-type StoredDocument = l.$Typed<linearDocument.Main>;
+/** A Leaflet document in its native lexicon form, with CIDs for embedded image references. */
+export type LeafletDocument = l.$Typed<linearDocument.Main>;
 
 /** What a lexicon value looks like as JSON. `$type` keeps its literal, so unions still narrow. */
 type JsonOf<T> = T extends Cid
@@ -28,22 +29,21 @@ type JsonOf<T> = T extends Cid
           : T;
 
 /**
- * A Leaflet document (`pub.leaflet.pages.linearDocument`): rich text in blocks. The lexicon
- * validates it.
+ * A {@link LeafletDocument} or its JSON representation, accepted by SDK write operations.
  *
  * @remarks
- * Either the lexicon's own form, or that form as JSON, as an editor or an API holds it: the CID of
- * an embedded image is then `{ $link }`. The SDK converts JSON before it writes the record.
+ * Editors and APIs can supply embedded image references as `{ $link: string }`.
+ * The SDK converts these references to CIDs before writing the document.
  */
-export type LeafletDocument = StoredDocument | JsonOf<StoredDocument>;
+export type LeafletDocumentInput = LeafletDocument | JsonOf<LeafletDocument>;
 
 /** A string or a Leaflet document as a record stores it. A document that is not JSON is unchanged. */
-export const inlineDescription = (description: string | LeafletDocument) =>
+export const inlineDescription = (description: string | LeafletDocumentInput) =>
   typeof description === "string"
     ? defs.descriptionString.build({ value: description })
-    : (jsonToLex(description as Parameters<typeof jsonToLex>[0]) as unknown as StoredDocument);
+    : (jsonToLex(description as Parameters<typeof jsonToLex>[0]) as unknown as LeafletDocument);
 
-const isLeafletDocument = (value: unknown): value is LeafletDocument =>
+const isLeafletDocumentInput = (value: unknown): value is LeafletDocumentInput =>
   typeof value === "object" &&
   value !== null &&
   "$type" in value &&
@@ -58,9 +58,9 @@ const isLeafletDocument = (value: unknown): value is LeafletDocument =>
  * organization's `longDescription`). Use it with `longDescriptionTransform` and
  * `longDescriptionReference`, which turn each of the three into the stored value.
  */
-export const longDescription = l.custom<string | LeafletDocument | ExistingRecord>(
-  (value): value is string | LeafletDocument | ExistingRecord =>
-    typeof value === "string" || isExistingRecord(value) || isLeafletDocument(value),
+export const longDescription = l.custom<string | LeafletDocumentInput | ExistingRecord>(
+  (value): value is string | LeafletDocumentInput | ExistingRecord =>
+    typeof value === "string" || isExistingRecord(value) || isLeafletDocumentInput(value),
   `must be a string, { uri } of an existing record, or a Leaflet document with $type "${linearDocument.$type}"`,
 );
 
@@ -71,7 +71,7 @@ export const longDescription = l.custom<string | LeafletDocument | ExistingRecor
  */
 export const longDescriptionTransform: FieldTransform = (_build, _field, value: string | object) =>
   Promise.resolve(
-    typeof value === "string" || isLeafletDocument(value) ? inlineDescription(value) : value,
+    typeof value === "string" || isLeafletDocumentInput(value) ? inlineDescription(value) : value,
   );
 
 /**
@@ -125,7 +125,7 @@ export function longDescriptionValue(
 ) {
   if (existing !== undefined) return strongRef.main.build(refOf(existing));
   if (description === undefined) return undefined;
-  return inlineDescription(description as string | LeafletDocument);
+  return inlineDescription(description as string | LeafletDocumentInput);
 }
 
 /**
@@ -142,7 +142,7 @@ export function patchedLongDescription(
   if (input === undefined) return current;
   if (input === null) return undefined;
   if (skipSlots) {
-    return typeof input === "string" || isLeafletDocument(input)
+    return typeof input === "string" || isLeafletDocumentInput(input)
       ? longDescriptionValue(input, undefined, noRef)
       : current;
   }

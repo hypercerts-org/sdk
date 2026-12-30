@@ -13,7 +13,7 @@ import {
   optionalText,
 } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
@@ -79,10 +79,10 @@ export interface UpdateActivityInput {
    */
   shortDescriptionFacets?: activity.Main["shortDescriptionFacets"] | null | undefined;
   /**
-   * A new long description (plain text, a {@link LeafletDocument}, or `{ uri }` of an existing
-   * record of any type), or `null` to clear it.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID. Use `null` to clear the field.
    */
-  description?: string | LeafletDocument | ExistingRecord | null | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | null | undefined;
   /** Languages as BCP-47 tags (up to three), or `null` to clear them. */
   langs?: readonly string[] | null | undefined;
   /**

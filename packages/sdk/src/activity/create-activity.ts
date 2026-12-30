@@ -22,7 +22,7 @@ import {
   weightString,
 } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   longDescription,
   longDescriptionValue,
   planLongDescription,
@@ -124,10 +124,10 @@ export interface ActivityInput {
   /** Rich-text facets (`app.bsky.richtext.facet`) of `shortDescription`, passed as given. */
   shortDescriptionFacets?: activity.Main["shortDescriptionFacets"];
   /**
-   * A long description: text or Markdown, a {@link LeafletDocument} (with its `$type`), or `{ uri }`
-   * of an existing record of any type. The SDK never creates a document record.
+   * Plain text, Markdown or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID.
    */
-  description?: string | LeafletDocument | ExistingRecord | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | undefined;
   /** Languages of the text fields as BCP-47 tags (up to three), for example `["en"]`. */
   langs?: readonly string[] | undefined;
   /**
