@@ -33,7 +33,8 @@ type JsonOf<T> = T extends Cid
  *
  * @remarks
  * Editors and APIs can supply embedded image references as `{ $link: string }`.
- * The SDK converts these references to CIDs before writing the document.
+ * The SDK converts these references to CIDs before writing the document. A document it cannot convert,
+ * such as one nested too deeply, is refused with `InvalidInputError` before anything is sent.
  */
 export type LeafletDocumentInput = LeafletDocument | JsonOf<LeafletDocument>;
 
@@ -49,6 +50,17 @@ const isLeafletDocumentInput = (value: unknown): value is LeafletDocumentInput =
   "$type" in value &&
   value.$type === linearDocument.$type;
 
+// `jsonToLex` throws a plain TypeError or, for deep nesting, a RangeError. The document comes from the
+// caller, so the schema refuses it as bad input before anything is read or uploaded.
+function isConvertible(document: LeafletDocumentInput): boolean {
+  try {
+    inlineDescription(document);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The input schema of a long description: a string, a Leaflet document with its `$type`, or `{ uri }`
  * of an existing record.
@@ -58,10 +70,17 @@ const isLeafletDocumentInput = (value: unknown): value is LeafletDocumentInput =
  * organization's `longDescription`). Use it with `longDescriptionTransform` and
  * `longDescriptionReference`, which turn each of the three into the stored value.
  */
-export const longDescription = l.custom<string | LeafletDocumentInput | ExistingRecord>(
-  (value): value is string | LeafletDocumentInput | ExistingRecord =>
-    typeof value === "string" || isExistingRecord(value) || isLeafletDocumentInput(value),
-  `must be a string, { uri } of an existing record, or a Leaflet document with $type "${linearDocument.$type}"`,
+export const longDescription = l.refine(
+  l.custom<string | LeafletDocumentInput | ExistingRecord>(
+    (value): value is string | LeafletDocumentInput | ExistingRecord =>
+      typeof value === "string" || isExistingRecord(value) || isLeafletDocumentInput(value),
+    `must be a string, { uri } of an existing record, or a Leaflet document with $type "${linearDocument.$type}"`,
+  ),
+  {
+    check: (value) => !isLeafletDocumentInput(value) || isConvertible(value),
+    message:
+      "is a Leaflet document that cannot be stored: it has a `__proto__` key, holds a value that JSON has no form for, or is nested too deeply",
+  },
 );
 
 /**

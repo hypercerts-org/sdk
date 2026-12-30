@@ -1,7 +1,7 @@
 import type { l } from "@atproto/lex";
 import type * as linearDocument from "@hypercerts-org/lexicon/pub/leaflet/pages/linearDocument";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { createSDKContext, InvalidInputError } from "./index.js";
+import { createSDKContext, InvalidInputError, type SDKContext } from "./index.js";
 import { createOrganization } from "./organization/index.js";
 import {
   createProject,
@@ -12,6 +12,7 @@ import {
 } from "./project/index.js";
 import { CID, DID } from "./test-utils/fake-pds.js";
 import { fakeRepo, writeOf } from "./test-utils/fake-repo.js";
+import { png } from "./test-utils/records.js";
 
 const text = { title: "Trees", shortDescription: "Planting trees" };
 const ORG = "did:plc:org";
@@ -103,5 +104,36 @@ describe("a Leaflet document as JSON", () => {
 
     const organization = writeOf(creates[0] ?? [], "app.certified.actor.organization");
     expect(String(imageRef(organization, "longDescription").image.ref)).toBe(CID);
+  });
+
+  // What `JSON.parse` can return for a document an application received from a browser.
+  const nested = `${'{"a":'.repeat(10_000)}1${"}".repeat(10_000)}`;
+  const unusable = (extra: string) =>
+    JSON.parse(`{"$type":"pub.leaflet.pages.linearDocument","blocks":[],${extra}}`);
+  const project = { uri: `at://${DID}/org.hypercerts.collection/3k2a4b5c6d7ef` };
+
+  describe.each([
+    ["a __proto__ key", unusable('"__proto__":{"x":1}')],
+    ["nesting too deep to convert", unusable(`"x":${nested}`)],
+    ["a value JSON cannot hold", { ...document, x: 1n }],
+  ])("with %s", (_, description) => {
+    it.each<[string, string, (context: SDKContext) => Promise<unknown>]>([
+      ["createProject", "description", (c) => createProject(c, { ...text, description })],
+      ["updateProject", "description", (c) => updateProject(c, { project, description })],
+      [
+        "createOrganization",
+        "longDescription",
+        (c) =>
+          createOrganization(c, { organization: { longDescription: description, logo: png() } }),
+      ],
+    ])("is refused by %s before any request", async (_, field, call) => {
+      const { context, requests } = fakeRepo();
+
+      const error = await call(context).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(InvalidInputError);
+      expect((error as Error).message).toContain(field);
+      expect(requests).toEqual([]);
+    });
   });
 });
