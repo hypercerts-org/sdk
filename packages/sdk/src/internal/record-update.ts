@@ -1,6 +1,6 @@
 import type { CidString, l, NsidString, RecordKeyString } from "@atproto/lex";
 import type { SDKContext } from "../context.js";
-import { RecordResolutionError, WriteRejectedError } from "../errors.js";
+import { InvalidInputError, RecordResolutionError, WriteRejectedError } from "../errors.js";
 import type { WriteOptions } from "../write-options.js";
 import {
   type BuildContext,
@@ -108,11 +108,11 @@ export function validateStoredRecord<S extends l.RecordSchema>(
  * not a Project, for example. `found` says what the record is, completing "<field>.uri points at
  * ...", and `advice` what to do instead.
  *
- * It is a `TypeError` where the input chose the record (the first read). {@link readOwnRecord}
- * reports it as `InvalidSwap` on the read after the uploads, where the record is one that passed
- * the first read: another writer changed it, so the input is not at fault.
+ * It is an `InvalidInputError` where the input chose the record (the first read). {@link
+ * readOwnRecord} reports it as `InvalidSwap` on the read after the uploads, where the record is one
+ * that passed the first read: another writer changed it, so the input is not at fault.
  */
-export class StoredRecordRefusal extends TypeError {
+export class StoredRecordRefusal extends InvalidInputError {
   constructor(
     operation: string,
     field: string,
@@ -161,8 +161,8 @@ export interface OwnRecordRead<S extends l.RecordSchema> {
 
 /**
  * Reads an existing own record, enforces `target.cid`, then validates it against `schema` and
- * `check`. A record the `check` refuses is a `TypeError` on the first read. On the re-read it is
- * `InvalidSwap`, like a changed `cid`: the first read accepted the record, so another writer
+ * `check`. A record the `check` refuses is an `InvalidInputError` on the first read. On the re-read
+ * it is `InvalidSwap`, like a changed `cid`: the first read accepted the record, so another writer
  * changed it meanwhile.
  */
 export async function readOwnRecord<S extends l.RecordSchema>(
@@ -348,7 +348,7 @@ function assertRequiredNotNull(
   if (!isInputObject(input)) return;
   for (const field of required) {
     if ((input as Record<string, unknown>)[field] === null) {
-      throw new TypeError(
+      throw new InvalidInputError(
         `${build.operation}: input.${field} cannot be null: it is required on the record. Omit it to keep the current value.`,
       );
     }

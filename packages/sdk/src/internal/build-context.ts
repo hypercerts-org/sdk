@@ -7,7 +7,7 @@ import {
   type TypedBlobRef,
 } from "@atproto/lex";
 import type { ResolvedCgsConfig, SDKContext } from "../context.js";
-import { SignatureError } from "../errors.js";
+import { InvalidInputError, SignatureError } from "../errors.js";
 import type { WriteOptions } from "../write-options.js";
 import { cgsTarget } from "./cgs-target.js";
 import { describeError, describeValue } from "./describe.js";
@@ -48,9 +48,9 @@ export interface BuildContext {
  *
  * With an API-key `cgs` context no client is needed, and `options.repo` is required.
  *
- * Throws Error when the client has no DID, TypeError when `options.repo` is not a DID, names
- * another repo and the context has no `cgs`, or is missing with an API-key context, or when
- * `options.swapCommit` is not a CID.
+ * Throws Error when the client has no DID, InvalidInputError when `options.repo` is not a DID or
+ * `options.swapCommit` is not a CID, and TypeError when the context is not set up for
+ * `options.repo`: it names another repo and there is no `cgs`, or it is missing with an API key.
  */
 export function createBuildContext(
   context: SDKContext,
@@ -99,7 +99,7 @@ function checkedSwapCommit(operation: string, value: unknown): CidString | undef
   if (value === undefined) return undefined;
   const result = cidString.safeValidate(value);
   if (result.success) return result.value as CidString;
-  throw new TypeError(
+  throw new InvalidInputError(
     `${operation}: \`swapCommit\` must be the CID of the repository's latest commit, as returned by com.atproto.sync.getLatestCommit, but received ${describeValue(value)}. Nothing was sent.`,
     { cause: result },
   );
@@ -107,7 +107,7 @@ function checkedSwapCommit(operation: string, value: unknown): CidString | undef
 
 function assertRepoDid(operation: string, repo: unknown): asserts repo is DidString {
   if (typeof repo === "string" && isDidString(repo)) return;
-  throw new TypeError(
+  throw new InvalidInputError(
     `${operation}: \`repo\` must be the DID of a repository, for example "did:plc:abc123", but received ${describeValue(repo)}. Handles are not accepted. Nothing was sent.`,
   );
 }
@@ -149,7 +149,8 @@ export function startCall<T>(
  * Checks caller data against an input schema. `field` names the data in the message, for example
  * `input` or `locations[1]`.
  *
- * Throws TypeError with the schema's message, which includes the path of the offending property.
+ * Throws InvalidInputError with the schema's message, which includes the path of the offending
+ * property.
  */
 export function parseInput<T>(
   build: BuildContext,
@@ -159,7 +160,7 @@ export function parseInput<T>(
 ): T {
   const result = schema.safeValidate(value);
   if (result.success) return result.value as T;
-  throw new TypeError(`${build.operation}: invalid ${field}: ${describeError(result)}.`, {
+  throw new InvalidInputError(`${build.operation}: invalid ${field}: ${describeError(result)}.`, {
     cause: result,
   });
 }
@@ -168,7 +169,7 @@ export function parseInput<T>(
  * Refuses the fields of `refused` in a caller's `input`, with advice, because the input schema's
  * "unknown field" message would not say why a field is not accepted or what to use instead.
  * `refused` maps each field to the advice that completes "input.<field> is not accepted: ...".
- * Call it before `parseInput`. Throws TypeError; nothing was sent.
+ * Call it before `parseInput`. Throws InvalidInputError; nothing was sent.
  */
 export function refuseFields(
   build: BuildContext,
@@ -178,7 +179,7 @@ export function refuseFields(
   if (typeof input !== "object" || input === null) return;
   for (const [field, advice] of Object.entries(refused)) {
     if (field in input) {
-      throw new TypeError(`${build.operation}: input.${field} is not accepted: ${advice}.`);
+      throw new InvalidInputError(`${build.operation}: input.${field} is not accepted: ${advice}.`);
     }
   }
 }
@@ -211,8 +212,8 @@ export function nothingWritten(afterUploads: boolean): string {
  * For operations that change a record the caller names by URI. The caller words the two
  * refusals, because what to do about each depends on the operation.
  *
- * Throws TypeError: what `parseRecordUri` throws, or the message `reject` gives for a record of
- * another collection (`reject.collection`, given that collection) or of another account
+ * Throws InvalidInputError: what `parseRecordUri` throws, or the message `reject` gives for a
+ * record of another collection (`reject.collection`, given that collection) or of another account
  * (`reject.repository`, given its DID). `reject.collection` may be a function that words the whole
  * message, or the text that completes "<field> points at ..., but " (see `assertRecordUriOfType`),
  * where `field` names the input field in that message (default `"uri"`).
@@ -229,21 +230,22 @@ export function parseOwnRecordUri(
 ) {
   const parsed = parseRecordUri(uri, build.operation);
   assertRecordUriOfType(build.operation, field, uri, [collection], reject.collection);
-  if (parsed.did !== build.did) throw new TypeError(reject.repository(parsed.did));
+  if (parsed.did !== build.did) throw new InvalidInputError(reject.repository(parsed.did));
   return parsed;
 }
 
 /**
- * The TypeError for an updated version of an existing record that its lexicon rejects. Says that no
- * record was written, so every operation that changes a record words this refusal the same way.
+ * The InvalidInputError for an updated version of an existing record that its lexicon rejects. Says
+ * that no record was written, so every operation that changes a record words this refusal the same
+ * way.
  */
 export function invalidUpdatedRecord(
   build: BuildContext,
   noun: string,
   schema: l.RecordSchema,
   cause: unknown,
-): TypeError {
-  return new TypeError(
+): InvalidInputError {
+  return new InvalidInputError(
     `${build.operation}: the updated ${noun} is not a valid ${schema.$type} record: ${describeError(cause)}. No record was written.`,
     { cause },
   );
@@ -256,8 +258,8 @@ export function invalidUpdatedRecord(
  * `createdVia` it carries signed the version that was read and is dropped, a new one is signed
  * before the CID is computed when the context has a `signer`, and the other entries stay.
  *
- * Throws TypeError (see `invalidUpdatedRecord`) when the record is not valid for its lexicon, and
- * SignatureError when the signer fails.
+ * Throws InvalidInputError (see `invalidUpdatedRecord`) when the record is not valid for its
+ * lexicon, and SignatureError when the signer fails.
  */
 export async function prepareUpdated<S extends l.RecordSchema>(
   build: BuildContext,
@@ -280,7 +282,7 @@ export async function prepareUpdated<S extends l.RecordSchema>(
  *
  * With a signer on the context, the record is signed too (see `prepareUpdate`).
  *
- * Throws TypeError, naming `field`, when the record is not valid for its lexicon, and
+ * Throws InvalidInputError, naming `field`, when the record is not valid for its lexicon, and
  * SignatureError when the signer fails.
  */
 export async function prepareChecked<S extends l.RecordSchema>(
@@ -294,7 +296,7 @@ export async function prepareChecked<S extends l.RecordSchema>(
     return await prepareRecord(build.did, schema, record, rkey, build.context.signer);
   } catch (error) {
     if (error instanceof SignatureError) throw error;
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} is not a valid ${schema.$type} record: ${describeError(error)}.`,
       { cause: error },
     );

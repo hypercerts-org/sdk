@@ -5,6 +5,7 @@ import * as measurement from "@hypercerts-org/lexicon/org/hypercerts/context/mea
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createActivity } from "../src/activity/index.js";
+import { uploadBlob } from "../src/blob/index.js";
 import {
   createAcknowledgement,
   createAttachment,
@@ -17,7 +18,7 @@ import {
   WriteRejectedError,
 } from "../src/context-records/index.js";
 import { readE2eEnv } from "./env.js";
-import { coordinates, unique } from "./fixtures.js";
+import { coordinates, PNG, unique } from "./fixtures.js";
 import { redirectPlcDirectory } from "./plc.js";
 import {
   blobIn,
@@ -113,6 +114,35 @@ describe("createAttachment", () => {
       uri: target.uri,
       cid: target.cid,
     });
+  });
+
+  it("stores a Leaflet document given as JSON, with its embedded image", async () => {
+    const image = await uploadBlob(user.context, PNG, { mimeType: "image/png" });
+    const document = {
+      $type: "pub.leaflet.pages.linearDocument" as const,
+      blocks: [
+        {
+          block: {
+            $type: "pub.leaflet.blocks.image" as const,
+            image: {
+              $type: "blob" as const,
+              ref: { $link: image.ref.toString() },
+              mimeType: image.mimeType,
+              size: image.size,
+            },
+            aspectRatio: { width: 1, height: 1 },
+          },
+        },
+      ],
+    };
+    const created = await createAttachment(user.context, {
+      title: unique("E2E attachment"),
+      description: document,
+    });
+
+    await expectStored(user.client, created);
+    // A PDS serves a blob only once a record refers to it, so the reference is a real one.
+    await expectBlobServed(user.client, user.did, image, PNG);
   });
 
   it("throws and writes nothing, not even its new location, when a subject cannot be read", async () => {

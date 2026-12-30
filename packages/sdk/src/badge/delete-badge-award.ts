@@ -7,7 +7,7 @@ export interface DeleteBadgeAwardInput {
   /**
    * The badge award record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
    * {@link AwardBadgeResult} object from {@link awardBadge}, which carries `definition` and is
-   * rejected with `TypeError`).
+   * rejected with `InvalidInputError`).
    */
   award: RecordTarget;
 }
@@ -36,7 +36,7 @@ export interface DeleteBadgeAwardInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `award.uri` is not an `app.certified.badge.award` URI in the
+ * @throws {@link InvalidInputError} If `award.uri` is not an `app.certified.badge.award` URI in the
  * repository written to, `award.cid` is not a valid CID, or `input` or `input.award` has unknown
  * fields (such as passing a full {@link AwardBadgeResult}). Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -59,7 +59,7 @@ export interface DeleteBadgeAwardInput {
  * ```ts
  * import { deleteBadgeAward } from "@hypercerts-org/sdk/badge";
  *
- * // Throws TypeError before sending anything: pass the award URI, not its definition or subject.
+ * // Throws InvalidInputError before sending anything: pass the award URI, not its definition or subject.
  * await deleteBadgeAward(context, { award: { uri: definitionUri } });
  * ```
  */

@@ -105,7 +105,7 @@ const updated = await updateLocation(context, {
 // updated: { uri, cid }
 ```
 
-- `location` is the **record** to update, `{ uri, cid? }`. The new location data goes in **`data`** (`{ string } | { uri } | { blob }`, see [the `location` value](#the-location-value)), not in `location`: `location: { string: "..." }` throws `TypeError` and says so.
+- `location` is the **record** to update, `{ uri, cid? }`. The new location data goes in **`data`** (`{ string } | { uri } | { blob }`, see [the `location` value](#the-location-value)), not in `location`: `location: { string: "..." }` throws `InvalidInputError` and says so.
 - At least one field besides `location`. `lpVersion`, `srs`, `locationType` and `data` cannot be `null`; `name` and `description` can.
 - `locationType` and `data` are checked as in `createLocation` (`country-code`, inline `geojson-point`), against the type and data the location will have: changing only `locationType` is checked against the stored data. The check runs only when the call sets `locationType` or `data`, so renaming a stored location that already breaks a rule works.
 - A `{ blob }` is uploaded after the location is read and before the write; it is not rolled back if the write fails. A `TypedBlobRef` in `{ blob }` is validated against the field's limits and reused without uploading (same-repo only). A `{ uri }` is a URL stored as given and never fetched.
@@ -138,7 +138,7 @@ await deleteLocation(context, { location: { uri: valley.uri, cid: valley.cid } }
 
 ## Choosing `locationType`
 
-Follow these conventions so indexers and other apps can read the record. The SDK enforces the first two rows and throws `TypeError` otherwise; the rest are not checked. They come from the lexicon's description and the [Location Protocol location types](https://spec.decentralizedgeo.org/specification/location-types/).
+Follow these conventions so indexers and other apps can read the record. The SDK enforces the first two rows and throws `InvalidInputError` otherwise; the rest are not checked. They come from the lexicon's description and the [Location Protocol location types](https://spec.decentralizedgeo.org/specification/location-types/).
 
 | `locationType`       | Put in `location`                                                                                   | Example                                                                      |
 | -------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -172,11 +172,11 @@ Exactly one key:
 ## Pitfalls
 
 - `location: { uri }` (external data) is not the same as a whole location `{ uri }` in `createActivity` (an existing record). `createLocation` never accepts an AT URI of a location record.
-- Passing a bare string or a GeoJSON object as `location` throws `TypeError`. Wrap it: `{ string: "..." }`, or `{ string: JSON.stringify(geojson) }`.
+- Passing a bare string or a GeoJSON object as `location` throws `InvalidInputError`. Wrap it: `{ string: "..." }`, or `{ string: JSON.stringify(geojson) }`.
 - Nothing is geocoded. Apart from `country-code` and inline `geojson-point`, `location` is not checked against `locationType`. Values outside the lexicon's known list are accepted.
 - Nothing is deduplicated: calling `createLocation` twice creates two records. Keep the returned `uri` and reuse it.
-- `updateLocation` takes the record in `location` and the new data in `data`. Putting the data in `location` throws `TypeError`.
-- A `{ blob }` needs a MIME type. A `File` the browser could not type (common for `.geojson`) throws `TypeError` ("has no MIME type") before it is uploaded; wrap it as shown in [Upload a file](#upload-a-file).
+- `updateLocation` takes the record in `location` and the new data in `data`. Putting the data in `location` throws `InvalidInputError`.
+- A `{ blob }` needs a MIME type. A `File` the browser could not type (common for `.geojson`) throws `InvalidInputError` ("has no MIME type") before it is uploaded; wrap it as shown in [Upload a file](#upload-a-file).
 - A `{ blob }` is uploaded before the write and is not rolled back if it fails; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A `{ blob }` that is a `TypedBlobRef` reuses a blob already in the target repository without uploading, after validating its MIME type and size (same-repo reuse only; no cross-repo fetch/copy; a missing blob surfaces the PDS/CGS write error).
 
 ## `LocationInput` (`app.certified.location`)

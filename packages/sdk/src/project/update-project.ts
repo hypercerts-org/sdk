@@ -17,6 +17,7 @@ import type {
   UpdateCollectionResult,
 } from "../collection/update-collection.js";
 import type { SDKContext } from "../context.js";
+import { InvalidInputError } from "../errors.js";
 import { parseInput, refuseFields } from "../internal/build-context.js";
 import { compact, strictObject } from "../internal/input.js";
 import { collectSlots } from "../internal/patch.js";
@@ -41,10 +42,10 @@ import type { ProjectActivityInput, ProjectActivityResult } from "./build-projec
  * that were between Activities, follow. When the Project had no Activities, the new ones go after
  * all the other items. To choose the whole order, replace the list with `updateCollection` `items`.
  *
- * Passing `type` or `items` throws `TypeError`. To change a Project's non-Activity items, use
- * `addCollectionItems` or `removeCollectionItems` from `@hypercerts-org/sdk/collection`. To replace
- * every item of the Project, its Activities included, pass `items` to `updateCollection` from
- * there: unlike `activities`, it replaces the whole list. `updateCollection` also changes the
+ * Passing `type` or `items` throws `InvalidInputError`. To change a Project's non-Activity items,
+ * use `addCollectionItems` or `removeCollectionItems` from `@hypercerts-org/sdk/collection`. To
+ * replace every item of the Project, its Activities included, pass `items` to `updateCollection`
+ * from there: unlike `activities`, it replaces the whole list. `updateCollection` also changes the
  * metadata of a Collection of another type.
  */
 export interface UpdateProjectInput extends Omit<UpdateCollectionInput, "collection" | "items"> {
@@ -127,7 +128,7 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
   beforeParse: (build, value) => {
     refuseFields(build, value, REFUSED_FIELDS);
     if (isInputObject(value) && (value as { activities?: unknown }).activities === null) {
-      throw new TypeError(
+      throw new InvalidInputError(
         `${build.operation}: input.activities cannot be null: pass [] to remove all Activities, or omit it to keep them.`,
       );
     }
@@ -156,12 +157,12 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * @returns The Project's URI and new CID, plus `description`, `location`, `tags` and `activities`
  *   when set.
  *
- * @throws {@link TypeError} Invalid input, `type` or `items` passed, no fields to update, a
- *   `TypedBlobRef` whose MIME type or size the field does not allow, invalid blob size/type, more than 20 tags or 1,000 activities, more than 200 records in one write,
- *   duplicate new tag keys, a URI that is not an `org.hypercerts.collection` record in the repo
- *   written to, a Collection whose `type` is not `"project"`, or a resulting record that fails
- *   lexicon validation. Input and supporting-record checks run before `avatar`/`banner` uploads;
- *   nothing is written.
+ * @throws {@link InvalidInputError} Invalid input, `type` or `items` passed, no fields to update, a
+ *   `TypedBlobRef` whose MIME type or size the field does not allow, invalid blob size/type, more
+ *   than 20 tags or 1,000 activities, more than 200 records in one write, duplicate new tag keys, a
+ *   URI that is not an `org.hypercerts.collection` record in the repo written to, a Collection
+ *   whose `type` is not `"project"`, or a resulting record that fails lexicon validation. Input and
+ *   supporting-record checks run before `avatar`/`banner` uploads; nothing is written.
  * @throws {@link RecordResolutionError} The Project, a referenced `{ uri }` record or a repository
  *   cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot read the
  *   repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`); or the
@@ -214,12 +215,13 @@ const PROJECT_PATCH_SPEC = createRecordPatchSpec({
  * create (a `{ uri }` reference that is not an Activity the Project already lists, a new Activity,
  * location or tag); a call with none of those, for example one that only changes the title or
  * reorders the listed Activities, reads once. Its `type` is checked on every read (a refusal on
- * the first is a `TypeError`, on a later one `InvalidSwap`), and so is `project.cid`, so a change
- * that lands during the uploads fails after the blobs are uploaded. Without `project.cid`, the
- * fields you did not pass (and the weights and fields of kept Activities) are taken from the last
- * read, and the check on the Project itself fails only if it changes after that read. If another
- * writer re-pins or removes an Activity that kept its stored reference, or lists one the call read
- * as not listed, while the call runs, the call fails with `InvalidSwap` and writes nothing.
+ * the first is an `InvalidInputError`, on a later one `InvalidSwap`), and so is `project.cid`, so a
+ * change that lands during the uploads fails after the blobs are uploaded. Without `project.cid`,
+ * the fields you did not pass (and the weights and fields of kept Activities) are taken from the
+ * last read, and the check on the Project itself fails only if it changes after that read. If
+ * another writer re-pins or removes an Activity that kept its stored reference, or lists one the
+ * call read as not listed, while the call runs, the call fails with `InvalidSwap` and writes
+ * nothing.
  *
  * When the call creates records in the account's own repository, the one atomic write is also
  * guarded by the repository's latest commit, so any write to the repository since then fails it

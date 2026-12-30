@@ -20,7 +20,7 @@ export interface UpdateContributorInformationInput {
   /**
    * The contributor-information record to update, as `{ uri, cid? }`, for example the
    * `{ uri, cid }` returned by {@link createContributorInformation}. An object with other fields is
-   * rejected with `TypeError`.
+   * rejected with `InvalidInputError`.
    */
   contributorInformation: RecordTarget;
   /**
@@ -54,8 +54,8 @@ export interface UpdateContributorInformationInput {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The record's URI and its new CID.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, an `image` that is not an allowed
- *   file (type or size over 5 MB), a URI that is not an
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, an `image` that is not an
+ *   allowed file (type or size over 5 MB), a URI that is not an
  *   `org.hypercerts.claim.contributorInformation` record or belongs to another repository, or a
  *   resulting record that fails lexicon validation. These checks run before the `image` upload;
  *   nothing is written.
@@ -115,7 +115,7 @@ export interface UpdateContributorInformationInput {
  * ```ts
  * import { updateContributorInformation } from "@hypercerts-org/sdk/activity";
  *
- * // Wrong: bytes wrapped in a Blob with no type cannot be uploaded, so this throws TypeError.
+ * // Wrong: bytes wrapped in a Blob with no type cannot be uploaded, so this throws InvalidInputError.
  * await updateContributorInformation(context, {
  *   contributorInformation: alice,
  *   image: new Blob([bytes]),

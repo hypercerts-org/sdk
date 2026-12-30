@@ -26,8 +26,8 @@ import { submitCreateOnly, submitWrites } from "./submit-writes.js";
  * uploads. Everything else is written with `submitWrites` in one request, after checking that no
  * new record's chosen key is taken.
  *
- * The creator throws TypeError for invalid input or more records than one write holds, and what
- * the reads and the writes throw.
+ * The creator throws InvalidInputError for invalid input or more records than one write holds, and
+ * what the reads and the writes throw.
  */
 export function creatorOf<T extends { createdAt?: string | undefined }, TResult>(
   operation: string,

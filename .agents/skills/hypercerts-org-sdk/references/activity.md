@@ -176,7 +176,7 @@ Each `usedTags` entry is a new work-scope tag or `{ uri }` of an existing one; s
 - `weight` is a positive decimal **string** (`"0.5"`), not a number. At most 100 characters. Weights don't have to add up to anything.
 - A location's `location: { uri }` is a link to external data (e.g. a GeoJSON file). That is different from a whole location given as `{ uri }`, which reuses an existing location record.
 - Dates are ISO 8601 date-times (`"2024-03-01T00:00:00Z"`), not bare dates. `endDate` must not be before `startDate`.
-- A `description` is a string, a Leaflet document (it needs its `$type`, `"pub.leaflet.pages.linearDocument"`) or `{ uri }` of an existing record of any type. A `{ uri }` is read once and stored as a strong reference; the SDK never creates the document record, and a handle instead of a DID throws a `TypeError`.
+- A `description` is a string, a Leaflet document (it needs its `$type`, `"pub.leaflet.pages.linearDocument"`; in the lexicon's own form or as JSON) or `{ uri }` of an existing record of any type. A `{ uri }` is read once and stored as a strong reference; the SDK never creates the document record, and a handle instead of a DID throws an `InvalidInputError`.
 
 ## Field reference
 
@@ -189,7 +189,7 @@ Dates are ISO 8601 date-times. `createdAt` is optional on every record and defau
 | `title`                  | `string`                               | Required. Max 256 chars.                                                                      |
 | `shortDescription`       | `string`                               | Required. Max 300 chars.                                                                      |
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[]`            | Rich-text facets of `shortDescription`, passed as given.                                      |
-| `description`            | `string \| LeafletDocument \| { uri }` | Plain text or Markdown, a Leaflet document, or an existing record as a strong reference.      |
+| `description`            | `string \| LeafletDocumentInput \| { uri }` | Plain text or Markdown, a Leaflet document, or an existing record as a strong reference.      |
 | `langs`                  | `string[]`                             | BCP-47 tags of the text's languages, up to 3. Usually one; more only for mixed-language text. |
 | `image`                  | `Blob \| TypedBlobRef \| string`       | JPEG/PNG/WebP up to 5 MB (uploaded), a `TypedBlobRef` reused in the same repo (pass inner ref, e.g. `other.image.image`), or a URL. |
 | `workScope`              | `string \| CelWorkScopeInput`          | Free-form, or a CEL scope (see below).                                                        |
@@ -251,11 +251,11 @@ const updated = await updateActivity(context, {
 ```
 
 - At least one field besides `activity`. `title` and `shortDescription` can't be `null`.
-- `activity`: `{ uri, cid? }`, not the whole result of `createActivity` (`TypeError`).
+- `activity`: `{ uri, cid? }`, not the whole result of `createActivity` (`InvalidInputError`).
 - `shortDescription`: changing it drops the old `shortDescriptionFacets`. Facets given without it point into the stored summary: if that changes during an upload, the update fails (`InvalidSwap`).
 - `startDate`, `endDate`: ISO 8601 | null. `endDate` can't be before `startDate`, stored dates included.
-- `image`: `Blob`/`File` (JPEG/PNG/WebP, up to 5 MB) | `TypedBlobRef` reused in the same repo (pass the inner ref) | URL string | null. A `TypedBlobRef` is validated against the image limits before the write; invalid MIME/size throws `TypeError`, a missing blob surfaces the PDS/CGS write error, and no cross-repo fetch/copy is attempted.
-- `description`: text | `LeafletDocument` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
+- `image`: `Blob`/`File` (JPEG/PNG/WebP, up to 5 MB) | `TypedBlobRef` reused in the same repo (pass the inner ref) | URL string | null. A `TypedBlobRef` is validated against the image limits before the write; invalid MIME/size throws `InvalidInputError`, a missing blob surfaces the PDS/CGS write error, and no cross-repo fetch/copy is attempted.
+- `description`: text | `LeafletDocumentInput` | `{ uri }` | null. `{ uri }` names an existing record; never data for a new one.
 - `workScope`: string | `{ expression, usedTags, version?, createdAt? }` | null. `usedTags` entries: new work-scope tag | `{ uri }`.
 - `rights`: new data | `{ uri }` | null
 - `locations`: (new data | `{ uri }`)[] | null. Replaces the list; `[]` stores an empty list, only `null` removes the field.
@@ -276,7 +276,7 @@ const updated = await updateActivity(context, {
 | `title`                  | `string`                               | Optional. Max 256 chars; cannot be `null`.                                                                    |
 | `shortDescription`       | `string`                               | Optional. Max 3000 chars and 300 graphemes; cannot be `null`.                                                 |
 | `shortDescriptionFacets` | `app.bsky.richtext.facet[] \| null`    | Optional. Cleared automatically if `shortDescription` changes and you pass none.                              |
-| `description`            | `string \| LeafletDocument \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
+| `description`            | `string \| LeafletDocumentInput \| { uri } \| null` | Optional. Inline text or document, `{ uri }` strong reference, or `null` to clear.                  |
 | `langs`                  | `string[] \| null`                     | Optional. Up to 3 BCP-47 tags, or `null` to clear.                                                            |
 | `image`                  | `Blob \| TypedBlobRef \| string \| null` | Optional. Uploaded JPEG/PNG/WebP up to 5 MB, a `TypedBlobRef` reused in the same repo (inner ref), a URL stored as is, or `null` to clear. |
 | `workScope`              | `string \| CelWorkScopeInput \| null`  | Optional. Free-form string or a CEL scope, or `null` to clear.                                                |
@@ -298,9 +298,9 @@ await deleteActivity(context, { activity: { uri, cid } }); // `cid` optional: gu
 ```
 
 - Deletes only the Activity record; supporting records and Projects/Collections pointing at it are untouched.
-- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createActivity`: `{ activity: created }` throws `TypeError` because the result has more fields than `uri` and `cid`.
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole result of `createActivity`: `{ activity: created }` throws `InvalidInputError` because the result has more fields than `uri` and `cid`.
 - Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
-- Passing a URI of another collection or another repository throws `TypeError` before anything is sent.
+- Passing a URI of another collection or another repository throws `InvalidInputError` before anything is sent.
 
 ## Updating and deleting supporting records
 
@@ -338,10 +338,10 @@ await deleteContribution(context, { contribution: { uri: details.uri } });
 ```
 
 - Updates are partial, like `updateActivity`: omitted fields keep their value, `null` clears an optional field, and `createdAt` and unknown stored fields are never changed. At least one field besides the target is required.
-- `updateRights`: `rightsName`, `rightsType` and `rightsDescription` are required on the record, so `null` throws `TypeError`; only `attachment` can be `null`.
-- `updateContribution`: the resulting `endDate` cannot be before the resulting `startDate`, the stored one included. Moving only one date past the stored other one throws `TypeError`: pass both, or `null` for the one in the way.
-- `{ uri, cid }`, not a whole create result with other fields (`TypeError`). `createRights`, `createContribution` and `createContributorInformation` return exactly `{ uri, cid }`, so they can be passed as they are.
-- A URI of another collection or another repository throws `TypeError` before anything is sent. With `{ repo: orgDid }` (through CGS) the URI must be in that organization's repository.
+- `updateRights`: `rightsName`, `rightsType` and `rightsDescription` are required on the record, so `null` throws `InvalidInputError`; only `attachment` can be `null`.
+- `updateContribution`: the resulting `endDate` cannot be before the resulting `startDate`, the stored one included. Moving only one date past the stored other one throws `InvalidInputError`: pass both, or `null` for the one in the way.
+- `{ uri, cid }`, not a whole create result with other fields (`InvalidInputError`). `createRights`, `createContribution` and `createContributorInformation` return exactly `{ uri, cid }`, so they can be passed as they are.
+- A URI of another collection or another repository throws `InvalidInputError` before anything is sent. With `{ repo: orgDid }` (through CGS) the URI must be in that organization's repository.
 - None of the three records holds a strong reference, so the SDK reads and writes nothing but the record: one read, then one `putRecord` guarded by `swapRecord`. `identifier` (a DID or profile URI) is a plain value, stored as given and never looked up. A URL in `image` or `attachment` is stored as given and never fetched.
 - **Activities that point at the record are not touched.** An Activity stores the CID it pinned, so after an update it still holds the old version's CID, and after a delete it points at a record that is gone. The SDK does not look for Activities that use the record. Editing a shared rights record changes it for every Activity that uses it. To point one Activity at other records, or to drop the reference, call `updateActivity` (`rights: null`, or the `contributors` it should have).
 - A file in `image` or `attachment` is uploaded before the write and not rolled back if the write fails; a delete does not remove it, and a PDS usually drops blobs that no record uses.

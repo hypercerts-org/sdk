@@ -99,7 +99,7 @@ try {
 
 - Two simultaneous `createProfile` calls can't overwrite each other: one creates, the other throws `ProfileAlreadyExistsError`. This relies on `swapRecord: null` and was verified against the reference PDS only.
 - For `createProfile`, an avatar or banner `Blob` is uploaded before the write and is not rolled back if it fails, including because the profile already exists; see [Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write). A `TypedBlobRef` avatar/banner reuses a blob that must already exist in the target repo, is validated against the image limits, and skips the upload (same-repo reuse only; pass the inner ref).
-- For `createProfile`, an image that is not JPEG, PNG or WebP throws `TypeError` before anything is uploaded; other lexicon errors (such as more than three `langs`) are found only after the images are uploaded. (`updateProfile` validates scalar fields and checks `profile.cid`, if given, before uploading blobs, and checks it again before the write.)
+- For `createProfile`, an image that is not JPEG, PNG or WebP throws `InvalidInputError` before anything is uploaded; other lexicon errors (such as more than three `langs`) are found only after the images are uploaded. (`updateProfile` validates scalar fields and checks `profile.cid`, if given, before uploading blobs, and checks it again before the write.)
 
 ## `ProfileInput` (`app.certified.actor.profile`)
 
@@ -133,7 +133,7 @@ const updated = await updateProfile(context, {
 updated.created; // false: the profile existed and was updated; true when the call created it at `self`
 ```
 
-- At least one field besides `profile` (`{}` or `{ profile }` alone throws `TypeError`).
+- At least one field besides `profile` (`{}` or `{ profile }` alone throws `InvalidInputError`).
 - `profile`: `{ cid }` only | omitted. Not `{ uri }`: the profile is always `self` in your repo.
 - `displayName`, `description`, `pronouns`, `langs`, `website`: value | null (limits in the table)
 - `avatar`, `banner`: `Blob`/`File` | `TypedBlobRef` reused in the same repo (pass the inner ref) | URL string | null
@@ -170,7 +170,7 @@ await deleteProfile(context, undefined, { repo: orgDid }); // an organization's 
 ```
 
 - Deletes only the profile record. The account, its organization record (`deleteOrganization`), its other records and, with `{ repo }`, the group and its members stay. A new profile can be created afterwards with `createProfile`.
-- `profile`: `{ cid }` only | omitted. Not `{ uri }`: the profile is always `self` in the repository written to. Pass `{ profile: { cid: created.cid } }`, not `{ profile: created }`: that type-checks, then throws `TypeError` because the create or update result has a `uri`.
+- `profile`: `{ cid }` only | omitted. Not `{ uri }`: the profile is always `self` in the repository written to. Pass `{ profile: { cid: created.cid } }`, not `{ profile: created }`: that type-checks, then throws `InvalidInputError` because the create or update result has a `uri`.
 - With `profile.cid`: fails (`InvalidSwap`) if the stored profile has another CID, and the profile stays. A stale `cid` fails while the profile exists (if it is already gone, the delete succeeds): read the profile for its current CID, or leave `profile` out. Without it the profile is deleted whatever its version.
 - Nothing is read first, and nothing that references the profile is checked. Blobs it pointed at are not touched.
 - Idempotent if already gone, with or without `cid`. After `WriteOutcomeUnknownError`, repeat only with `cid`: without it, a repeat also deletes a new profile another writer created at `self` since. Read it with `com.atproto.repo.getRecord` first and pass its `cid` only if you mean to delete that version.

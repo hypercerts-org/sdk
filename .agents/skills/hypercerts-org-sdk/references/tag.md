@@ -31,7 +31,7 @@ try {
 }
 ```
 
-- Without `rkey`, the record key is `<category>.<key>` exactly as given; a supplied `rkey` replaces the record key while the tag's `category` and `key` fields stay unchanged. No lowercasing or trimming. Both parts must be record keys **without dots** (a dot is a `TypeError`).
+- Without `rkey`, the record key is `<category>.<key>` exactly as given; a supplied `rkey` replaces the record key while the tag's `category` and `key` fields stay unchanged. No lowercasing or trimming. Both parts must be record keys **without dots** (a dot is an `InvalidInputError`).
 - It only creates. A taken key throws `RecordAlreadyExistsError` and changes nothing; an identical keyed retry on the reference PDS (same content/CID) is a harmless no-op returning the existing record instead. To change a tag, use [`updateVocabularyTag`](#updatevocabularytag).
 - Only this tag (no new nested tags): `putRecord` with `swapRecord: null`, race-safe, checked against the reference PDS only. An OAuth session needs **both** `create` and `update` on `org.hypercerts.vocab.tag` (for example `repo:org.hypercerts.vocab.tag?action=create&action=update`); with only `create` the PDS answers 403 and you get `WriteRejectedError`.
 - With new nested tags: one `applyWrites`, after the SDK has read each new key and found none taken. Only `create` is needed.
@@ -70,9 +70,9 @@ const updated = await updateVocabularyTag(context, {
 ```
 
 - At least one field besides `tag`. `name` and `status` cannot be `null`; `description`, `aliases`, `sameAs`, `referenceDocument`, `broader` and `supersededBy` can.
-- `category` and `key` cannot change on an existing tag: passing them throws `TypeError` (its record key is fixed at update time; by default it is `<category>.<key>`, or the `rkey` supplied when it was created). To rename a term, create the tag under its new key with `createVocabularyTag` and set `supersededBy` on the old one.
+- `category` and `key` cannot change on an existing tag: passing them throws `InvalidInputError` (its record key is fixed at update time; by default it is `<category>.<key>`, or the `rkey` supplied when it was created). To rename a term, create the tag under its new key with `createVocabularyTag` and set `supersededBy` on the old one.
 - `broader` replaces the whole list (at most 20): pass the tags to keep too. `[]` stores an empty list; only `null` removes the field.
-- `broader` and `supersededBy` are **strong references**: an existing `{ uri }` is read and its CID pinned (an unreadable one stops the call), and a new tag is created in the same write. A tag cannot point at itself (`TypeError`). `sameAs` URIs and a `referenceDocument` URL are plain strings, stored as given and never looked up.
+- `broader` and `supersededBy` are **strong references**: an existing `{ uri }` is read and its CID pinned (an unreadable one stops the call), and a new tag is created in the same write. A tag cannot point at itself (`InvalidInputError`). `sameAs` URIs and a `referenceDocument` URL are plain strings, stored as given and never looked up.
 - `referenceDocument`: a `Blob`/`File` (up to 10 MB, uploaded before the write, not rolled back if it fails), a `TypedBlobRef` reused in the same repo without uploading (validated against the field's limits; pass the inner ref; no cross-repo fetch/copy), a URL string, or `null`.
 - Records that point at the tag (features, attachments, collections, projects, other tags) are not changed and not re-pinned: they keep the CID of the version they pinned. The SDK does not check that a `deprecated` tag has a `supersededBy`.
 - With `tag.cid`: fails (`InvalidSwap`) unless the tag is that version, even if it changes during a `referenceDocument` upload; the uploaded blob stays ([Uploads are not part of the atomic write](../SKILL.md#uploads-are-not-part-of-the-atomic-write)). A stale `cid` always fails: pass the current one, or none.
@@ -108,7 +108,7 @@ const updated = await updateWorkScopeTag(context, {
 ```
 
 - At least one field besides `tag`. Only `name` cannot be `null`.
-- `key` cannot change: CEL expressions name the tag by it, so a record with another key would no longer match the expressions written for it. Passing it throws `TypeError`. To rename a scope, create the tag under its new key and set `supersededBy` on the old one.
+- `key` cannot change: CEL expressions name the tag by it, so a record with another key would no longer match the expressions written for it. Passing it throws `InvalidInputError`. To rename a scope, create the tag under its new key and set `supersededBy` on the old one.
 - `parent` and `supersededBy` are **strong references**, as `broader` and `supersededBy` of a vocabulary tag are, and cannot be the tag itself. Everything else works as in `updateVocabularyTag`.
 - Activities that list the tag in the `usedTags` of their work scope are not changed and not re-pinned.
 
@@ -129,10 +129,10 @@ await deleteVocabularyTag(context, { tag: { uri: mangrove.uri, cid: mangrove.cid
 await deleteWorkScopeTag(context, { tag: { uri: scope.uri, cid: scope.cid } });
 ```
 
-- Both take `{ tag: { uri, cid? } }`; each accepts only its own collection, so a work-scope URI passed to `deleteVocabularyTag` throws `TypeError`.
+- Both take `{ tag: { uri, cid? } }`; each accepts only its own collection, so a work-scope URI passed to `deleteVocabularyTag` throws `InvalidInputError`.
 - Deletes only the tag record. Nothing is checked about who uses it: features, attachments, collections, activities and other tags that point at it are left as they are, and their strong references no longer resolve. To retire a tag but keep references working, set `status: "deprecated"` with `updateVocabularyTag` or `updateWorkScopeTag` instead.
 - A deleted vocabulary tag's record key (by default `<category>.<key>`, or the supplied `rkey`) is free again.
-- Pass `{ uri: created.uri, cid: created.cid }`, not the whole create result: `{ tag: created }` throws `TypeError` when the result has `broader`, `parent` or `supersededBy` (it has them when the input had them).
+- Pass `{ uri: created.uri, cid: created.cid }`, not the whole create result: `{ tag: created }` throws `InvalidInputError` when the result has `broader`, `parent` or `supersededBy` (it has them when the input had them).
 - Idempotent if the record is already gone; safe to repeat after `WriteOutcomeUnknownError`.
 
 ## Relationships
@@ -144,7 +144,7 @@ Every field that points at a record takes either the fields of a new record or `
 | Vocabulary tag | `broader[]`, `supersededBy` | vocabulary tags |
 | Work-scope tag | `parent`, `supersededBy`    | work-scope tags |
 
-The result is `{ uri, cid }` of the new tag, with no `created` (the tag is always new), plus the results for the tags it points at. New records nest to any depth, and the result mirrors the input (`result.broader[0].broader[0]`); each nested entry is `{ uri, cid, created }`, with `created: false` for an existing `{ uri }`. An existing `{ uri }` must be of the right collection (a work-scope tag is not a vocabulary tag) and use a DID, or the call throws a `TypeError` naming the field. Order is kept and nothing is deduplicated. More than 200 new records in one call is a `TypeError` (the reference PDS's `applyWrites` limit); the SDK does not split it.
+The result is `{ uri, cid }` of the new tag, with no `created` (the tag is always new), plus the results for the tags it points at. New records nest to any depth, and the result mirrors the input (`result.broader[0].broader[0]`); each nested entry is `{ uri, cid, created }`, with `created: false` for an existing `{ uri }`. An existing `{ uri }` must be of the right collection (a work-scope tag is not a vocabulary tag) and use a DID, or the call throws an `InvalidInputError` naming the field. Order is kept and nothing is deduplicated. More than 200 new records in one call is an `InvalidInputError` (the reference PDS's `applyWrites` limit); the SDK does not split it.
 
 ## Pitfalls
 

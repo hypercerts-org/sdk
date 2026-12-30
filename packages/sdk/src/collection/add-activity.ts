@@ -74,11 +74,12 @@ type AddActivityResult = StrongRef & {
  *    with `swapRecord`, which other writes to the account do not fail.
  *
  * The reads are `readOwnCollection`'s, as in `addCollectionItems`: a `cid` the caller pinned is
- * checked on both, and a Collection the operation refuses is a TypeError on the first and
+ * checked on both, and a Collection the operation refuses is an InvalidInputError on the first and
  * `InvalidSwap` on the second. The write is `submitCollectionUpdate`'s.
  *
- * Throws TypeError for input the caller must change, Error for a Collection that cannot take the
- * item, RecordResolutionError for anything unreadable, and what `submitCollectionUpdate` throws.
+ * Throws InvalidInputError for input the caller must change, Error for a Collection that cannot
+ * take the item, RecordResolutionError for anything unreadable, and what `submitCollectionUpdate`
+ * throws.
  *
  * The second read of step 4 is checked for a listed Activity again, as `addCollectionItems` does,
  * because another writer may have added it since the first read; the call then writes nothing, but

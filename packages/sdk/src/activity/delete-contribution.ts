@@ -9,7 +9,8 @@ import type { RecordTarget } from "../internal/record-target.js";
 export interface DeleteContributionInput {
   /**
    * The contribution record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }`, as returned
-   * by {@link createContribution}; an object with other fields is rejected with `TypeError`.
+   * by {@link createContribution}; an object with other fields is rejected with
+   * `InvalidInputError`.
    */
   contribution: RecordTarget;
 }
@@ -38,9 +39,9 @@ export interface DeleteContributionInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `contribution.uri` is not an `org.hypercerts.claim.contribution` URI
- * in the repository written to, `contribution.cid` is not a valid CID, or `input` or
- * `input.contribution` has unknown fields. Nothing was sent.
+ * @throws {@link InvalidInputError} If `contribution.uri` is not an
+ * `org.hypercerts.claim.contribution` URI in the repository written to, `contribution.cid` is not a
+ * valid CID, or `input` or `input.contribution` has unknown fields. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -62,7 +63,7 @@ export interface DeleteContributionInput {
  * import { deleteContribution } from "@hypercerts-org/sdk/activity";
  *
  * // Wrong: `alice` came from createContributorInformation, so this is the URI of a
- * // contributor-information record and throws TypeError.
+ * // contributor-information record and throws InvalidInputError.
  * await deleteContribution(context, { contribution: { uri: alice.uri } });
  *
  * // Right: pass the URI of the contribution record, as createContribution returned it.

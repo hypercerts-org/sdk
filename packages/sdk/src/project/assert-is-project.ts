@@ -1,8 +1,9 @@
 import { StoredRecordRefusal } from "../internal/record-update.js";
 
 /**
- * Throws `TypeError` unless a Collection's `type` is `"project"`. Shared by the Project operations
- * that take a `project` URI, so they refuse a favorites list or a portfolio in the same words.
+ * Throws `InvalidInputError` unless a Collection's `type` is `"project"`. Shared by the Project
+ * operations that take a `project` URI, so they refuse a favorites list or a portfolio in the same
+ * words.
  *
  * `field` names the input field that holds the URI, for example `input.project`. `instead` names
  * what the caller can use for a Collection of any type: the verb for "To <verb> any Collection"

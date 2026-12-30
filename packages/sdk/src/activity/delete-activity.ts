@@ -7,7 +7,7 @@ export interface DeleteActivityInput {
   /**
    * The activity record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
    * {@link CreateActivityResult} object from {@link createActivity}, which carries extra fields
-   * and is rejected with `TypeError`).
+   * and is rejected with `InvalidInputError`).
    */
   activity: RecordTarget;
 }
@@ -35,9 +35,9 @@ export interface DeleteActivityInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `activity.uri` is not an `org.hypercerts.claim.activity` URI in the
- * repository written to, `activity.cid` is not a valid CID, or `input` or `input.activity` has
- * unknown fields (such as passing a full {@link CreateActivityResult}). Nothing was sent.
+ * @throws {@link InvalidInputError} If `activity.uri` is not an `org.hypercerts.claim.activity` URI
+ * in the repository written to, `activity.cid` is not a valid CID, or `input` or `input.activity`
+ * has unknown fields (such as passing a full {@link CreateActivityResult}). Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -58,7 +58,7 @@ export interface DeleteActivityInput {
  * ```ts
  * import { deleteActivity } from "@hypercerts-org/sdk/activity";
  *
- * // Wrong: `created` has more fields than `{ uri, cid }`, so this throws TypeError.
+ * // Wrong: `created` has more fields than `{ uri, cid }`, so this throws InvalidInputError.
  * await deleteActivity(context, { activity: created });
  *
  * // Right: pass only the URI and CID.

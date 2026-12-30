@@ -35,7 +35,7 @@ export interface RemoveCollectionItemsInput {
    * one item is required.
    *
    * Pass `{ uri: item.itemIdentifier.uri }` — objects with extra fields such as `{ uri, cid }` are
-   * rejected with `TypeError`. URIs are matched directly against the Collection's stored
+   * rejected with `InvalidInputError`. URIs are matched directly against the Collection's stored
    * `itemIdentifier.uri` values without fetching the referenced records. Every matching entry is
    * removed; URIs not present are ignored, and if none match nothing is written (`removed: 0`).
    */
@@ -67,9 +67,9 @@ export interface RemoveCollectionItemsResult extends StrongRef {
  * @returns The Collection's URI and CID, and how many item entries were removed (`0` when none
  *   matched, in which case no write is sent).
  *
- * @throws {@link TypeError} Invalid input, empty `items`, an item URI that is not an AT-URI, extra fields on an
- *   item (such as `{ uri, cid }`), or a Collection URI of another lexicon or repository. Nothing is
- *   written.
+ * @throws {@link InvalidInputError} Invalid input, empty `items`, an item URI that is not an
+ *   AT-URI, extra fields on an item (such as `{ uri, cid }`), or a Collection URI of another
+ *   lexicon or repository. Nothing is written.
  * @throws {@link RecordResolutionError} The Collection cannot be read (`reason: "not_found"`,
  *   `"invalid"`, or `"unavailable"`), or the stored Collection is not a valid
  *   `org.hypercerts.collection` record (`reason: "invalid"`). Nothing was written.

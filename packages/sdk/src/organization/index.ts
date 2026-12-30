@@ -4,6 +4,7 @@
 // errors a write can end with.
 export type { ProfileInput } from "../actor/create-profile.js";
 export {
+  InvalidInputError,
   RecordAlreadyExistsError,
   RecordResolutionError,
   type RecordResolutionReason,
@@ -14,7 +15,7 @@ export {
   WriteRejectedError,
   WriteResultMismatchError,
 } from "../errors.js";
-export type { LeafletDocument } from "../internal/long-description.js";
+export type { LeafletDocument, LeafletDocumentInput } from "../internal/long-description.js";
 export type { StrongRef } from "../internal/resolve-record-ref.js";
 export type { ExistingRecord, SupportingRecordRef } from "../internal/slots.js";
 export type { LocationInput } from "../location/create-location.js";

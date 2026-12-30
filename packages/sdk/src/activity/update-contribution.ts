@@ -18,7 +18,7 @@ import type { WriteOptions } from "../write-options.js";
 export interface UpdateContributionInput {
   /**
    * The contribution to update, as `{ uri, cid? }`, for example the `{ uri, cid }` returned by
-   * {@link createContribution}. An object with other fields is rejected with `TypeError`.
+   * {@link createContribution}. An object with other fields is rejected with `InvalidInputError`.
    */
   contribution: RecordTarget;
   /** The contributor's new role or title (at most 100 characters), or `null` to clear it. */
@@ -51,7 +51,7 @@ export interface UpdateContributionInput {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The contribution's URI and its new CID.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, an `endDate` before the
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, an `endDate` before the
  *   resulting `startDate` (the stored date included), a URI that is not an
  *   `org.hypercerts.claim.contribution` record or belongs to another repository, or a resulting
  *   record that fails lexicon validation. Nothing was written.
@@ -101,7 +101,7 @@ export interface UpdateContributionInput {
  * ```ts
  * import { updateContribution } from "@hypercerts-org/sdk/activity";
  *
- * // Wrong: the stored startDate is 2024-03-01, so this endDate is before it and throws TypeError.
+ * // Wrong: the stored startDate is 2024-03-01, so this endDate is before it and throws InvalidInputError.
  * await updateContribution(context, {
  *   contribution: details,
  *   endDate: "2024-02-01T00:00:00Z",

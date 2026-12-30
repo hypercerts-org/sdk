@@ -47,7 +47,7 @@ const OPERATION = "createCollection";
  *
  * A new tag's record key is `<category>.<key>`, so the SDK checks first that no such tag exists and
  * throws {@link RecordAlreadyExistsError} if one does; use the existing tag's `uri` instead. Two
- * new tags with the same key in one call are a `TypeError`.
+ * new tags with the same key in one call are an `InvalidInputError`.
  *
  * Order: validate input, count records, read existing records and tag keys, upload blobs, build,
  * write. Input, media-limit and read errors stop before any upload; a lexicon rule that rejects a
@@ -59,10 +59,10 @@ const OPERATION = "createCollection";
  *
  * The Collection's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. A
  * Collection's lexicon key rule is `tid`, so a supplied key must be a valid TID; nested records
- * (items, tags, locations) keep their own keys. An invalid key throws `TypeError` before any
- * request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
- * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while
- * the record at that key exists (see {@link CreateOptions}).
+ * (items, tags, locations) keep their own keys. An invalid key throws `InvalidInputError` before
+ * any request; a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing
+ * record. With a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe
+ * while the record at that key exists (see {@link CreateOptions}).
  *
  * To change an existing Collection's metadata or items, use {@link updateCollection},
  * {@link addCollectionItems}, {@link removeCollectionItems} or {@link addActivityToCollection}.
@@ -75,9 +75,9 @@ const OPERATION = "createCollection";
  *   `{ rkey }`: the Collection's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Collection's URI and CID, and what was created or reused for its location, tags
  * and items, in input order. See {@link CreateCollectionResult}.
- * @throws {@link TypeError} If `input` has an unknown field, an item that is not exactly one of
- * the four choices, a malformed or handle-based `{ uri }` (or a `location` or `tag` URI of the
- * wrong type), a `description` that is none of the three forms, an invalid weight, an invalid
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an item that is not exactly
+ * one of the four choices, a malformed or handle-based `{ uri }` (or a `location` or `tag` URI of
+ * the wrong type), a `description` that is none of the three forms, an invalid weight, an invalid
  * `rkey`, a nested record that is invalid, more new records than one write holds, or any value the
  * lexicons do not allow. The message names the field. Nothing was written.
  * @throws {@link RecordResolutionError} If an existing record the input points at cannot be read,
@@ -155,7 +155,7 @@ const OPERATION = "createCollection";
  * const collection = await createCollection(
  *   context,
  *   { title: "Bhutan programmes" },
- *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws TypeError
+ *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws InvalidInputError
  * );
  * console.log(collection.uri); // at://<did>/org.hypercerts.collection/3k2a4b5c6d7ef
  * ```
@@ -166,7 +166,7 @@ const OPERATION = "createCollection";
  *
  * await createCollection(context, {
  *   title: "Portfolio",
- *   // TypeError: an item is { activity }, { feature }, { collection } or { uri }
+ *   // InvalidInputError: an item is { activity }, { feature }, { collection } or { uri }
  *   items: [{ title: "Reforestation", shortDescription: "Planting trees." } as never],
  * });
  * ```

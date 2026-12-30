@@ -67,8 +67,8 @@ export interface UploadBlobOptions {
  * @param options - The content's MIME type, and optionally `repo`, the DID of an organization to upload
  * to through the Certified Group Service. See {@link UploadBlobOptions}.
  * @returns The {@link TypedBlobRef} for the uploaded content: its CID (`ref`), `mimeType` and `size`.
- * @throws {@link TypeError} If `data` is not a `Blob`, `Uint8Array` or `ArrayBuffer`, or if no MIME
- * type is given or derivable, or it is not of the form `type/subtype`.
+ * @throws {@link InvalidInputError} If `data` is not a `Blob`, `Uint8Array` or `ArrayBuffer`, or if
+ * no MIME type is given or derivable, or it is not of the form `type/subtype`.
  * @throws {@link ServiceAuthError} For organization uploads through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the upload fails, for example because the client is not authenticated,
@@ -95,7 +95,7 @@ export interface UploadBlobOptions {
  *
  * @example Bytes without a MIME type throw
  * ```ts
- * await uploadBlob(context, bytes); // TypeError: pass `{ mimeType }`
+ * await uploadBlob(context, bytes); // InvalidInputError: pass `{ mimeType }`
  * ```
  */
 export async function uploadBlob(

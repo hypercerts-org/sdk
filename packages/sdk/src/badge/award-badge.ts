@@ -1,6 +1,7 @@
 import { type DatetimeString, l, type UriString } from "@atproto/lex";
 import * as award from "@hypercerts-org/lexicon/app/certified/badge/award";
 import type { SDKContext } from "../context.js";
+import { InvalidInputError } from "../errors.js";
 import { type BuildContext, prepareChecked, startCall } from "../internal/build-context.js";
 import { RKEY_RETRY_SAFE_REASON } from "../internal/create-record.js";
 import { compact, endsBeforeStart, optionalText, strictObject } from "../internal/input.js";
@@ -103,7 +104,7 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
   const start = validFrom ?? createdAt ?? build.createdAt;
   if (!endsBeforeStart({ startDate: start, endDate: validUntil })) return;
   const startsAt = describeStart(start, input);
-  throw new TypeError(
+  throw new InvalidInputError(
     `${build.operation}: validUntil (${validUntil}) is earlier than ${startsAt}, so the badge would end before it starts. Nothing was written.`,
   );
 }
@@ -137,10 +138,10 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  *
  * The award's record key is a new TID chosen by the SDK, or `options.rkey` when supplied. An
  * award's lexicon key rule is `tid`, so a supplied key must be a valid TID; a new definition created
- * in the same call keeps its own key. An invalid key throws `TypeError` before any request; a taken
- * key throws {@link RecordAlreadyExistsError} without overwriting the existing award. With a
- * supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while the record at
- * that key exists (see {@link CreateOptions}). On your own repository, an `awardBadge` call with
+ * in the same call keeps its own key. An invalid key throws `InvalidInputError` before any request;
+ * a taken key throws {@link RecordAlreadyExistsError} without overwriting the existing award. With
+ * a supplied `rkey`, calling again after {@link WriteOutcomeUnknownError} is safe while the record
+ * at that key exists (see {@link CreateOptions}). On your own repository, an `awardBadge` call with
  * `rkey` and an existing definition uses `putRecord`, so the OAuth session also needs `update` on
  * `app.certified.badge.award`.
  *
@@ -164,11 +165,11 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  *   `{ rkey }`: the award's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The award's URI and CID at the top, and the definition's beside them, with whether this call created it. See
  * {@link AwardBadgeResult}.
- * @throws {@link TypeError} If `input` has an unknown field; `subject` is neither `{ did }` nor
- * `{ uri }` of a record; `definition` mixes `{ uri }` with other fields, points at another type of
- * record, or is invalid as a new definition; `validUntil` is before its start; `rkey` is invalid;
- * or a value is not allowed by the lexicons. Nothing was written. An icon may already have been
- * uploaded when a lexicon rule rejects the award or the new definition.
+ * @throws {@link InvalidInputError} If `input` has an unknown field; `subject` is neither `{ did }`
+ * nor `{ uri }` of a record; `definition` mixes `{ uri }` with other fields, points at another type
+ * of record, or is invalid as a new definition; `validUntil` is before its start; `rkey` is
+ * invalid; or a value is not allowed by the lexicons. Nothing was written. An icon may already have
+ * been uploaded when a lexicon rule rejects the award or the new definition.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an
@@ -215,7 +216,7 @@ function assertValidityRange(build: BuildContext, input: l.InferOutput<typeof aw
  * const award = await awardBadge(
  *   context,
  *   { definition: { uri: "at://did:plc:abc123/app.certified.badge.definition/3k2a4b5c6d7e8" }, subject: { did: "did:plc:xyz789" } },
- *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws TypeError
+ *   { rkey: "3k2a4b5c6d7ef" }, // a TID; any other key throws InvalidInputError
  * );
  * ```
  *

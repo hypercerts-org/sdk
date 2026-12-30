@@ -75,9 +75,10 @@ export interface ListGroupMembersResult {
  *   {@link ListGroupMembersInput}.
  * @returns One page of members as `items`, with the `cursor` for the next page when there is one.
  *   See {@link ListGroupMembersResult}.
- * @throws {@link TypeError} If `input` has an unknown field, `repo` is not a DID (handles are not
- * accepted), `limit` is not an integer from 1 to 100, `cursor` is not a string, or the context has
- * no `cgs`. Nothing was sent.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, `repo` is not a DID (handles
+ * are not accepted), `limit` is not an integer from 1 to 100, or `cursor` is not a string. Nothing
+ * was sent.
+ * @throws {@link TypeError} If the context has no `cgs`. Nothing was sent.
  * @throws {@link Error} If the client is not authenticated, or the Certified Group Service gave no
  * usable answer (network failure, 5xx or an unreadable response). No change was made; call again
  * to read the page.

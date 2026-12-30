@@ -1,6 +1,7 @@
 import type { AtUriString, DidString, LexMap, l, NsidString, RecordKeyString } from "@atproto/lex";
 import { cidForLex } from "@atproto/lex-cbor";
 import * as signatureDefs from "@hypercerts-org/lexicon/app/certified/signature/defs";
+import { InvalidInputError } from "../errors.js";
 import { signRecord } from "../signature/sign-record.js";
 import type { Signer } from "../signature/signer.js";
 import { describeValue } from "./describe.js";
@@ -34,9 +35,10 @@ export function fixedRecordKey(schema: l.RecordSchema): RecordKeyString | undefi
  * Checks a caller-supplied `rkey` against the record's lexicon key rule before any request is sent.
  * Returns the key when given, or `undefined` when omitted.
  *
- * Throws TypeError, naming the rule and the shape of a valid key, for a key the lexicon rejects and
- * for any key on a record whose key is fixed (`literal:...`). The check reuses the generated
- * `RecordSchema.keySchema`, which uses the canonical `@atproto/syntax` TID validator for `tid`.
+ * Throws InvalidInputError, naming the rule and the shape of a valid key, for a key the lexicon
+ * rejects and for any key on a record whose key is fixed (`literal:...`). The check reuses the
+ * generated `RecordSchema.keySchema`, which uses the canonical `@atproto/syntax` TID validator for
+ * `tid`.
  */
 export function validateCreateRkey(
   operation: string,
@@ -46,19 +48,19 @@ export function validateCreateRkey(
   if (rkey === undefined) return undefined;
   const fixed = fixedRecordKey(schema);
   if (fixed !== undefined) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${operation}: \`rkey\` cannot be set for ${schema.$type}: its lexicon fixes the record key to "${fixed}" (lexicon key rule "${schema.key}"), so fixed-key records do not accept an \`rkey\` override. Omit \`rkey\` and the SDK writes this record at "${fixed}". Nothing was sent.`,
     );
   }
   const expectation = keyRuleExpectation(schema.key);
   if (typeof rkey !== "string") {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${operation}: \`rkey\` must be a string key for ${schema.$type}, but received ${describeValue(rkey)}. The record uses lexicon key rule "${schema.key}", which expects ${expectation}. Nothing was sent.`,
     );
   }
   const result = schema.keySchema.safeValidate(rkey);
   if (result.success) return result.value as RecordKeyString;
-  throw new TypeError(
+  throw new InvalidInputError(
     `${operation}: \`rkey\` ${JSON.stringify(rkey)} is not valid for ${schema.$type} (lexicon key rule "${schema.key}"): expected ${expectation}. Nothing was sent.`,
     { cause: result.reason },
   );

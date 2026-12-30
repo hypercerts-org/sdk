@@ -39,7 +39,7 @@ flowchart LR
 
 ## Which target
 
-The SDK picks the target before it validates the input, so a setup error fails first: an API-key context without `{ repo }`, or an organization `repo` without `cgs`. With a signed-in session, no `{ repo }` simply writes to your own PDS. Not shown: a client with no session throws `Error`, and a `repo` that is not a DID throws `TypeError`.
+The SDK picks the target before it validates the input, so a setup error fails first: an API-key context without `{ repo }`, or an organization `repo` without `cgs`. With a signed-in session, no `{ repo }` simply writes to your own PDS. Not shown: a client with no session throws `Error`, and a `repo` that is not a DID throws `InvalidInputError`.
 
 ```mermaid
 flowchart TB
@@ -51,7 +51,7 @@ flowchart TB
   Q2 -->|"no, ctx.cgs missing"| X2["TypeError: CGS not configured"]
   Q2 -->|no| CGS2["cgsTarget<br/>signs with service auth"]
   PDS & CGS & CGS2 --> V["validate input · prepareRecord<br/>pick rkey · compute CID"]
-  V -->|invalid| VX["TypeError, cause LexValidationError<br/>(nothing sent)"]
+  V -->|invalid| VX["InvalidInputError, cause LexValidationError<br/>(nothing sent)"]
 ```
 
 ## How each target sends the plan
@@ -78,7 +78,7 @@ flowchart TB
 
 `applyWrites` has no per-record check, so a single guarded update is sent as `putRecord` with `swapRecord`. Deletes are their own `deleteRecord` request, which keeps its `swapRecord`.
 
-A plan of more than 200 writes throws `TypeError` before anything is sent. The SDK never splits it, because separate requests would not be atomic.
+A plan of more than 200 writes throws `InvalidInputError` before anything is sent. The SDK never splits it, because separate requests would not be atomic.
 
 ## Guarding a write with `swapCommit`
 
@@ -91,7 +91,7 @@ A plan of more than 200 writes throws `TypeError` before anything is sent. The S
 | create-only         | `putRecord` with `swapRecord: null` + `swapCommit`        | key checked first, then `applyWrites` + `swapCommit` |
 | delete              | `deleteRecord` + `swapRecord` (with `cid`) + `swapCommit` | the same, through CGS                                |
 
-The rule: the caller's commit wins. Where the SDK would read the head itself (your own repository, an update that also creates records: `readCommitGuard`), it reads none and sends the caller's. Through CGS the SDK sends none by default, so the option is the only way to guard a call that writes several records. It is validated as a CID before anything is sent (`TypeError`) and is not checked for being the head: the PDS decides. `uploadBlob` does not take it (an upload is not a commit), and a call that finds nothing to write sends no request, so nothing is checked.
+The rule: the caller's commit wins. Where the SDK would read the head itself (your own repository, an update that also creates records: `readCommitGuard`), it reads none and sends the caller's. Through CGS the SDK sends none by default, so the option is the only way to guard a call that writes several records. It is validated as a CID before anything is sent (`InvalidInputError`) and is not checked for being the head: the PDS decides. `uploadBlob` does not take it (an upload is not a commit), and a call that finds nothing to write sends no request, so nothing is checked.
 
 A commit that is no longer the head is `WriteRejectedError` with `code` `"InvalidSwap"` and nothing is written. CGS passes the PDS's HTTP 400 through, so it is a rejection, not an unknown outcome. The commit is repository-wide: on a group's repository any member's write makes it stale. Two `InvalidSwap` causes can share the code, and the SDK tells them apart: a single update sent with `swapRecord` and your `swapCommit` names both in its message; on the PDS target a create-only write reads the key after `InvalidSwap` and throws `RecordAlreadyExistsError` if it is taken. The caller gets a current commit from `com.atproto.sync.getLatestCommit` on the PDS that hosts the repository, read before the records the change is based on.
 

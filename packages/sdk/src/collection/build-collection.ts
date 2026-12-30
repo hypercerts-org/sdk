@@ -8,6 +8,7 @@ import {
   type CreateActivityResult,
   planActivitySlot,
 } from "../activity/create-activity.js";
+import { InvalidInputError } from "../errors.js";
 import {
   type CreateFeatureResult,
   type FeatureInput,
@@ -24,7 +25,7 @@ import {
   WEIGHT_MAX_LENGTH,
   weightString,
 } from "../internal/input.js";
-import type { LeafletDocument } from "../internal/long-description.js";
+import type { LeafletDocumentInput } from "../internal/long-description.js";
 import { longDescriptionValue, planLongDescription } from "../internal/long-description.js";
 import { type MediaInputValue, mediaTransform } from "../internal/media.js";
 import { validateCreateRkey } from "../internal/prepare-record.js";
@@ -121,11 +122,10 @@ export interface CollectionInput {
    */
   shortDescriptionFacets?: collection.Main["shortDescriptionFacets"];
   /**
-   * A long description: plain text, a {@link LeafletDocument}, or `{ uri }` of an existing record
-   * of any type, stored as a reference to it. A string and a document are stored inline, as they
-   * are (a document needs its `$type`). The SDK never creates a document record.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID.
    */
-  description?: string | LeafletDocument | ExistingRecord | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | undefined;
   /** Languages of the text fields as BCP-47 tags (up to three), for example `["en"]`. */
   langs?: readonly string[] | undefined;
   /**
@@ -272,7 +272,7 @@ export interface PlannedReplacementItem extends Planned<CreateCollectionItemResu
  *
  * `names` renames the items in messages. It applies to this Collection only, not to child ones.
  *
- * Throws TypeError, naming the field, for any problem in the data.
+ * Throws InvalidInputError, naming the field, for any problem in the data.
  */
 export function planCollection(
   build: BuildContext,
@@ -385,7 +385,8 @@ export function planCollectionItem(
 /**
  * Like {@link planCollectionItem}, for an item of a list that replaces the stored items
  * (`updateCollection`): `weight` may also be `null`, which the caller reads as "no weight", while
- * an omitted `weight` is left for the caller to resolve. Throws TypeError, naming the field.
+ * an omitted `weight` is left for the caller to resolve. Throws InvalidInputError, naming the
+ * field.
  */
 export function planReplacementItem(
   build: BuildContext,
@@ -406,7 +407,7 @@ function planItemChoice(
 ): Planned<CreateCollectionItemResult> {
   const given = ITEM_CHOICES.filter((choice) => item[choice] !== undefined);
   if (given.length !== 1) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} must have exactly one of activity, feature, collection or uri, but has ${given.length === 0 ? "none" : given.join(" and ")}. Use { activity }, { feature } or { collection } with the data of a new record, or { uri } of an existing one, and an optional weight.`,
     );
   }

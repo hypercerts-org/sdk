@@ -36,7 +36,7 @@ export interface DeleteLocationInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `location.uri` is not an `app.certified.location` URI in the
+ * @throws {@link InvalidInputError} If `location.uri` is not an `app.certified.location` URI in the
  * repository written to, `location.cid` is not a valid CID, or `input` or `input.location` has
  * unknown fields. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
@@ -59,7 +59,7 @@ export interface DeleteLocationInput {
  * ```ts
  * import { deleteLocation } from "@hypercerts-org/sdk/location";
  *
- * // Wrong: this is an Activity, so this throws TypeError and nothing is sent.
+ * // Wrong: this is an Activity, so this throws InvalidInputError and nothing is sent.
  * await deleteLocation(context, { location: { uri: activity.uri } });
  *
  * // Right: the URI of the location record, for example one the Activity points at.

@@ -30,7 +30,7 @@ export interface DeleteSpec<TField extends string> {
   readonly field: TField;
   /** Cached schema from {@link deleteInputSchema}. */
   readonly schema: l.Schema<ValidatedDeleteInput<TField>>;
-  /** Optional guidance appended to the wrong-collection TypeError message. */
+  /** Optional guidance appended to the wrong-collection InvalidInputError message. */
   readonly collectionHint?: string | undefined;
   /**
    * Optional pre-delete hook run after URI/repo validation (for example checking a Collection's

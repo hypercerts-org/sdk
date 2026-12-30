@@ -129,7 +129,7 @@ describe("createFeature", () => {
     expect(await snapshotCounts(user.client)).toEqual(before);
   });
 
-  it("throws a TypeError for a work-scope tag where a vocabulary tag is needed and writes nothing", async () => {
+  it("throws an InvalidInputError for a work-scope tag where a vocabulary tag is needed and writes nothing", async () => {
     const before = await snapshotCounts(user.client);
 
     await expect(
@@ -138,7 +138,7 @@ describe("createFeature", () => {
         tags: [{ uri: `at://${user.did}/${collections.workScopeTag}/3jzfcijpj2z2a` }],
       }),
     ).rejects.toMatchObject({
-      name: "TypeError",
+      name: "InvalidInputError",
       message: expect.stringMatching(/this field holds org\.hypercerts\.vocab\.tag/),
     });
 

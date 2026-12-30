@@ -35,10 +35,10 @@ export const contributionKind: RecordKind<ContributionInput> = recordKind(
  *
  * @remarks
  * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
- * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
- * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
- * record), and `createdAt` defaults to the time of the call.
- * The dates are not compared with any Activity's timeframe.
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `InvalidInputError`
+ * before any request, and a taken key throws `RecordAlreadyExistsError` without overwriting the
+ * existing record), and `createdAt` defaults to the time of the call. The dates are not compared
+ * with any Activity's timeframe.
  *
  * Nothing is looked up or deduplicated: calling this twice creates two records. To use a record
  * that already exists, pass its URI as a contributor's `details` to {@link createActivity}. For a
@@ -51,8 +51,8 @@ export const contributionKind: RecordKind<ContributionInput> = recordKind(
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new record's URI and CID.
- * @throws {@link TypeError} If `input` has an unknown field, an `endDate` before its `startDate`,
- * an invalid `rkey`, or a value the lexicon does not allow. Nothing was written.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an `endDate` before its
+ * `startDate`, an invalid `rkey`, or a value the lexicon does not allow. Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an

@@ -10,7 +10,7 @@ export interface DeleteProfileInput {
    *
    * Not `{ uri }`: the profile is always `app.certified.actor.profile/self` in the repository
    * written to. Pass `{ cid: created.cid }`, not the whole result of {@link createProfile} or
-   * {@link updateProfile}, which carries a `uri` and is rejected with `TypeError`.
+   * {@link updateProfile}, which carries a `uri` and is rejected with `InvalidInputError`.
    */
   profile?: { cid: string } | undefined;
 }
@@ -50,9 +50,9 @@ export interface DeleteProfileInput {
  *   Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the profile is gone.
- * @throws {@link TypeError} If `input` has a field other than `profile`, `profile` has a field
- *   other than `cid` (such as the `uri` of a whole create or update result), or `profile.cid` is
- *   not a CID string. Nothing was sent.
+ * @throws {@link InvalidInputError} If `input` has a field other than `profile`, `profile` has a
+ *   field other than `cid` (such as the `uri` of a whole create or update result), or `profile.cid`
+ *   is not a CID string. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  *   account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -86,7 +86,7 @@ export interface DeleteProfileInput {
  *
  * const created = await createProfile(context, { displayName: "Alice" });
  *
- * // Wrong: `created` has a `uri`, which this function does not take, so this throws TypeError.
+ * // Wrong: `created` has a `uri`, which this function does not take, so this throws InvalidInputError.
  * await deleteProfile(context, { profile: created });
  *
  * // Right: pass only the CID.

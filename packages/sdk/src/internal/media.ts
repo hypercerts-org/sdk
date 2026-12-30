@@ -7,7 +7,7 @@ import {
   type UriString,
 } from "@atproto/lex";
 import * as defs from "@hypercerts-org/lexicon/org/hypercerts/defs";
-import { ServiceAuthError } from "../errors.js";
+import { InvalidInputError, ServiceAuthError } from "../errors.js";
 import type { BuildContext } from "./build-context.js";
 import { describeError, describeValue } from "./describe.js";
 import { isBlob } from "./input.js";
@@ -36,9 +36,9 @@ export type MediaPatch = Blob | TypedBlobRef | string | null | undefined;
 
 /**
  * How a media value is stored: as a URL, as a newly uploaded blob, or as a reused blob reference.
- * Throws TypeError, naming `field`, for a value that is neither a `Blob`, a URL string nor a valid
- * {@link TypedBlobRef}; a wrapper object (for example a stored `smallImage`) is refused with advice
- * to pass its inner reference instead.
+ * Throws InvalidInputError, naming `field`, for a value that is neither a `Blob`, a URL string nor
+ * a valid {@link TypedBlobRef}; a wrapper object (for example a stored `smallImage`) is refused
+ * with advice to pass its inner reference instead.
  */
 export function mediaKind(
   build: BuildContext,
@@ -51,7 +51,7 @@ export function mediaKind(
   const wrapper = isBlobWrapper(value)
     ? " This looks like a lexicon wrapper or record; pass its inner TypedBlobRef (for example `activity.image.image`), not the wrapper object."
     : "";
-  throw new TypeError(
+  throw new InvalidInputError(
     `${build.operation}: ${field} must be a Blob or File to upload, a TypedBlobRef to reuse an existing blob in the target repository, or a URL string to store as it is, but received ${describeValue(value)}.${wrapper} Nothing was uploaded or written.`,
   );
 }
@@ -86,8 +86,8 @@ export const isBlobRef = (value: unknown): value is TypedBlobRef => isTypedBlobR
  *   does not copy blobs between repositories or check existence; the write surfaces the PDS/CGS
  *   error when it is missing.
  *
- * Throws TypeError for a file or reference the lexicon does not allow, and Error when the upload
- * fails.
+ * Throws InvalidInputError for a file or reference the lexicon does not allow, and Error when the
+ * upload fails.
  */
 export async function mediaValue<TKind extends BlobKind>(
   build: BuildContext,
@@ -107,7 +107,7 @@ export async function mediaValue<TKind extends BlobKind>(
  * Wraps a validated {@link TypedBlobRef} in the wrapper the target field's lexicon uses, without
  * uploading. Checks it against the field's limits first.
  *
- * Throws TypeError, naming `field`, for a reference the lexicon does not allow.
+ * Throws InvalidInputError, naming `field`, for a reference the lexicon does not allow.
  */
 export function mediaRefValue<TKind extends BlobKind>(
   build: BuildContext,
@@ -180,13 +180,13 @@ async function uploadNamingField(
  * `validate` runs the lexicon's own schema on a blob reference built from the value's type and
  * size, with a well-formed CID standing in for the one the upload will return; that placeholder
  * must never be put in a record. `purpose` finishes the sentence "<field> cannot be ..." in the
- * error. A `Blob` with no type fails immediately with a TypeError advising how to attach a type,
- * and so does one whose type `uploadBlob` would refuse, so that no file of a batch is uploaded when
- * another one cannot be. A {@link TypedBlobRef} is validated with its own reference, which is then
- * stored as it is.
+ * error. A `Blob` with no type fails immediately with an InvalidInputError advising how to attach a
+ * type, and so does one whose type `uploadBlob` would refuse, so that no file of a batch is
+ * uploaded when another one cannot be. A {@link TypedBlobRef} is validated with its own reference,
+ * which is then stored as it is.
  *
- * Throws TypeError when a `Blob`'s type is empty or not an uploadable MIME type, when a reference's
- * MIME type is not uploadable, or when `validate` fails.
+ * Throws InvalidInputError when a `Blob`'s type is empty or not an uploadable MIME type, when a
+ * reference's MIME type is not uploadable, or when `validate` fails.
  */
 export function assertBlobAllowed(
   build: BuildContext,
@@ -210,12 +210,12 @@ function assertFileAllowed(
   validate: (ref: TypedBlobRef) => l.ValidationResult<unknown>,
 ): void {
   if (file.type === "") {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} has no MIME type and cannot be ${purpose}. Wrap it in a Blob or File with a type, for example \`new Blob([file], { type: "image/png" })\`. Nothing was written.`,
     );
   }
   if (!isUploadMimeType(file.type)) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} has the MIME type ${JSON.stringify(file.type)}, which cannot be uploaded: it must look like \`type/subtype\`, for example \`image/png\`. Nothing was uploaded or written.`,
     );
   }
@@ -227,7 +227,7 @@ function assertFileAllowed(
   };
   const result = validate(ref);
   if (!result.success) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} cannot be ${purpose} (${file.type}, ${file.size} bytes): ${result.message}. Nothing was uploaded or written.`,
       { cause: result },
     );
@@ -242,13 +242,13 @@ function assertBlobRefAllowed(
   validate: (ref: TypedBlobRef) => l.ValidationResult<unknown>,
 ): void {
   if (!isUploadMimeType(ref.mimeType)) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} holds a blob reference with the MIME type ${JSON.stringify(ref.mimeType)}, which is not a valid MIME type: it must look like \`type/subtype\`, for example \`image/png\`. Nothing was uploaded or written.`,
     );
   }
   const result = validate(ref);
   if (!result.success) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${build.operation}: ${field} cannot be ${purpose} (${ref.mimeType}, ${ref.size} bytes): ${result.message}. Pass a TypedBlobRef whose MIME type and size the field accepts. Nothing was uploaded or written.`,
       { cause: result },
     );
@@ -261,7 +261,7 @@ type PlaceholderBlobRef = { $type: "blob"; ref: Cid; mimeType: string; size: num
  * Checks a file or blob reference against the limits of a blob `kind` before it is uploaded or
  * reused, as `mediaValue` does.
  *
- * Throws TypeError, naming `field`, for a value the lexicon does not allow.
+ * Throws InvalidInputError, naming `field`, for a value the lexicon does not allow.
  */
 export function assertWithinLimits(
   build: BuildContext,

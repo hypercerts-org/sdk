@@ -25,9 +25,9 @@ const repostAction = recordRefAction({ create: "repost" }, repostRecord.main);
  * so a later edit of the subject does not change which version was liked. If the subject cannot be
  * read, nothing is written. The subject is never modified or created. The record key is a new TID
  * chosen by the SDK, or `options.rkey` when supplied (the lexicon key rule is `tid`, so a supplied
- * key must be a valid TID; an invalid key throws `TypeError` before any request, and a taken key
- * throws `RecordAlreadyExistsError` without overwriting the existing record), and `createdAt`
- * defaults to the time of the call.
+ * key must be a valid TID; an invalid key throws `InvalidInputError` before any request, and a
+ * taken key throws `RecordAlreadyExistsError` without overwriting the existing record), and
+ * `createdAt` defaults to the time of the call.
  *
  * Nothing is deduplicated: calling this again for the same record creates a second like.
  * {@link unlike} deletes only the record whose URI it is given, so each duplicate has to be undone
@@ -44,9 +44,9 @@ const repostAction = recordRefAction({ create: "repost" }, repostRecord.main);
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: the like's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new like's URI and CID (not the subject's).
- * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
- * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, an
- * invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `subject.uri` that is not a
+ * full record URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a
+ * record URI, an invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an
@@ -120,9 +120,9 @@ export const like = createAction(likeAction);
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Nothing. It resolves when the PDS confirmed the deletion or that the record is absent.
- * @throws {@link TypeError} If `input` has an unknown field, a `like.uri` that is not a full record
- * URI, one whose collection is not `app.certified.feed.like` or that is in another account's
- * repository, or a `cid` that is not a CID string. Nothing was sent.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `like.uri` that is not a
+ * full record URI, one whose collection is not `app.certified.feed.like` or that is in another
+ * account's repository, or a `cid` that is not a CID string. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
@@ -148,7 +148,7 @@ export const like = createAction(likeAction);
  * ```ts
  * import { unlike } from "@hypercerts-org/sdk/social";
  *
- * // TypeError: this is the activity, not an app.certified.feed.like record.
+ * // InvalidInputError: this is the activity, not an app.certified.feed.like record.
  * await unlike(context, {
  *   like: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" },
  * });
@@ -168,8 +168,8 @@ export const unlike = deleterOf<UnlikeInput>("unlike", likeRecord.main.$type, "l
  * moment, so a later edit of the subject does not change which version was reposted. If the subject
  * cannot be read, nothing is written. The subject is never modified or created. The record key is a
  * new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key rule is `tid`, so a
- * supplied key must be a valid TID; an invalid key throws `TypeError` before any request, and a
- * taken key throws `RecordAlreadyExistsError` without overwriting the existing record), and
+ * supplied key must be a valid TID; an invalid key throws `InvalidInputError` before any request,
+ * and a taken key throws `RecordAlreadyExistsError` without overwriting the existing record), and
  * `createdAt` defaults to the time of the call.
  *
  * Nothing is deduplicated: calling this again for the same record creates a second repost.
@@ -187,9 +187,9 @@ export const unlike = deleterOf<UnlikeInput>("unlike", likeRecord.main.$type, "l
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  *   `{ rkey }`: the repost's record key; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new repost's URI and CID (not the subject's).
- * @throws {@link TypeError} If `input` has an unknown field, a `subject.uri` that is not a full record
- * URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a record URI, an
- * invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `subject.uri` that is not a
+ * full record URI (a bare DID, a handle authority or a partial URI), a `via.uri` that is not a
+ * record URI, an invalid `rkey`, or a `createdAt` the lexicon rejects. Nothing was written.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an
@@ -263,9 +263,9 @@ export const repost = createAction(repostAction);
  * @param options - Optional. `{ repo }`: the DID of an organization to write to through the Certified Group Service instead of the account's own repository; see {@link WriteOptions}. Needs `cgs` on the context.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Nothing. It resolves when the PDS confirmed the deletion or that the record is absent.
- * @throws {@link TypeError} If `input` has an unknown field, a `repost.uri` that is not a full record
- * URI, one whose collection is not `app.certified.feed.repost` or that is in another account's
- * repository, or a `cid` that is not a CID string. Nothing was sent.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, a `repost.uri` that is not a
+ * full record URI, one whose collection is not `app.certified.feed.repost` or that is in another
+ * account's repository, or a `cid` that is not a CID string. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link Error} If the client is not authenticated. Nothing was sent.
@@ -291,7 +291,7 @@ export const repost = createAction(repostAction);
  * ```ts
  * import { unrepost } from "@hypercerts-org/sdk/social";
  *
- * // TypeError: this is the activity, not an app.certified.feed.repost record.
+ * // InvalidInputError: this is the activity, not an app.certified.feed.repost record.
  * await unrepost(context, {
  *   repost: { uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2a4b5c6d7e8" },
  * });

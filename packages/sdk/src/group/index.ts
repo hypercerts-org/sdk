@@ -5,6 +5,7 @@
 // API key with `repo` on the query and in the body).
 
 export {
+  InvalidInputError,
   ServiceAuthError,
   WriteError,
   WriteOutcomeUnknownError,

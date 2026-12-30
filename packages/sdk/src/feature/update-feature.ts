@@ -10,7 +10,7 @@ import {
   optionalText,
 } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
@@ -54,11 +54,10 @@ export interface UpdateFeatureInput {
   /** The new display name. At most 800 characters and 80 graphemes. Required on the record, so cannot be `null`. */
   title?: string | undefined;
   /**
-   * A new long description: plain text, a {@link LeafletDocument}, or `{ uri }` of an existing
-   * record of any type, stored as a reference to it; or `null` to clear it. As in
-   * {@link createFeature}.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID. Use `null` to clear the field.
    */
-  description?: string | LeafletDocument | ExistingRecord | null | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | null | undefined;
   /** Languages of the text fields as BCP-47 tags (up to three), or `null` to clear them. */
   langs?: readonly string[] | null | undefined;
   /**
@@ -130,11 +129,11 @@ const FEATURE_PATCH_SPEC = createRecordPatchSpec({
  * @returns The Feature's URI and new CID, plus `description`, `locations` and `tags` when set by
  *   the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a `description` that is none of the
- *   three forms, more than 20 `tags` or 1000 `locations`, an entry that is not a record's data or
- *   `{ uri }` (or combines `uri` with other fields, or points at another type of record), two new
- *   tags with the same key, more than 200 records in one write, a URI that is not an
- *   `org.hypercerts.entity.feature` record or belongs to another repository, or a resulting
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a `description` that is
+ *   none of the three forms, more than 20 `tags` or 1000 `locations`, an entry that is not a
+ *   record's data or `{ uri }` (or combines `uri` with other fields, or points at another type of
+ *   record), two new tags with the same key, more than 200 records in one write, a URI that is not
+ *   an `org.hypercerts.entity.feature` record or belongs to another repository, or a resulting
  *   record that fails lexicon validation. Input and blob-limit checks run before any blob is
  *   uploaded; nothing is written.
  * @throws {@link RecordResolutionError} The Feature, a referenced `{ uri }` record or a repository

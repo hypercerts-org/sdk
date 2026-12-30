@@ -75,7 +75,7 @@ export const context = createSDKContext({
 await createProject(context, input, { repo: orgDid });
 ```
 
-A call's records go to CGS in one atomic request: either all are written or none. The signed-in account must be a member of the group, and CGS checks its role for every write; a refused write throws `WriteRejectedError` (HTTP 403) and writes nothing. Writes to profile and organization records need the `admin` role. One request holds at most 200 records; a larger call throws `TypeError` before sending.
+A call's records go to CGS in one atomic request: either all are written or none. The signed-in account must be a member of the group, and CGS checks its role for every write; a refused write throws `WriteRejectedError` (HTTP 403) and writes nothing. Writes to profile and organization records need the `admin` role. One request holds at most 200 records; a larger call throws `InvalidInputError` before sending.
 
 A multi-record call is one `applyWrites`, which does not check per-record CIDs, so an update overwrites concurrent changes. Pass the repository's latest commit as `swapCommit` to fail with `WriteRejectedError` (`code` `"InvalidSwap"`) if anything changed since that commit. `swapCommit` also works on your own repository.
 

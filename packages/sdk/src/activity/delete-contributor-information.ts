@@ -10,7 +10,7 @@ export interface DeleteContributorInformationInput {
   /**
    * The contributor-information record to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }`, as
    * returned by {@link createContributorInformation}; an object with other fields is rejected with
-   * `TypeError`.
+   * `InvalidInputError`.
    */
   contributorInformation: RecordTarget;
 }
@@ -43,7 +43,7 @@ export interface DeleteContributorInformationInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `contributorInformation.uri` is not an
+ * @throws {@link InvalidInputError} If `contributorInformation.uri` is not an
  * `org.hypercerts.claim.contributorInformation` URI in the repository written to,
  * `contributorInformation.cid` is not a valid CID, or `input` or `input.contributorInformation`
  * has unknown fields. Nothing was sent.
@@ -70,7 +70,7 @@ export interface DeleteContributorInformationInput {
  * import { deleteContributorInformation } from "@hypercerts-org/sdk/activity";
  *
  * // Wrong: `details` came from createContribution, so this is the URI of a contribution and
- * // throws TypeError.
+ * // throws InvalidInputError.
  * await deleteContributorInformation(context, { contributorInformation: { uri: details.uri } });
  *
  * // Right: pass the URI of the contributor-information record, as

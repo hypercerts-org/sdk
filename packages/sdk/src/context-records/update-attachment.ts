@@ -10,7 +10,7 @@ import {
   optionalText,
 } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
@@ -105,10 +105,10 @@ export interface UpdateAttachmentInput {
   /** Languages as BCP-47 tags (up to three), or `null` to clear them. */
   langs?: readonly string[] | null | undefined;
   /**
-   * A new long description (plain text, a {@link LeafletDocument}, or `{ uri }` of an existing
-   * record of any type), or `null` to clear it.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID. Use `null` to clear the field.
    */
-  description?: string | LeafletDocument | ExistingRecord | null | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | null | undefined;
   /** A new summary (at most 3000 characters and 300 graphemes), or `null` to clear it. */
   shortDescription?: string | null | undefined;
   /**
@@ -153,14 +153,13 @@ export interface UpdateAttachmentResult extends StrongRef {
  * @returns The Attachment's URI and new CID, plus `subjects`, `location`, `description` and `tags`
  *   when set by the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME type or
- *   size the field does not allow, invalid blob size (over 10 MB),
- *   a `{ blobCid }` that is not present in the stored Attachment's `content`, more than 100
- *   `subjects` or `content` entries, more than 20 `tags`, duplicate new tag keys, more than 200
- *   records in one write, a URI that is not an `org.hypercerts.context.attachment` record or
- *   belongs to another repository, or a resulting record that fails lexicon validation. Input,
- *   scalar, `{ blobCid }` and supporting-record checks run before `content` blob uploads; nothing
- *   is written.
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME
+ *   type or size the field does not allow, invalid blob size (over 10 MB), a `{ blobCid }` that is
+ *   not present in the stored Attachment's `content`, more than 100 `subjects` or `content`
+ *   entries, more than 20 `tags`, duplicate new tag keys, more than 200 records in one write, a URI
+ *   that is not an `org.hypercerts.context.attachment` record or belongs to another repository, or
+ *   a resulting record that fails lexicon validation. Input, scalar, `{ blobCid }` and
+ *   supporting-record checks run before `content` blob uploads; nothing is written.
  * @throws {@link RecordResolutionError} The Attachment, a referenced `{ uri }` record or a
  *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
  *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);
@@ -211,7 +210,7 @@ export interface UpdateAttachmentResult extends StrongRef {
  * change that lands during the uploads therefore fails after the blobs are uploaded, with
  * `InvalidSwap`: when `attachment.cid` no longer matches, and also for a `{ blobCid }` that a later
  * read no longer finds in the stored `content`, with or without `attachment.cid`. (A `{ blobCid }`
- * that the first read does not find is a `TypeError`, before any upload.) Without
+ * that the first read does not find is an `InvalidInputError`, before any upload.) Without
  * `attachment.cid`, the fields you did not pass are taken from the last read, and the check on the
  * Attachment itself fails only if it changes after that read. When the call creates a location or
  * tags in the account's own repository, the one atomic write is also guarded by the repository's

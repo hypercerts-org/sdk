@@ -7,7 +7,8 @@ export interface DeleteAttachmentInput {
   /**
    * The attachment record to delete (for example an update, comment, or report), as `{ uri, cid? }`.
    * Pass only `{ uri, cid }` (not the full {@link CreateAttachmentResult} object from
-   * {@link createAttachment}, which can carry extra fields and is rejected with `TypeError`).
+   * {@link createAttachment}, which can carry extra fields and is rejected with
+   * `InvalidInputError`).
    */
   attachment: RecordTarget;
 }
@@ -35,10 +36,10 @@ export interface DeleteAttachmentInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `attachment.uri` is not an `org.hypercerts.context.attachment` URI
- * in the repository written to, `attachment.cid` is not a valid CID, or `input` or
- * `input.attachment` has unknown fields (such as passing a full {@link CreateAttachmentResult}).
- * Nothing was sent.
+ * @throws {@link InvalidInputError} If `attachment.uri` is not an
+ * `org.hypercerts.context.attachment` URI in the repository written to, `attachment.cid` is not a
+ * valid CID, or `input` or `input.attachment` has unknown fields (such as passing a full {@link
+ * CreateAttachmentResult}). Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -59,7 +60,7 @@ export interface DeleteAttachmentInput {
  * ```ts
  * import { deleteAttachment } from "@hypercerts-org/sdk/context";
  *
- * // Wrong: throws TypeError when `created` has fields besides `{ uri, cid }` (`subjects`,
+ * // Wrong: throws InvalidInputError when `created` has fields besides `{ uri, cid }` (`subjects`,
  * // `location`, `description` or `tags`, when the input had them).
  * await deleteAttachment(context, { attachment: created });
  *

@@ -13,7 +13,7 @@ import {
   optionalText,
 } from "../internal/input.js";
 import {
-  type LeafletDocument,
+  type LeafletDocumentInput,
   patchedLongDescription,
   planNullableLongDescription,
 } from "../internal/long-description.js";
@@ -79,10 +79,10 @@ export interface UpdateActivityInput {
    */
   shortDescriptionFacets?: activity.Main["shortDescriptionFacets"] | null | undefined;
   /**
-   * A new long description (plain text, a {@link LeafletDocument}, or `{ uri }` of an existing
-   * record of any type), or `null` to clear it.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID. Use `null` to clear the field.
    */
-  description?: string | LeafletDocument | ExistingRecord | null | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | null | undefined;
   /** Languages as BCP-47 tags (up to three), or `null` to clear them. */
   langs?: readonly string[] | null | undefined;
   /**
@@ -157,13 +157,12 @@ export interface UpdateActivityResult extends StrongRef {
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns The Activity's URI and new CID, plus any supporting records set by the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME type
- *   or size the field does not allow, invalid blob size/type, more than
- *   1,000 locations, more than 200 records in one write, `endDate` before `startDate` (including
- *   against the stored Activity's untouched date), a URI that is not an
- *   `org.hypercerts.claim.activity` record or belongs to another repository, or a resulting record
- *   that fails lexicon validation. Input, scalar and supporting-record checks run before `image`
- *   upload; nothing is written.
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME
+ *   type or size the field does not allow, invalid blob size/type, more than 1,000 locations, more
+ *   than 200 records in one write, `endDate` before `startDate` (including against the stored
+ *   Activity's untouched date), a URI that is not an `org.hypercerts.claim.activity` record or
+ *   belongs to another repository, or a resulting record that fails lexicon validation. Input,
+ *   scalar and supporting-record checks run before `image` upload; nothing is written.
  * @throws {@link RecordResolutionError} The Activity, a referenced `{ uri }` record or a repository
  *   cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot read the
  *   repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`); or the

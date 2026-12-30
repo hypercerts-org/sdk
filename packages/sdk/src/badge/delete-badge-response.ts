@@ -41,9 +41,9 @@ export interface DeleteBadgeResponseInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `response.uri` is not an `app.certified.badge.response` URI in the
- * repository written to (the recipient's, not the issuer's), `response.cid` is not a valid CID, or
- * `input` or `input.response` has unknown fields. Nothing was sent.
+ * @throws {@link InvalidInputError} If `response.uri` is not an `app.certified.badge.response` URI
+ * in the repository written to (the recipient's, not the issuer's), `response.cid` is not a valid
+ * CID, or `input` or `input.response` has unknown fields. Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -75,7 +75,7 @@ export interface DeleteBadgeResponseInput {
  * ```ts
  * import { deleteBadgeResponse } from "@hypercerts-org/sdk/badge";
  *
- * // `context` comes from createSDKContext; `awardUri` is the URI of the award. Throws TypeError
+ * // `context` comes from createSDKContext; `awardUri` is the URI of the award. Throws InvalidInputError
  * // before sending anything: the award is the issuer's record, not the recipient's answer to it.
  * await deleteBadgeResponse(context, { response: { uri: awardUri } });
  * ```

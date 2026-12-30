@@ -24,7 +24,8 @@ export const SELF = "self" as RecordKeyString;
 
 /**
  * Validator for the optional target of a singleton upsert, `{ cid }`: the version the stored record
- * must have. Strict, so a stray field or a `cid` that is not a CID string is a `TypeError`.
+ * must have. Strict, so a stray field or a `cid` that is not a CID string is an
+ * `InvalidInputError`.
  */
 export const singletonTargetSchema = l.optional(strictObject({ cid: cidString }));
 

@@ -3,7 +3,7 @@ import * as collection from "@hypercerts-org/lexicon/org/hypercerts/collection";
 import type { SDKContext } from "../context.js";
 import type { BuildContext } from "../internal/build-context.js";
 import { compact } from "../internal/input.js";
-import type { LeafletDocument } from "../internal/long-description.js";
+import type { LeafletDocumentInput } from "../internal/long-description.js";
 import type { MediaPatch } from "../internal/media.js";
 import { collectSlots } from "../internal/patch.js";
 import { createRecordPatchSpec, runRecordPatch } from "../internal/record-update.js";
@@ -77,10 +77,10 @@ export interface UpdateCollectionInput {
    */
   shortDescriptionFacets?: collection.Main["shortDescriptionFacets"] | null | undefined;
   /**
-   * A new long description (plain text, a {@link LeafletDocument}, or `{ uri }` of an existing
-   * record of any type), or `null` to clear it.
+   * Plain text or a {@link LeafletDocumentInput | Leaflet document} stored inline.
+   * Pass `{ uri }` to pin an existing record by its current CID. Use `null` to clear the field.
    */
-  description?: string | LeafletDocument | ExistingRecord | null | undefined;
+  description?: string | LeafletDocumentInput | ExistingRecord | null | undefined;
   /** Languages as BCP-47 tags (up to three), or `null` to clear them. */
   langs?: readonly string[] | null | undefined;
   /** A new location, `{ uri }` of an existing location, or `null` to clear it. */
@@ -193,12 +193,12 @@ type ParsedCollectionUpdate = l.InferOutput<typeof COLLECTION_PATCH_SPEC.inputSc
  * @returns The Collection's URI and new CID, plus `description`, `location`, `tags` and `items`
  *   when set by the call.
  *
- * @throws {@link TypeError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME type
- *   or size the field does not allow, invalid blob size/type, more than
- *   20 tags or 1,000 items, an invalid item, an item that is the Collection itself, more than 200
- *   records in one write, duplicate new tag keys, a URI that is not an `org.hypercerts.collection`
- *   record or belongs to another repository, or a resulting record that fails lexicon validation.
- *   Input and supporting-record checks run before `avatar`/`banner` uploads; nothing is written.
+ * @throws {@link InvalidInputError} Invalid input, no fields to update, a `TypedBlobRef` whose MIME
+ *   type or size the field does not allow, invalid blob size/type, more than 20 tags or 1,000
+ *   items, an invalid item, an item that is the Collection itself, more than 200 records in one
+ *   write, duplicate new tag keys, a URI that is not an `org.hypercerts.collection` record or
+ *   belongs to another repository, or a resulting record that fails lexicon validation. Input and
+ *   supporting-record checks run before `avatar`/`banner` uploads; nothing is written.
  * @throws {@link RecordResolutionError} The Collection, a referenced `{ uri }` record or a
  *   repository cannot be read, the SDK cannot check whether a new tag's key is free, or it cannot
  *   read the repository's latest commit (`reason: "not_found"`, `"invalid"`, or `"unavailable"`);

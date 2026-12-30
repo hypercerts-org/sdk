@@ -7,7 +7,8 @@ export interface DeleteVocabularyTagInput {
   /**
    * The vocabulary tag to delete, as `{ uri, cid? }`. Pass only `{ uri, cid }` (not the full
    * {@link CreateVocabularyTagResult} object from {@link createVocabularyTag}, which carries extra
-   * fields when the tag had `broader` or `supersededBy`, and is then rejected with `TypeError`).
+   * fields when the tag had `broader` or `supersededBy`, and is then rejected with
+   * `InvalidInputError`).
    */
   tag: RecordTarget;
 }
@@ -41,10 +42,10 @@ export interface DeleteVocabularyTagInput {
  * Certified Group Service instead of the account's own repository; see {@link WriteOptions}.
  *   `{ swapCommit }`: write only if the repository's latest commit is still this one.
  * @returns Resolves when the record is gone.
- * @throws {@link TypeError} If `tag.uri` is not an `org.hypercerts.vocab.tag` URI in the repository
- * written to (a work-scope tag is another collection), `tag.cid` is not a valid CID, or `input` or
- * `input.tag` has unknown fields (such as passing a full {@link CreateVocabularyTagResult}).
- * Nothing was sent.
+ * @throws {@link InvalidInputError} If `tag.uri` is not an `org.hypercerts.vocab.tag` URI in the
+ * repository written to (a work-scope tag is another collection), `tag.cid` is not a valid CID, or
+ * `input` or `input.tag` has unknown fields (such as passing a full {@link
+ * CreateVocabularyTagResult}). Nothing was sent.
  * @throws {@link ServiceAuthError} For organization writes through CGS (`{ repo }`), if the
  * account's PDS refuses or fails to issue a service-auth token. Nothing was sent to CGS.
  * @throws {@link WriteRejectedError} If the PDS or CGS rejected the delete (HTTP 4xx), including
@@ -65,7 +66,7 @@ export interface DeleteVocabularyTagInput {
  * ```ts
  * import { deleteVocabularyTag } from "@hypercerts-org/sdk/tag";
  *
- * // Wrong: throws TypeError when `created` has fields besides `{ uri, cid }` (`broader` or
+ * // Wrong: throws InvalidInputError when `created` has fields besides `{ uri, cid }` (`broader` or
  * // `supersededBy`, when the input had them).
  * await deleteVocabularyTag(context, { tag: created });
  *

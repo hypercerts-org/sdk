@@ -103,8 +103,8 @@ export interface WriteOptions {
    *
    * Every operation that takes `WriteOptions` accepts it: creates, updates and deletes. `uploadBlob`
    * does not, because an upload is not a commit. The SDK checks only that it is a CID; whether it
-   * is the repository's commit is for the PDS to decide. Anything else throws `TypeError` before a
-   * request is sent.
+   * is the repository's commit is for the PDS to decide. Anything else throws `InvalidInputError`
+   * before a request is sent.
    */
   readonly swapCommit?: CidString | undefined;
 }
@@ -131,9 +131,9 @@ export interface WriteOptions {
  * - `tid` (Projects, Collections, most other records): a valid canonical TID, 13 base32-sortable
  *   characters whose first character has its leading bit zero, for example `3k2a4b5c6d7ef`.
  * - `literal:...` (profiles and organizations at `self`): no override is possible; supplying `rkey`
- *   throws `TypeError`.
- * An invalid or fixed-key `rkey` throws `TypeError` naming the key rule and what a valid key looks
- * like, and sends no request.
+ *   throws `InvalidInputError`.
+ * An invalid or fixed-key `rkey` throws `InvalidInputError` naming the key rule and what a valid
+ * key looks like, and sends no request.
  *
  * A taken key is never overwritten. If a record already exists at the supplied `rkey`, the call
  * throws {@link RecordAlreadyExistsError} and leaves it unchanged; for a call that creates only
@@ -175,14 +175,14 @@ export interface WriteOptions {
  * import { createProject } from "@hypercerts-org/sdk/project";
  *
  * const project = await createProject(context, input, { rkey: "3k2a4b5c6d7ef" });
- * // A non-TID key such as "maearth-12345" throws TypeError before any request.
+ * // A non-TID key such as "maearth-12345" throws InvalidInputError before any request.
  * ```
  *
  * @example A fixed-key record rejects `rkey`
  * ```ts
  * import { createProfile } from "@hypercerts-org/sdk/actor";
  *
- * // TypeError: app.certified.actor.profile has the fixed key "self".
+ * // InvalidInputError: app.certified.actor.profile has the fixed key "self".
  * await createProfile(context, { displayName: "Alice" }, { rkey: "alice" });
  * ```
  */
@@ -193,7 +193,7 @@ export interface CreateOptions extends WriteOptions {
    *
    * @remarks
    * Checked against the record's lexicon key rule before any request is sent. Fixed-key records
-   * reject it with `TypeError`; a valid key that is already taken throws
+   * reject it with `InvalidInputError`; a valid key that is already taken throws
    * {@link RecordAlreadyExistsError} without overwriting the existing record. Supporting records
    * created by the same call keep their own keys. See {@link CreateOptions}.
    */

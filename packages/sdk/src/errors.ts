@@ -1,6 +1,26 @@
 import type { StrongRef } from "./internal/resolve-record-ref.js";
 
 /**
+ * The data passed to an operation cannot be used, so the SDK refused it. The message names the
+ * operation, the field at fault and what to pass instead.
+ *
+ * @remarks
+ * Nothing was written. Calling again with the same data fails the same way. It is also thrown when
+ * the data turns out not to fit what it is about: a record of the wrong type behind a `uri`, or an
+ * uploaded file the PDS found to be of a type the field does not allow (that upload is not rolled
+ * back). When a schema refused the data, `cause` is its validation error, whose `issues` hold the
+ * path of each problem.
+ *
+ * Extends `TypeError`, so code that catches that still works. Catch this class instead to tell bad
+ * data, which an application can report to its user, from a bug: a context that is not set up for
+ * the call (see {@link createSDKContext}) and a malformed `signer` are plain `TypeError`s, and so
+ * are the runtime's own.
+ */
+export class InvalidInputError extends TypeError {
+  override readonly name: string = "InvalidInputError";
+}
+
+/**
  * Base class of the errors thrown when the single request that writes records did not succeed.
  * Check `instanceof` against {@link WriteRejectedError}, {@link WriteOutcomeUnknownError} and
  * {@link WriteResultMismatchError} to tell them apart.

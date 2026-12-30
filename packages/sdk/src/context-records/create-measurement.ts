@@ -127,9 +127,9 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  *
  * @remarks
  * The record key is a new TID chosen by the SDK, or `options.rkey` when supplied (the lexicon key
- * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `TypeError` before any
- * request, and a taken key throws `RecordAlreadyExistsError` without overwriting the existing
- * record), and `createdAt` defaults to the time of the call.
+ * rule is `tid`, so a supplied key must be a valid TID; an invalid key throws `InvalidInputError`
+ * before any request, and a taken key throws `RecordAlreadyExistsError` without overwriting the
+ * existing record), and `createdAt` defaults to the time of the call.
  *
  * `value` is a decimal string, stored exactly as written: a JavaScript number throws instead of
  * being converted, so `"0.10"` stays `"0.10"` and a long value loses no digits.
@@ -162,12 +162,13 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  *   `{ rkey }`: the record key of the new record; must be a valid TID (`tid` rule). Omitted, a fresh TID is generated. See {@link CreateOptions}.
  * @returns The new Measurement's URI and CID, and the references of its
  * locations in input order. See {@link CreateMeasurementResult}.
- * @throws {@link TypeError} If `input` has an unknown field, an invalid `rkey`, a `value` that is not a decimal
- * string (a number, `"1,234"`, `"1e3"`), an `endDate` before its `startDate`, a `measurers` entry
- * that is not `{ did }` with a DID, a mixed or wrongly typed entry (a `locations` URI that points at another
- * record type, `{ uri }` combined with record fields), more new records than one write holds, or
- * any value the lexicon does not allow. The message names the field. Nothing was written. Blobs
- * may already have been uploaded when a lexicon rule rejects a record.
+ * @throws {@link InvalidInputError} If `input` has an unknown field, an invalid `rkey`, a `value`
+ * that is not a decimal string (a number, `"1,234"`, `"1e3"`), an `endDate` before its `startDate`,
+ * a `measurers` entry that is not `{ did }` with a DID, a mixed or wrongly typed entry (a
+ * `locations` URI that points at another record type, `{ uri }` combined with record fields), more
+ * new records than one write holds, or any value the lexicon does not allow. The message names the
+ * field. Nothing was written. Blobs may already have been uploaded when a lexicon rule rejects a
+ * record.
  * @throws {@link RecordAlreadyExistsError} If the supplied `rkey` is already taken. A confirmed
  * refusal writes nothing and leaves the existing record unchanged; an identical keyed retry on your
  * own repository (same content/CID) is a no-op returning the existing record instead. After an
@@ -223,7 +224,7 @@ export const measurementKind: RecordKind<MeasurementInput> = recordKind(
  * await createMeasurement(context, {
  *   metric: "Trees planted",
  *   unit: "trees",
- *   value: 5000, // TypeError: must be a decimal number written as a string
+ *   value: 5000, // InvalidInputError: must be a decimal number written as a string
  * });
  * ```
  */

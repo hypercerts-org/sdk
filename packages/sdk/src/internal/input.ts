@@ -1,4 +1,5 @@
 import { type CidString, isCidString, isTypedBlobRef, l } from "@atproto/lex";
+import { InvalidInputError } from "../errors.js";
 import type { BlobInput, MediaInputValue } from "./media.js";
 
 /**
@@ -62,7 +63,7 @@ export interface DatedRecord {
  * `startDate`. `given` are the dates the caller passed: the message says which date the caller
  * gave and which one the record already has, because the stored one can be the cause.
  *
- * Throws `TypeError`.
+ * Throws `InvalidInputError`.
  */
 export function assertDatesInOrder(
   { operation, noun, uri }: DatedRecord,
@@ -79,21 +80,21 @@ export function assertDatesInOrder(
   const givenStart = typeof given.startDate === "string";
   const givenEnd = typeof given.endDate === "string";
   if (givenStart && givenEnd) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${operation}: input.endDate (${endDate}) is before input.startDate (${startDate}). Pass an endDate that is not before the startDate, or null to clear it. Nothing was sent.`,
     );
   }
   if (givenEnd) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${operation}: input.endDate (${endDate}) is before the startDate already stored on the ${noun} ${uri} (${startDate}). Pass an endDate that is not before it, or also pass input.startDate (or null to clear it). No record was written.`,
     );
   }
   if (givenStart) {
-    throw new TypeError(
+    throw new InvalidInputError(
       `${operation}: input.startDate (${startDate}) is after the endDate already stored on the ${noun} ${uri} (${endDate}). Pass a startDate that is not after it, or also pass input.endDate (or null to clear it). No record was written.`,
     );
   }
-  throw new TypeError(
+  throw new InvalidInputError(
     `${operation}: the ${noun} ${uri} already stores an endDate (${endDate}) before its startDate (${startDate}). Pass input.startDate or input.endDate to correct it, or null to clear one. No record was written.`,
   );
 }
